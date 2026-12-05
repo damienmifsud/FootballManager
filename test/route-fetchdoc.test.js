@@ -27,7 +27,8 @@ function res({ ok = true, status = 200, contentType = "text/html", body = "" }) 
 
 let savedSecret;
 beforeEach(() => {
-  vi.clearAllMocks();
+  // Reset, not only cleared: a test that sets an answer (viewing as someone) must not leave it for the next.
+  vi.resetAllMocks();
   savedSecret = process.env.AUTH_SECRET;
   delete process.env.AUTH_SECRET; // default: legacy team-cookie mode
   teamFromCookieHeader.mockReturnValue({ slug: "a" }); // authorised by default

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react";
 import App from "@/components/Dashboard";
 import { isoLocal, fmtDate } from "@/lib/dashboardData";
@@ -7,6 +7,15 @@ import { signOut } from "next-auth/react";
 
 // The Viewing-as sheet's Sign out calls Auth.js's signOut; under test it just records the call.
 vi.mock("next-auth/react", () => ({ signOut: vi.fn().mockResolvedValue(undefined) }));
+
+// "Today" is pinned for the whole file, before any date below is worked out:
+// 17 June 2026, mid-season. Left to the real clock, the trainings and
+// carnivals placed a few days ahead fell outside the calendar-year season
+// from 22 December to 2 January, and a run that crossed midnight compared
+// dates worked out on two different days. Only Date is pinned: waitFor, the save delays and every timer
+// still run in real time.
+vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 5, 17, 12, 0, 0)); });
+afterAll(() => { vi.useRealTimers(); });
 
 // Component-level tests for the Dashboard App: data loading via window.storage,
 // the sample-data fallback, tab navigation, and the coach-mode PIN gate. These
@@ -103,6 +112,8 @@ describe("App — coach-mode PIN gate", () => {
     render(<App />);
     await expectChip("Parent");
     await openChip();
+    // The sheet's rows wait for /api/me's answer.
+    await screen.findByText("Sign in to respond");
     expect(screen.getByText("Coach mode, and who replies from this device.")).toBeTruthy();
     expect(screen.queryByText("Team settings")).toBeNull(); // coach-only row hidden in the parent view
     expect(document.querySelectorAll(".hs-label").length).toBe(0); // no "This team" / "You" sections without their rows
@@ -123,7 +134,7 @@ describe("App — coach-mode PIN gate", () => {
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team: { name: "Test FC", division: "Div 1", ageGroup: "U8", coachPin: "1234" } })) });
     render(<App />);
     await openChip();
-    fireEvent.click(screen.getByText("Coach mode"));
+    fireEvent.click(await screen.findByText("Coach mode"));
     expect(await screen.findByText("Coach PIN")).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "0000" } });
     fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
@@ -371,6 +382,7 @@ describe("App — account-mode roles (/api/me)", () => {
     meFetch(account({ email: "club@club.com", clubAdmin: true }));
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
+    await expectChip("Coach");
     await openChip();
     expect(screen.queryByText(/Create a team/)).toBeNull();
     expect(screen.getByRole("link", { name: /^Club admin/ }).getAttribute("href")).toBe("/admin");
@@ -427,7 +439,7 @@ describe("App — account-mode roles (/api/me)", () => {
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
     await openChip();
-    fireEvent.click(screen.getByText("Sign in to respond"));
+    fireEvent.click(await screen.findByText("Sign in to respond"));
     expect(await screen.findByText("Who's responding?")).toBeTruthy();
     fireEvent.click(screen.getByText("Sam Smith"));
     await waitFor(() => expect(document.querySelector(".ov")).toBeNull());
@@ -2081,6 +2093,7 @@ describe("S3 Results + Match detail", () => {
   it("who's in: counts line, a parent's reply row opens the reply sheet and the In lands on the row; See everyone's replies pushes Who's in", async () => {
     meFetch(parentOf(["p1"], ["Sam Smith"]));
     await load(makeData({ players: kids, fixtures: [game({ availability: { p2: { status: "in" }, p3: { status: "out", reason: "Sick" } } })] }));
+    await expectChip("Parent of Sam");
     toResults();
     fireEvent.click(rows()[0]);
     const who = (await screen.findByText("Who's in", { selector: ".label" })).closest(".card");
@@ -2341,6 +2354,7 @@ describe("S4 Calendar — Direction C", () => {
     meFetch(parentOf(["p1"], ["Sam Smith"]));
     // The session ends today so the list has exactly one training occurrence.
     await load(makeData({ players: kids, fixtures: [game({ availability: { p1: { status: "in" } } })], sessions: [training({ untilISO: todayISO, availability: { [todayISO]: { p1: { status: "out", reason: "Sick" } } } })] }));
+    await expectChip("Parent of Sam");
     toCalendar();
     const rows = await waitFor(() => { const r = document.querySelectorAll(".callist .wk-row"); expect(r.length).toBe(2); return r; });
     expect(within(rows[0]).getByText("vs Wests")).toBeTruthy();
@@ -2524,6 +2538,7 @@ describe("S5 Squad + Player — Direction C", () => {
   it("parent: the pill sits on their own child's row only and there is no replies meta; a view-only account gets no pills; no upcoming game means no pills for anyone", async () => {
     meFetch(account("parent", ["p1"], ["Sam Smith"]));
     await load(makeData({ team: team(), players: kids, fixtures: [game({ availability: { p1: { status: "out" } } })] }));
+    await expectChip("Parent of Sam");
     nav("Squad");
     await screen.findByText("Players", { selector: ".label" });
     let r = rows();
@@ -2679,6 +2694,7 @@ describe("S5 Squad + Player — Direction C", () => {
     cleanup();
     meFetch(account("parent", ["p1"], ["Sam Smith"]));
     await load(makeData({ team: team(), players: kids, fixtures: [g] }));
+    await expectChip("Parent of Sam");
     nav("Squad");
     await screen.findByText("Players", { selector: ".label" });
     await openPlayerRow(0);
@@ -4080,7 +4096,8 @@ describe("Season window — calendar, training and stats", () => {
   const load = (data) => { storage.get.mockResolvedValue({ value: JSON.stringify(data) }); render(<App />); return waitForLoaded(); };
   const toCalendar = () => fireEvent.click(within(screen.getByRole("navigation")).getByText("Calendar"));
   const prevBtn = () => screen.getByRole("button", { name: "Previous month" });
-  const nextBtn = () => screen.getByRole("button", { name: "Next month" });
+  // A plain lookup: the accessible-name one, made once per month stepped, was most of these tests' time.
+  const nextBtn = () => document.querySelector('button.cg-nav[aria-label="Next month"]');
   const gridMonth = () => document.querySelector(".cg-month").textContent;
   const withSeason = (startISO, endISO, over = {}) => makeData({ team: { ...makeData().team, season: { startISO, endISO } }, ...over });
 
@@ -4853,7 +4870,8 @@ describe("Bulk import of training and games", () => {
     // The season never rides on the whole-document save.
     expect(saved().team.season).toBeUndefined();
     // And the calendar now reaches February of next year, where they are.
-    const nextBtn = () => screen.getByRole("button", { name: "Next month" });
+    const nextBtn = () => document.querySelector('button.cg-nav[aria-label="Next month"]');
+    expect(screen.getByRole("button", { name: "Next month" })).toBe(nextBtn());
     while (!nextBtn().disabled) fireEvent.click(nextBtn());
     expect(document.querySelector(".cg-month").textContent).toBe(`February ${Y}`);
     expect([...document.querySelectorAll(".cal-cell")].filter((c) => c.querySelector(".cal-dot.training")).map((c) => +c.querySelector(".n").textContent)).toEqual([10, 17]);

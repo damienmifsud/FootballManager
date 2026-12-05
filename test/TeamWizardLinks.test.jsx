@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
 import TeamWizard, { DRIBL_IN_SEASON, LINK_BEING_READ, DRIBL_BY_HAND, arrived, scoresFrom, SCORES_BY_HAND, driblFound, majestriFound, driblCheck } from "@/components/TeamWizard";
 import { SQUADI_NEEDS_TEAM, DRIBL_NEEDS_COMPETITION, feedProvider as feedProviderOf } from "@/lib/feedLinks";
@@ -7,6 +7,14 @@ import { NO_MATCH_CENTRE } from "@/lib/driblLink";
 import { UNREACHABLE } from "@/lib/dribl";
 import { COMP as MJ_COMP, TEAM_PAGE as MJ_TEAM_PAGE } from "./helpers/majestriPage";
 import { politeness } from "@/lib/dribl";
+
+// "Today" is pinned for the whole file, before any date below is worked out:
+// 17 June 2026. The made-up games are dated 7 June 2031, and
+// a game counts as played once its date has passed, so on the real clock these
+// tests would start failing on 8 June 2031. Only Date is pinned: waitFor, the save delays and every timer
+// still run in real time.
+vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 5, 17, 12, 0, 0)); });
+afterAll(() => { vi.useRealTimers(); });
 
 // The Competitions step of the team wizard: a draw is set up from its website
 // link when that link is the team's fixtures page. A Squadi link is looked up
@@ -111,7 +119,8 @@ const paste = (who, text) => fireEvent.paste(link(who), { clipboardData: { getDa
 // The whole text arriving in one change, as when a phone's keyboard puts a copied link in without a paste.
 const type = (who, text) => fireEvent.change(link(who), { target: { value: text } });
 // Typed out, a few characters at a time.
-const typeOut = (who, text) => { for (let n = Math.min(3, text.length); ; n = Math.min(n + 3, text.length)) { type(who, text.slice(0, n)); if (n === text.length) break; } };
+// The field is found once: finding it again for every few characters was most of these tests' time.
+const typeOut = (who, text) => { const el = link(who); for (let n = Math.min(3, text.length); ; n = Math.min(n + 3, text.length)) { fireEvent.change(el, { target: { value: text.slice(0, n) } }); if (n === text.length) break; } };
 const ids = (who) => ["competition ID", "division ID", "team ID"].map((k) => field(`${who} ${k}`).value);
 const readButton = (who) => step().queryByRole("button", { name: `Read link for ${who}` });
 // The note sits under the field's own line, inside the field.
