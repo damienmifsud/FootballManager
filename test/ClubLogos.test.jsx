@@ -223,8 +223,10 @@ describe("ClubLogos — adding a club's logo from its own website", () => {
     expect(addedCard.querySelector(".adm-row-sub").textContent).toBe("From seaside.example, shown for 2 teams");
     expect(within(card("Still without a logo")).queryByText("Seaside FC U10")).toBeNull();
     // The count is the server's, said where the club now is, and brought into view.
-    expect(within(addedCard).getByRole("status").textContent).toBe("Seaside FC saved: its logo now shows for 2 teams.");
-    expect(scrolled).toEqual([[addedCard, { block: "start" }]]);
+    // Both follow the list itself: the message comes in a render of its own once
+    // the editor has closed, and the scroll after that render, so each is waited for.
+    await waitFor(() => expect(within(addedCard).getByRole("status").textContent).toBe("Seaside FC saved: its logo now shows for 2 teams."));
+    await waitFor(() => expect(scrolled).toEqual([[addedCard, { block: "start" }]]));
     expect(card("Opposition logos").textContent).toContain("2 with a logo you chose");
   });
 
