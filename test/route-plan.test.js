@@ -166,6 +166,41 @@ describe("POST /api/plan — shapes per period", () => {
   });
 });
 
+describe("POST /api/plan — the live game (match log and score)", () => {
+  const goal = (id, t, side) => ({ id, t, kind: "goal", side, text: "" });
+
+  it("guards the match log and makes the score the goals in it, whatever score was sent", async () => {
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    await POST(fakeRequest({ body: { fixtureId: "f1", plan: { ...PLAN,
+      format: { gameLength: 40 },
+      score: { us: 9, them: 9 },
+      matchLog: [
+        { ...goal("g1", 4, "us"), text: "Sam", pid: "p1" },
+        { id: "n1", t: 6.54, kind: "note", side: "", text: "  Press higher  " },
+        goal("g2", 55, "them"),
+        { id: "bad id", t: 1, kind: "goal", side: "us" },
+        { id: "c1", t: 1, kind: "card" }
+      ] } } }));
+    const f1 = setData.mock.calls[0][1].fixtures[0];
+    expect(f1.plan.matchLog).toEqual([goal("g1", 4, "us"), { id: "n1", t: 6.5, kind: "note", side: "", text: "Press higher" }, goal("g2", 40, "them")]);
+    expect(f1.plan.score).toEqual({ us: 1, them: 1 });
+    // The live score never becomes the game's result.
+    expect(f1).toMatchObject({ us: 3, them: 1 });
+    expect(f1.status).toBeUndefined();
+  });
+
+  it("a log that isn't a list is an empty one; a score with no log is dropped", async () => {
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    await POST(fakeRequest({ body: { fixtureId: "f1", plan: { ...PLAN, matchLog: "nope" } } }));
+    expect(setData.mock.calls[0][1].fixtures[0].plan).toEqual({ ...PLAN, matchLog: [], score: { us: 0, them: 0 } });
+    setData.mockClear();
+    await POST(fakeRequest({ body: { fixtureId: "f1", plan: { ...PLAN, score: { us: 5, them: 0 } } } }));
+    expect(setData.mock.calls[0][1].fixtures[0].plan).toEqual(PLAN);
+  });
+});
+
 describe("POST /api/plan — legacy team-code mode", () => {
   it("lets a code holder save a plan without any session", async () => {
     teamFromCookieHeader.mockReturnValue({ slug: "a" });

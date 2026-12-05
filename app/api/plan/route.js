@@ -4,6 +4,7 @@ import { resolveViewer, viewerError } from "@/lib/viewer";
 import { OPPOSITION } from "@/lib/lineup";
 import { sanitizePlanShapes } from "@/lib/planner";
 import { THEIR_TRAITS } from "@/lib/shapes";
+import { sanitizeMatchLog, scoreOf } from "@/lib/liveGame";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,10 @@ export const dynamic = "force-dynamic";
 //        opposition: weaker | even | stronger | hardest (anything else is dropped)
 //        shapes?: { [period]: "2-3-1" }  our shape per period (else the home shape)
 //        theirShapes?: { [period]: "2-3-1" | "t:<trait>" }  what they play
+//        matchLog?: [{ id, t, kind: "goal" | "note", side, text }]  the live
+//          game's goals and coach's notes (lib/liveGame.js); guarded here
+//        score?: { us, them }  never taken from the client: it is always the
+//          goals in matchLog, and a score sent without a log is dropped
 //        gk: "" | a player id from this team's roster
 export async function POST(req) {
   let body;
@@ -45,6 +50,14 @@ export async function POST(req) {
   // Shapes per period: period keys 0-3, formation strings (theirs may be a trait).
   if ("shapes" in plan) plan = { ...plan, shapes: sanitizePlanShapes(plan.shapes) };
   if ("theirShapes" in plan) plan = { ...plan, theirShapes: sanitizePlanShapes(plan.theirShapes, THEIR_TRAITS.map((t) => t.id)) };
+  // The live game: the match log is guarded, and the score is the goals in it.
+  if ("matchLog" in plan) {
+    const matchLog = sanitizeMatchLog(plan.matchLog, plan.format?.gameLength);
+    plan = { ...plan, matchLog, score: scoreOf(matchLog) };
+  } else if ("score" in plan) {
+    const { score, ...rest } = plan;
+    plan = rest;
+  }
 
   const v = await resolveViewer(req, { write: true });
   if (v.error) return viewerError(v);
