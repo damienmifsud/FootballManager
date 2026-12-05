@@ -451,6 +451,33 @@ describe("account mode — visibility layer on GET", () => {
     expect(byId(body, "f-other").plan).toEqual(noClock);
   });
 
+  // The live game (lib/liveGame.js): the match log is the coach's, the live
+  // score rides with the clock on the "Live score and clock" switch.
+  const withLiveGame = (stored) => {
+    stored.fixtures = stored.fixtures.map((f) => (f.plan ? { ...f, plan: { ...f.plan, score: { us: 1, them: 0 },
+      matchLog: [{ id: "g1", t: 4, kind: "goal", side: "us", text: "" }, { id: "n1", t: 5, kind: "note", side: "", text: "Ava keeps drifting inside" }] } } : f));
+    getData.mockResolvedValue(stored);
+  };
+
+  it("a parent gets the live score, never the coach's match log", async () => {
+    withLiveGame(parentSession());
+    const body = await get();
+    const today = byId(body, "f-today").plan;
+    expect(today.score).toEqual({ us: 1, them: 0 });
+    expect("matchLog" in today).toBe(false);
+    expect(JSON.stringify(body)).not.toMatch(/drifting inside/);
+  });
+
+  it("with liveScore off a parent gets neither, on any plan they can see", async () => {
+    withLiveGame(parentSession({ parentsSee: { liveScore: false, planBeforeKickoff: true } }));
+    const body = await get();
+    for (const id of ["f-today", "f-other"]) {
+      expect("score" in byId(body, id).plan).toBe(false);
+      expect("matchLog" in byId(body, id).plan).toBe(false);
+    }
+    expect(JSON.stringify(body)).not.toMatch(/drifting inside/);
+  });
+
   it("with liveLineup off: no plan even on game day", async () => {
     parentSession({ parentsSee: { liveLineup: false } });
     const body = await get();

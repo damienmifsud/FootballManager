@@ -498,3 +498,316 @@ describe("Suggest", () => {
     expect((await screen.findByRole("alert")).textContent).toMatch(/Ask your club admin/);
   });
 });
+
+// The live game (ported from GameDay): match log and score, the alarm around
+// each change, the screen kept awake, and the sideline board. jsdom has no
+// AudioContext, vibration or wake lock, so those are stubbed where tested and
+// every other test here proves the planner runs without them.
+describe("the live game", () => {
+  const FORMAT = { gameLength: 40, periods: 2, playersOnField: 7, hasGK: true, formation: "2-3-1", subInterval: 10 };
+  const allIn = { p1: { status: "in" }, p2: { status: "in" }, p3: { status: "in" } };
+  const planned = (plan = {}, over = {}) => makeFixture({
+    availability: allIn,
+    plan: { format: FORMAT, subTimes: [10, 30], assignments: [{ GK: "p1", r2c0: "p3" }, { GK: "p1", r2c0: "p2" }, { GK: "p1" }, { GK: "p1" }], overrides: {}, hintSeen: true, updatedAt: 1, ...plan },
+    ...over
+  });
+  const lastPlan = () => onSavePlan.mock.calls.at(-1)?.[1];
+  const openGame = (props = {}) => { const u = renderPlanner(props); fireEvent.click(screen.getByText("Game")); return u; };
+  afterEach(() => { try { window.localStorage.clear(); } catch {} });
+
+  describe("match log and score", () => {
+    it("a goal either way goes in the log, moves the score and is saved with the plan", async () => {
+      openGame({ fixture: planned() });
+      expect(screen.getByText("Goals and notes are stamped with the match clock and saved with this game.")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Goal, us" }));
+      fireEvent.click(screen.getByRole("button", { name: "Goal, us" }));
+      fireEvent.click(screen.getByRole("button", { name: "Goal, them" }));
+      expect(screen.getByLabelText("Score: us 2, them 1").textContent).toBe("2–1");
+      await waitFor(() => expect(lastPlan()?.matchLog).toHaveLength(3), { timeout: 2500 });
+      const plan = lastPlan();
+      expect(plan.score).toEqual({ us: 2, them: 1 });
+      expect(plan.matchLog.map((e) => [e.kind, e.side, e.t, e.text])).toEqual([["goal", "us", 0, ""], ["goal", "us", 0, ""], ["goal", "them", 0, ""]]);
+      expect(new Set(plan.matchLog.map((e) => e.id)).size).toBe(3);
+      // Still a three-argument save, and the fixture's own result is none of its business.
+      expect(onSavePlan.mock.calls.at(-1)).toHaveLength(3);
+      expect("us" in plan).toBe(false);
+    });
+
+    it("stamps entries with the match clock", async () => {
+      openGame({ fixture: planned({ timer: { running: false, elapsed: 754, anchorTs: null } }) });
+      fireEvent.click(screen.getByRole("button", { name: "Goal, us" }));
+      expect(screen.getByText("12.6'")).toBeTruthy();
+      expect(screen.getByPlaceholderText("Note at 12.6' (e.g. they went 3 at the back)")).toBeTruthy();
+    });
+
+    it("logs a note with Enter or the Log button, never an empty one", async () => {
+      openGame({ fixture: planned() });
+      const input = screen.getByLabelText("Note");
+      expect(screen.getByRole("button", { name: "Log" }).disabled).toBe(true);
+      fireEvent.change(input, { target: { value: "  They went 3 at the back " } });
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(screen.getByText("They went 3 at the back")).toBeTruthy();
+      expect(input.value).toBe("");
+      fireEvent.change(input, { target: { value: "Press higher" } });
+      fireEvent.click(screen.getByRole("button", { name: "Log" }));
+      await waitFor(() => expect(lastPlan()?.matchLog?.map((e) => e.text)).toEqual(["They went 3 at the back", "Press higher"]), { timeout: 2500 });
+      expect(lastPlan().score).toEqual({ us: 0, them: 0 });
+    });
+
+    it("removing a goal takes it off the score; clearing takes two taps", async () => {
+      openGame({ fixture: planned({ matchLog: [
+        { id: "g1", t: 4, kind: "goal", side: "us", text: "" }, { id: "g2", t: 9, kind: "goal", side: "them", text: "" },
+        { id: "n1", t: 5, kind: "note", side: "", text: "Wide left is open" }
+      ], score: { us: 1, them: 1 } }) });
+      expect(screen.getByLabelText("Score: us 1, them 1")).toBeTruthy();
+      // Shown by match minute: goal 4', note 5', goal 9'.
+      expect(screen.getAllByLabelText(/^Remove entry/).map((b) => b.getAttribute("aria-label"))).toEqual([
+        "Remove entry: goal, us at 4'", "Remove entry: Wide left is open at 5'", "Remove entry: goal, them at 9'"]);
+      fireEvent.click(screen.getByLabelText("Remove entry: goal, them at 9'"));
+      expect(screen.getByLabelText("Score: us 1, them 0")).toBeTruthy();
+      fireEvent.click(screen.getByText("Clear score and log"));
+      expect(screen.getByLabelText("Score: us 1, them 0")).toBeTruthy(); // armed, not cleared
+      fireEvent.click(screen.getByText("Sure? Tap again"));
+      expect(screen.getByLabelText("Score: us 0, them 0")).toBeTruthy();
+      await waitFor(() => expect(lastPlan()?.matchLog).toEqual([]), { timeout: 2500 });
+    });
+
+    it("opens a stored log through the guard: junk entries never render", () => {
+      openGame({ fixture: planned({ matchLog: [{ id: "g1", t: 4, kind: "goal", side: "us" }, { id: "x", t: 1, kind: "card" }, "junk", { id: "n", t: 2, kind: "note", text: "" }] }) });
+      expect(screen.getAllByLabelText(/^Remove entry/)).toHaveLength(1);
+      expect(screen.getByLabelText("Score: us 1, them 0")).toBeTruthy();
+    });
+
+    it("the shape card lists attack first when behind, and says why", () => {
+      renderPlanner({ fixture: planned({ theirShapes: { 0: "2-3-1" }, matchLog: [{ id: "g1", t: 4, kind: "goal", side: "them", text: "" }] }) });
+      fireEvent.click(screen.getByText(/1st half · they play 2-3-1/));
+      expect(screen.getByText("Behind 0–1, so attack is listed first.")).toBeTruthy();
+      const labels = screen.getAllByText(/^(ATTACK|DEFEND)$/).map((n) => n.textContent);
+      expect(labels).toEqual(["ATTACK", "DEFEND"]);
+    });
+
+    it("Clear this plan clears the score and log with it", async () => {
+      renderPlanner({ fixture: planned({ matchLog: [{ id: "g1", t: 4, kind: "goal", side: "us", text: "" }] }) });
+      fireEvent.click(screen.getByText("Format"));
+      fireEvent.click(await screen.findByText("Clear this plan"));
+      fireEvent.click(await screen.findByText("Really clear? Tap again"));
+      await waitFor(() => expect(lastPlan()?.matchLog).toEqual([]), { timeout: 2500 });
+      expect(lastPlan().score).toEqual({ us: 0, them: 0 });
+    });
+  });
+
+  describe("saving", () => {
+    it("a goal logged just before closing is still saved", () => {
+      const { unmount } = openGame({ fixture: planned() });
+      fireEvent.click(screen.getByRole("button", { name: "Goal, us" }));
+      expect(onSavePlan).not.toHaveBeenCalled(); // still inside the debounce
+      unmount();
+      expect(onSavePlan).toHaveBeenCalledTimes(1);
+      expect(lastPlan().score).toEqual({ us: 1, them: 0 });
+    });
+
+    it("opening a plan that is stored exactly as shown sends nothing", async () => {
+      // Let the planner save once, then open that very plan again (a second device).
+      const first = renderPlanner({ fixture: planned() });
+      await waitFor(() => expect(onSavePlan).toHaveBeenCalled(), { timeout: 2500 });
+      const stored = JSON.parse(JSON.stringify(lastPlan()));
+      first.unmount();
+      onSavePlan.mockClear();
+      const second = renderPlanner({ fixture: planned(stored) });
+      await new Promise((r) => setTimeout(r, 900));
+      expect(onSavePlan).not.toHaveBeenCalled();
+      second.unmount();
+      expect(onSavePlan).not.toHaveBeenCalled(); // nothing pending to send on close either
+    });
+  });
+
+  describe("the clock", () => {
+    it("a coach lands on the Game tab once the clock has started, on the Plan tab before", () => {
+      renderPlanner({ fixture: planned({ timer: { running: false, elapsed: 300, anchorTs: null } }) });
+      expect(screen.getByText("On the pitch now")).toBeTruthy();
+      cleanup();
+      renderPlanner({ fixture: planned() });
+      expect(screen.getByText("KICK-OFF LINEUP")).toBeTruthy();
+    });
+
+    it("start and pause are labelled; reset takes two taps", async () => {
+      openGame({ fixture: planned({ timer: { running: false, elapsed: 240, anchorTs: null } }) });
+      expect(screen.getByText("04:00")).toBeTruthy();
+      fireEvent.click(screen.getByLabelText("Start the clock"));
+      expect(screen.getByLabelText("Pause the clock")).toBeTruthy();
+      fireEvent.click(screen.getByLabelText("Pause the clock"));
+      fireEvent.click(screen.getByLabelText("Reset the clock"));
+      expect(screen.queryByText("00:00")).toBeNull(); // armed only
+      fireEvent.click(screen.getByText("Reset?"));
+      expect(screen.getByText("00:00")).toBeTruthy();
+    });
+  });
+
+  describe("alarm and screen", () => {
+    let vibrate, oscillators, wake, releases;
+    class FakeAudio {
+      constructor() { this.state = "running"; this.currentTime = 0; this.destination = {}; }
+      createOscillator() { const o = { frequency: {}, connect() {}, start() {}, stop() {} }; oscillators.push(o); return o; }
+      createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+      resume() { return Promise.resolve(); }
+      close() { return Promise.resolve(); }
+    }
+    beforeEach(() => {
+      oscillators = []; releases = [];
+      vibrate = vi.fn();
+      wake = vi.fn(async () => { const l = { release: vi.fn(async () => {}) }; releases.push(l); return l; });
+      vi.stubGlobal("AudioContext", FakeAudio);
+      Object.defineProperty(navigator, "vibrate", { configurable: true, value: vibrate });
+      Object.defineProperty(navigator, "wakeLock", { configurable: true, value: { request: wake } });
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      delete navigator.vibrate;
+      delete navigator.wakeLock;
+    });
+    const running = (elapsed) => ({ timer: { running: true, elapsed, anchorTs: Date.now() } });
+
+    it("two beeps and a buzz 30 seconds before a change, three at the change", async () => {
+      // Half a second short of the warning for the 10' change.
+      renderPlanner({ fixture: planned(running(569.6)) });
+      await waitFor(() => expect(vibrate).toHaveBeenCalledWith([150, 100, 150]), { timeout: 3000 });
+      expect(oscillators).toHaveLength(2);
+      expect(oscillators[0].frequency.value).toBe(1175);
+      cleanup();
+      vibrate.mockClear(); oscillators.length = 0;
+      renderPlanner({ fixture: planned(running(599.6)) });
+      await waitFor(() => expect(vibrate).toHaveBeenCalledWith([200, 100, 200, 100, 200]), { timeout: 3000 });
+      expect(oscillators).toHaveLength(3);
+      expect(vibrate).toHaveBeenCalledTimes(1);
+    });
+
+    it("opening on a clock that is already past a change replays nothing", async () => {
+      renderPlanner({ fixture: planned(running(640)) });
+      await new Promise((r) => setTimeout(r, 1200));
+      expect(vibrate).not.toHaveBeenCalled();
+      expect(oscillators).toHaveLength(0);
+    });
+
+    it("muted on this device: no sound and no buzz, and the choice is remembered", async () => {
+      openGame({ fixture: planned(running(100)) });
+      expect(screen.getByText(/^Alarm on: two beeps 30 seconds before a change/)).toBeTruthy();
+      fireEvent.click(screen.getByLabelText("Mute alarm"));
+      expect(screen.getByText("Alarm muted. The clock still runs, just silently.")).toBeTruthy();
+      expect(window.localStorage.getItem("fmgr.alarm")).toBe("off");
+      cleanup();
+      renderPlanner({ fixture: planned(running(599.6)) });
+      await new Promise((r) => setTimeout(r, 1300));
+      expect(vibrate).not.toHaveBeenCalled();
+      expect(screen.getByLabelText("Unmute alarm")).toBeTruthy();
+      // The mute is not part of the plan.
+      await waitFor(() => expect(onSavePlan).toHaveBeenCalled(), { timeout: 2500 });
+      expect("soundOn" in lastPlan()).toBe(false);
+    });
+
+    it("keeps the screen awake while the clock runs, and lets go when the planner closes", async () => {
+      const { unmount } = renderPlanner({ fixture: planned(running(100)) });
+      await waitFor(() => expect(wake).toHaveBeenCalledWith("screen"));
+      await waitFor(() => expect(releases).toHaveLength(1));
+      unmount();
+      expect(releases[0].release).toHaveBeenCalled();
+    });
+
+    it("a stopped clock asks for nothing until the board is open", async () => {
+      openGame({ fixture: planned() });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(wake).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText("Board view"));
+      await waitFor(() => expect(wake).toHaveBeenCalledWith("screen"));
+    });
+
+    it("a parent's phone never beeps, buzzes or stays awake", async () => {
+      render(<MatchDayPlanner data={makeData()} fixture={planned(running(599.6))} isCoach={false} onSavePlan={onSavePlan} close={close} />);
+      await new Promise((r) => setTimeout(r, 1300));
+      expect(vibrate).not.toHaveBeenCalled();
+      expect(oscillators).toHaveLength(0);
+      expect(wake).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("the sideline board", () => {
+    it("shows one block big, with who comes on and off next, and pages through the blocks", () => {
+      openGame({ fixture: planned() });
+      fireEvent.click(screen.getByText("Board view"));
+      const board = within(screen.getByRole("dialog", { name: "Board view" }));
+      expect(board.getByText("Test FC v Wests")).toBeTruthy();
+      expect(board.getByText(/Block 1 of 4 · 0–10' · 1st half/)).toBeTruthy();
+      // First names only; the clock hasn't started, so no LIVE button.
+      expect(board.getByText("Sam")).toBeTruthy();
+      expect(board.queryByText("Sam Smith")).toBeNull();
+      expect(board.queryByText("LIVE")).toBeNull();
+      expect(board.getByText("SUBS AT 10'")).toBeTruthy();
+      expect(board.getAllByText("Ben")).toHaveLength(2); // on the bench now, coming on next
+      expect(board.getAllByText("Cy").length).toBeGreaterThan(0); // on the pitch now, off next
+      fireEvent.click(board.getByLabelText("Next block"));
+      expect(board.getByText(/Block 2 of 4 · 10–20'/)).toBeTruthy();
+      expect(board.getByText("SUBS AT 20' · HALF-TIME")).toBeTruthy();
+      fireEvent.click(board.getByLabelText("Previous block"));
+      expect(board.getByLabelText("Previous block").disabled).toBe(true);
+      fireEvent.click(board.getByLabelText("Close board"));
+      expect(screen.queryByRole("dialog", { name: "Board view" })).toBeNull();
+    });
+
+    it("follows the clock once it has started, shows the score, and leaving LIVE stays on the block", () => {
+      renderPlanner({ fixture: planned({ timer: { running: false, elapsed: 700, anchorTs: null }, matchLog: [{ id: "g1", t: 4, kind: "goal", side: "us", text: "" }] }) });
+      fireEvent.click(screen.getByText("Board view"));
+      const board = within(screen.getByRole("dialog", { name: "Board view" }));
+      expect(board.getByText(/Block 2 of 4 · 10–20' · 1st half · 11:40 · 1–0/)).toBeTruthy();
+      expect(board.getByText("08:20")).toBeTruthy(); // countdown to the next change
+      const live = board.getByRole("button", { name: "Following the clock" });
+      expect(live.getAttribute("aria-pressed")).toBe("true");
+      fireEvent.click(live);
+      expect(board.getByText(/Block 2 of 4/)).toBeTruthy(); // not back to block 1
+      expect(board.getByRole("button", { name: "Follow the clock" }).getAttribute("aria-pressed")).toBe("false");
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("dialog", { name: "Board view" })).toBeNull();
+    });
+
+    it("says when the shape changes at the break", () => {
+      openGame({ fixture: planned({ shapes: { 1: "3-2-1" } }) });
+      fireEvent.click(screen.getByText("Board view"));
+      const board = within(screen.getByRole("dialog", { name: "Board view" }));
+      fireEvent.click(board.getByLabelText("Next block"));
+      expect(board.getByText("New shape: 3-2-1")).toBeTruthy();
+    });
+  });
+
+  describe("what a parent sees", () => {
+    const parent = (fixture, data = makeData()) => render(<MatchDayPlanner data={data} fixture={fixture} isCoach={false} onSavePlan={onSavePlan} close={close} />);
+
+    it("the score beside the clock once the game is on; no log, no goal buttons, no board, no alarm switch", () => {
+      parent(planned({ timer: { running: false, elapsed: 600, anchorTs: null }, score: { us: 2, them: 1 } }));
+      expect(screen.getByLabelText("Score: Test FC 2, Wests 1")).toBeTruthy();
+      expect(screen.queryByText("Match log")).toBeNull();
+      expect(screen.queryByText("Goal, us")).toBeNull();
+      expect(screen.queryByText("Board view")).toBeNull();
+      expect(screen.queryByLabelText("Mute alarm")).toBeNull();
+      expect(screen.queryByText(/^Alarm/)).toBeNull();
+    });
+
+    it("no score before kick-off, and none at all when the plan carries none", () => {
+      parent(planned({ score: { us: 0, them: 0 } }));
+      expect(screen.queryByLabelText(/^Score:/)).toBeNull();
+      cleanup();
+      parent(planned({ timer: { running: false, elapsed: 600, anchorTs: null } }));
+      expect(screen.queryByLabelText(/^Score:/)).toBeNull();
+    });
+
+    it("team-code mode: the coach's notes are never shown and the live-score switch is honoured", () => {
+      const withLog = planned({ timer: { running: false, elapsed: 600, anchorTs: null }, score: { us: 1, them: 0 },
+        matchLog: [{ id: "g1", t: 4, kind: "goal", side: "us", text: "" }, { id: "n1", t: 5, kind: "note", side: "", text: "Sam is struggling" }] });
+      parent(withLog);
+      expect(screen.queryByText("Sam is struggling")).toBeNull();
+      expect(screen.getByLabelText("Score: Test FC 1, Wests 0")).toBeTruthy();
+      cleanup();
+      const d = makeData();
+      d.team.parentsSee = { liveScore: false };
+      parent(withLog, d);
+      expect(screen.queryByLabelText(/^Score:/)).toBeNull();
+    });
+  });
+});

@@ -102,7 +102,7 @@ export function NumBox({ value, onCommit, min, max, width, suffix }) {
     </span>
   );
 }
-export function ArmedButton({ label, armedLabel, onConfirm, danger, className, style }) {
+export function ArmedButton({ label, armedLabel, onConfirm, danger, className, style, ariaLabel }) {
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     if (!armed) return;
@@ -112,6 +112,7 @@ export function ArmedButton({ label, armedLabel, onConfirm, danger, className, s
   return (
     <button
       onClick={() => { if (armed) { setArmed(false); onConfirm(); } else setArmed(true); }}
+      aria-label={ariaLabel ? (armed ? ariaLabel + ": tap again to confirm" : ariaLabel) : undefined}
       className={"rounded-xl px-3 py-2 text-sm select-none " + (className || "")}
       style={{
         border: "1px solid " + (armed ? P.off : P.hair),
