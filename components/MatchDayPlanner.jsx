@@ -1,9 +1,9 @@
 "use client";
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   Settings, ClipboardList, BarChart3, Timer,
   Play, Pause, RotateCcw, Plus, X, Copy, Wand2, Check, AlertTriangle,
-  Swords, ChevronDown, ChevronUp, Sparkles
+  Swords, ChevronDown, ChevronUp, Sparkles, Volume2, VolumeX, Maximize2
 } from "lucide-react";
 import {
   FORMATION_PRESETS, round1, fmtMin, fmtRange, fmtClock,
@@ -19,7 +19,14 @@ import {
 import { buildLineupCtx, fillLineup, ruleReceipts, hasRatings, OPPOSITION_CHIPS, sanitizeOpposition } from "@/lib/lineup";
 import { fmtDate, initials, sideOf, roundLabel } from "@/lib/dashboardData";
 import { oppCrestFor, crestFill } from "@/lib/clubs";
-import { gameKit, teamRules } from "@/lib/teamSetup";
+import { gameKit, teamRules, teamParentsSee } from "@/lib/teamSetup";
+import { sanitizeMatchLog, scoreOf, addGoal, addNote, removeEntry, matchMinute, newLogId, boardNames } from "@/lib/liveGame";
+import { useAlarmPref, useSubAlarm, useWakeLock } from "@/components/matchday/liveHooks";
+import MatchLogCard from "@/components/matchday/MatchLogCard";
+import BoardView from "@/components/matchday/BoardView";
+import {
+  P, DISPLAY, BODY, kitFg, Card, Eyebrow, Chip, NumBox, ArmedButton, ToggleRow, NoReplyTag, PitchSVG, Disc
+} from "@/components/matchday/atoms";
 
 /* ---------------------------------------------------------------------------
    MATCH DAY — per-fixture lineup + substitution planner.
@@ -37,186 +44,15 @@ import { gameKit, teamRules } from "@/lib/teamSetup";
    The Format tab changes this game only; the team default lives in the
    dashboard's Settings tab. Coaches get the full Plan / Time / Game / Format
    tabs; parents get the read-only live Game view.
+
+   The live game (ported from GameDay): on the Game tab a coach logs goals
+   and notes against the match clock (fixture.plan.matchLog; the score is the
+   goals in it, lib/liveGame.js), hears an alarm around each change, keeps
+   the screen awake while the clock runs and can open the sideline board.
+   None of it touches the fixture's own result. Parents see the score beside
+   the clock when the "Live score and clock" switch is on, never the log.
 --------------------------------------------------------------------------- */
 
-const P = {
-  paper: "#F2F4EE",
-  card: "#FFFFFF",
-  ink: "#17211B",
-  dim: "#6C7A70",
-  faint: "#9AA79D",
-  hair: "#E1E7DD",
-  soft: "#EBEFE7",
-  pitchA: "#2E7D48",
-  pitchB: "#358952",
-  line: "rgba(255,255,255,0.72)",
-  on: "#1F8F52",
-  off: "#D64545",
-  warn: "#E07B1F",
-  gk: "#F2C43D"
-};
-const DISPLAY = "'Barlow Condensed','Arial Narrow',system-ui,sans-serif";
-const BODY = "'Barlow',system-ui,-apple-system,'Segoe UI',sans-serif";
-
-function kitFg(hex) {
-  const h = hex.replace("#", "");
-  const r = parseInt(h.slice(0, 2), 16) / 255;
-  const g = parseInt(h.slice(2, 4), 16) / 255;
-  const b = parseInt(h.slice(4, 6), 16) / 255;
-  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return lum > 0.6 ? P.ink : "#FFFFFF";
-}
-
-/* ------------------------------- UI atoms -------------------------------- */
-
-function Card({ children, style, className }) {
-  return (
-    <div
-      className={"rounded-2xl " + (className || "")}
-      style={{ background: P.card, border: "1px solid " + P.hair, boxShadow: "0 1px 2px rgba(23,33,27,0.04)", ...style }}
-    >
-      {children}
-    </div>
-  );
-}
-function Eyebrow({ children }) {
-  return (
-    <div className="uppercase" style={{ fontFamily: DISPLAY, fontWeight: 600, fontSize: 12, letterSpacing: 1.6, color: P.dim }}>
-      {children}
-    </div>
-  );
-}
-function Chip({ active, onClick, children, kit, dot }) {
-  const fg = active ? kitFg(kit) : P.ink;
-  return (
-    <button
-      onClick={onClick}
-      className="relative shrink-0 rounded-full px-3 py-1 text-sm select-none"
-      style={{
-        background: active ? kit : P.card,
-        color: fg,
-        border: "1px solid " + (active ? kit : P.hair),
-        fontWeight: active ? 600 : 500
-      }}
-    >
-      {children}
-      {dot && (
-        <span className="absolute rounded-full" style={{ width: 7, height: 7, background: P.warn, top: -1, right: -1 }} />
-      )}
-    </button>
-  );
-}
-function NumBox({ value, onCommit, min, max, width, suffix }) {
-  const [txt, setTxt] = useState(String(value));
-  useEffect(() => { setTxt(String(value)); }, [value]);
-  const commit = () => {
-    let v = parseFloat(txt);
-    if (isNaN(v)) v = value;
-    v = Math.max(min, Math.min(max, v));
-    v = round1(v);
-    setTxt(String(v));
-    if (v !== value) onCommit(v);
-  };
-  return (
-    <span className="inline-flex items-center gap-1">
-      <input
-        type="number"
-        inputMode="decimal"
-        value={txt}
-        onChange={(e) => setTxt(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }}
-        className="rounded-xl px-2 py-1 text-center text-sm"
-        style={{ width: width || 58, border: "1px solid " + P.hair, background: P.card, color: P.ink, fontWeight: 600 }}
-      />
-      {suffix && <span className="text-xs" style={{ color: P.dim }}>{suffix}</span>}
-    </span>
-  );
-}
-function ArmedButton({ label, armedLabel, onConfirm, danger, className, style }) {
-  const [armed, setArmed] = useState(false);
-  useEffect(() => {
-    if (!armed) return;
-    const t = setTimeout(() => setArmed(false), 2600);
-    return () => clearTimeout(t);
-  }, [armed]);
-  return (
-    <button
-      onClick={() => { if (armed) { setArmed(false); onConfirm(); } else setArmed(true); }}
-      className={"rounded-xl px-3 py-2 text-sm select-none " + (className || "")}
-      style={{
-        border: "1px solid " + (armed ? P.off : P.hair),
-        color: danger ? P.off : P.ink,
-        background: armed ? "rgba(214,69,69,0.08)" : P.card,
-        fontWeight: 600,
-        ...style
-      }}
-    >
-      {armed ? (armedLabel || "Tap again to confirm") : label}
-    </button>
-  );
-}
-function ToggleRow({ label, sub, value, onChange, kit }) {
-  return (
-    <button onClick={() => onChange(!value)} className="flex w-full items-center justify-between py-1 select-none">
-      <span className="text-left">
-        <span className="block text-sm" style={{ fontWeight: 600 }}>{label}</span>
-        {sub && <span className="block text-xs" style={{ color: P.dim }}>{sub}</span>}
-      </span>
-      <span
-        className="relative rounded-full transition"
-        style={{ width: 44, height: 26, background: value ? kit : "#D7DED3", flexShrink: 0 }}
-      >
-        <span
-          className="absolute rounded-full transition"
-          style={{ width: 20, height: 20, top: 3, left: value ? 21 : 3, background: "#FFF", boxShadow: "0 1px 2px rgba(0,0,0,0.25)" }}
-        />
-      </span>
-    </button>
-  );
-}
-function NoReplyTag() {
-  return (
-    <span className="rounded-full px-2 text-xs" style={{ background: "rgba(224,123,31,0.14)", color: P.warn, fontWeight: 700, paddingTop: 1, paddingBottom: 1 }}>
-      no reply
-    </span>
-  );
-}
-
-/* -------------------------------- pitch ---------------------------------- */
-
-function PitchSVG() {
-  const stripes = [];
-  const H = 134, N = 8, bh = H / N;
-  for (let i = 0; i < N; i++) {
-    stripes.push(<rect key={i} x="0" y={i * bh} width="100" height={bh + 0.2} fill={i % 2 ? P.pitchB : P.pitchA} />);
-  }
-  const L = { stroke: P.line, strokeWidth: 0.7, fill: "none" };
-  return (
-    <svg viewBox="0 0 100 134" className="block h-full w-full" preserveAspectRatio="none">
-      {stripes}
-      <rect x="2.5" y="2.5" width="95" height="129" {...L} />
-      <line x1="2.5" y1="67" x2="97.5" y2="67" {...L} />
-      <circle cx="50" cy="67" r="9.5" {...L} />
-      <circle cx="50" cy="67" r="0.9" fill={P.line} />
-      {/* bottom (our) goal */}
-      <rect x="28" y="106" width="44" height="25.5" {...L} />
-      <rect x="39" y="121.5" width="22" height="10" {...L} />
-      <circle cx="50" cy="112.5" r="0.9" fill={P.line} />
-      <path d="M 40 106 A 10.5 10.5 0 0 1 60 106" {...L} />
-      {/* top goal */}
-      <rect x="28" y="2.5" width="44" height="25.5" {...L} />
-      <rect x="39" y="2.5" width="22" height="10" {...L} />
-      <circle cx="50" cy="21.5" r="0.9" fill={P.line} />
-      <path d="M 40 28 A 10.5 10.5 0 0 0 60 28" {...L} />
-      {/* corners */}
-      <path d="M 2.5 6.5 A 4 4 0 0 0 6.5 2.5" {...L} />
-      <path d="M 93.5 2.5 A 4 4 0 0 0 97.5 6.5" {...L} />
-      <path d="M 97.5 127.5 A 4 4 0 0 0 93.5 131.5" {...L} />
-      <path d="M 6.5 131.5 A 4 4 0 0 0 2.5 127.5" {...L} />
-    </svg>
-  );
-}
 
 /* --------------------------------- app ----------------------------------- */
 
@@ -225,7 +61,8 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
   // The game's own format, else its competition's, else the team's (lib/planner.js).
   const initialFormat = () => plan0?.format || baseFormat(data, fixture);
 
-  const [view, setView] = useState(isCoach ? "plan" : "game");
+  // A coach lands on the plan, or on the game once its clock has started.
+  const [view, setView] = useState(() => (isCoach && !(plan0?.timer && (plan0.timer.running || plan0.timer.elapsed > 0)) ? "plan" : "game"));
   const [format, setFormat] = useState(initialFormat);
   const [subTimes, setSubTimes] = useState(() =>
     plan0?.subTimes ?? computeAutoSubs(initialFormat().gameLength, initialFormat().periods, initialFormat().subInterval)
@@ -259,15 +96,46 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
   const [hintSeen, setHintSeen] = useState(!!plan0?.hintSeen);
   const [savedTick, setSavedTick] = useState(0);
   // Persisted-friendly timer: elapsed is the base at anchorTs while running.
-  const [timer, setTimer] = useState(() => {
-    const t = plan0?.timer;
-    if (!t) return { running: false, elapsed: 0, anchorTs: null };
-    return { running: !!t.running, elapsed: t.elapsed || 0, anchorTs: t.running ? (t.anchorTs || Date.now()) : null };
-  });
-  const lastSavedRef = useRef("");
+  const timerFrom = (t) => (t
+    ? { running: !!t.running, elapsed: t.elapsed || 0, anchorTs: t.running ? (t.anchorTs || Date.now()) : null }
+    : { running: false, elapsed: 0, anchorTs: null });
+  const [timer, setTimer] = useState(() => timerFrom(plan0?.timer));
+  // The live game: goals and the coach's notes against the match clock. The
+  // score is always the goals in the log. Only a coach's plan carries the log.
+  const [matchLog, setMatchLog] = useState(() => sanitizeMatchLog(plan0?.matchLog, initialFormat().gameLength));
+  const score = useMemo(() => scoreOf(matchLog), [matchLog]);
+  const [boardOpen, setBoardOpen] = useState(false);
+  const [soundOn, setSoundOn] = useAlarmPref();
+  // The last payload sent, as JSON (null until the first look at it).
+  const lastSavedRef = useRef(null);
+  // A save that is waiting out its debounce, so closing the planner sends it.
+  const pendingSaveRef = useRef(null);
+  // What the planner showed when it opened (as JSON), until something is
+  // sent: closing straight away must not send a save no edit caused.
+  const openJsonRef = useRef(undefined);
+  // The clock stopping itself at full time: { from, to } timer objects.
+  const autoStopRef = useRef(null);
   // Block-1 keeper as of the last save (seeded from the plan the planner opened
   // with), so only a coach's change to block 1's GK writes back to the duty.
   const gkBaseRef = useRef(null);
+
+  // A parent's view follows the coach. The dashboard refreshes the game's
+  // plan while this view is open; when a fresh copy arrives, take its lineup,
+  // format and clock in place (the score is read straight from it). Never for
+  // a coach, whose own state is what gets saved.
+  const followRef = useRef(fixture.plan);
+  useEffect(() => {
+    if (isCoach || fixture.plan === followRef.current) return;
+    followRef.current = fixture.plan;
+    const p = fixture.plan || {};
+    const fmt = p.format || baseFormat(data, fixture);
+    setFormat(fmt);
+    setSubTimes(p.subTimes ?? computeAutoSubs(fmt.gameLength, fmt.periods, fmt.subInterval));
+    setOverrides(p.overrides || {});
+    setShapes(p.shapes || {});
+    setAssignments(Array.isArray(p.assignments) ? p.assignments : []);
+    setTimer(timerFrom(p.timer));
+  }, [isCoach, fixture.plan]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The shirts on the pitch: the game's kit (its own, else the team's), red when neither says.
   const kit = gameKit(data.team, fixture)?.strip === "Blue" ? "#2857C4" : "#C8102E";
@@ -356,24 +224,54 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
      opened (or since the last save) and that keeper isn't already the duty.
      Opening the planner never touches the duty: a stale plan, an out or
      inactive duty keeper, or a no-keeper format all leave fixture.gk alone,
-     and an emptied spot never clears it. */
+     and an emptied spot never clears it.
+
+     The route replaces the whole stored plan with what it is sent, so a
+     device that only looks must send nothing, or it rolls back the one that
+     is running the game (its score and match log included):
+     - opening a plan that is already stored exactly as shown sends nothing;
+     - the clock stopping itself at full time is not an edit: on its own it
+       sends nothing (a stored clock left running past full time reads as
+       full time anyway), and it is saved with the next real edit;
+     - a save still waiting out its debounce is sent when the planner closes
+       (a goal logged just before closing is not lost), except the one the
+       planner schedules on opening, which no edit caused. */
   useEffect(() => {
     if (!isCoach) return;
     const gkFirst = plan[0]?.GK || "";
     if (gkBaseRef.current === null) gkBaseRef.current = gkFirst;
-    const payload = { format, subTimes, assignments: plan, overrides, timer, hintSeen, opposition, shapes, theirShapes };
+    const payload = { format, subTimes, assignments: plan, overrides, timer, hintSeen, opposition, shapes, theirShapes, matchLog, score };
     const json = JSON.stringify(payload);
-    if (json === lastSavedRef.current) return;
-    const t = setTimeout(() => {
+    if (lastSavedRef.current === null) {
+      // First look: what the stored plan would send, key for key.
+      lastSavedRef.current = plan0 ? JSON.stringify({
+        format: plan0.format, subTimes: plan0.subTimes, assignments: plan0.assignments, overrides: plan0.overrides,
+        timer: plan0.timer, hintSeen: plan0.hintSeen, opposition: plan0.opposition, shapes: plan0.shapes,
+        theirShapes: plan0.theirShapes, matchLog: plan0.matchLog, score: plan0.score
+      }) : "";
+    }
+    if (openJsonRef.current === undefined) openJsonRef.current = json;
+    const stop = autoStopRef.current;
+    if (stop && stop.to === timer) {
+      autoStopRef.current = null;
+      // Nothing else unsaved when the clock stopped itself: count it as saved.
+      if (JSON.stringify({ ...payload, timer: stop.from }) === lastSavedRef.current) lastSavedRef.current = json;
+    }
+    if (json === lastSavedRef.current) { pendingSaveRef.current = null; return; }
+    const send = () => {
+      pendingSaveRef.current = null;
+      openJsonRef.current = null; // from here on, any difference is an edit
       lastSavedRef.current = json;
       const changed = gkFirst !== gkBaseRef.current;
       gkBaseRef.current = gkFirst;
       const writeBack = changed && !!gkFirst && !!format.hasGK && gkFirst !== (fixture.gk || "");
       onSavePlan(fixture.id, { ...payload, updatedAt: Date.now() }, writeBack ? gkFirst : undefined);
-      setSavedTick((x) => x + 1);
-    }, 700);
+    };
+    pendingSaveRef.current = json === openJsonRef.current ? null : send;
+    const t = setTimeout(() => { send(); setSavedTick((x) => x + 1); }, 700);
     return () => clearTimeout(t);
-  }, [format, subTimes, plan, overrides, timer, hintSeen, opposition, shapes, theirShapes, isCoach, fixture.id, fixture.gk, onSavePlan]);
+  }, [format, subTimes, plan, overrides, timer, hintSeen, opposition, shapes, theirShapes, matchLog, score, isCoach, fixture.id, fixture.gk, onSavePlan]);
+  useEffect(() => () => { if (pendingSaveRef.current) pendingSaveRef.current(); }, []);
 
   /* settings updaters (regenerate sub times when the match shape changes) */
   const setGameLength = (v) => {
@@ -489,6 +387,7 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
     setAssignments(seedAssignments(segs, pos, rosterForFixture(data, fixture, {}), fixture.gk));
     setSegIdx(0);
     setTimer({ running: false, elapsed: 0, anchorTs: null });
+    setMatchLog([]);
   };
 
   /* sub time ops */
@@ -512,9 +411,30 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
   const cap = format.gameLength * 60;
   const elapsedNow = timerElapsed(timer, format.gameLength);
   useEffect(() => {
-    if (timer.running && elapsedNow >= cap) setTimer({ running: false, elapsed: cap, anchorTs: null });
+    if (timer.running && elapsedNow >= cap) {
+      const to = { running: false, elapsed: cap, anchorTs: null };
+      autoStopRef.current = { from: timer, to }; // not an edit: see the autosave
+      setTimer(to);
+    }
   }, [timer.running, elapsedNow, cap]);
+  /* the live game: alarm around each change, screen kept awake, match log.
+     Coach devices only: a parent's clock ticks too, but must not beep. */
+  const unlockAudio = useSubAlarm({ enabled: isCoach, elapsedNow, running: timer.running, segments, gameLength: format.gameLength, soundOn });
+  useWakeLock(isCoach && (timer.running || boardOpen));
+  const minuteNow = matchMinute(elapsedNow, format.gameLength);
+  const logGoal = (side) => { const id = newLogId(); setMatchLog((log) => addGoal(log, side, minuteNow, id)); };
+  const logNote = (text) => { const id = newLogId(); setMatchLog((log) => addNote(log, text, minuteNow, id)); };
+  const removeLog = (id) => setMatchLog((log) => removeEntry(log, id));
+  const clearLog = () => setMatchLog([]);
+  const toggleSound = () => { const next = !soundOn; setSoundOn(next); if (next) unlockAudio(); };
+  // What a parent may see of the score: it arrives only with the "Live score
+  // and clock" switch on (lib/visibility.js); team-code mode has no server
+  // redaction, so the switch is honoured here too.
+  const parentScore = !isCoach && teamParentsSee(data.team).liveScore && Number.isInteger(plan0?.score?.us) && Number.isInteger(plan0?.score?.them)
+    ? plan0.score : null;
+
   const toggleTimer = () => {
+    unlockAudio(); // browsers only start audio from a tap: this is the one
     setTimer((t) => t.running
       ? { running: false, elapsed: timerElapsed(t, format.gameLength), anchorTs: null }
       : { running: true, elapsed: timerElapsed(t, format.gameLength), anchorTs: Date.now() });
@@ -535,27 +455,7 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
   const blockIncomplete = (i) => Object.keys(plan[i] || {}).length < positions.length;
 
   // Kit-coloured disc; a no-reply player gets a red dot on the shoulder.
-  const renderDisc = (player, size, gk) => {
-    const bg = gk ? P.gk : kit;
-    const fg = gk ? P.ink : kitText;
-    return (
-      <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
-        <span
-          className="inline-flex items-center justify-center rounded-full"
-          style={{
-            width: size, height: size, background: bg, color: fg,
-            fontFamily: DISPLAY, fontWeight: 700, fontSize: size * 0.46,
-            boxShadow: "inset 0 -2px 0 rgba(0,0,0,0.18), 0 1px 2px rgba(0,0,0,0.25)",
-            border: "2px solid rgba(255,255,255,0.85)",
-            flexShrink: 0
-          }}
-        >
-          {player ? (player.number || initials(player.name)) : ""}
-        </span>
-        {player?.noReply && <span className="rdot" aria-label="No reply" />}
-      </span>
-    );
-  };
+  const renderDisc = (player, size, gk) => <Disc player={player} size={size} gk={gk} kit={kit} kitText={kitText} />;
 
   const rsvpChip = (p) => {
     if (p.overridden) return <span className="text-xs" style={{ color: P.warn, fontWeight: 700 }}>coach: {p.available ? "in" : "out"}</span>;
@@ -828,8 +728,10 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
     const theirShape = tk ? resolveTheirShape(tk.val, outfield) : "";
     const theirText = tk ? theirLabel(tk.val, outfield) : "";
     const counters = theirShape ? counterFor(theirShape, outfield) : null;
-    // With no live score yet, a weaker side lists attack first, anyone else defend.
-    const attackFirst = opposition === "weaker";
+    // Behind lists attack first, ahead lists defend first; level (or no goals
+    // logged yet), a weaker side lists attack first and anyone else defend.
+    const behind = score.us < score.them, ahead = score.us > score.them;
+    const attackFirst = behind ? true : ahead ? false : opposition === "weaker";
     const options = counters
       ? (attackFirst ? [["Attack", counters.attack], ["Defend", counters.defend]] : [["Defend", counters.defend], ["Attack", counters.attack]]).filter((x) => x[1])
       : [];
@@ -898,6 +800,11 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
               <div>
                 <div className="text-sm" style={{ fontWeight: 600 }}>Counter to their {theirShape}{theirText !== theirShape ? " (" + theirText + ")" : ""}</div>
                 <div className="mt-1 text-xs" style={{ color: P.dim }}>Zones: your backs v their forwards, middle v middle, your forwards v their backs. You can only win two.</div>
+                {score.us + score.them > 0 && (
+                  <div className="mt-1 text-xs" style={{ color: P.dim, fontWeight: 600 }}>
+                    {behind ? `Behind ${score.us}–${score.them}, so attack is listed first.` : ahead ? `Ahead ${score.us}–${score.them}, so defend is listed first.` : `Level at ${score.us}–${score.them}, so ${attackFirst ? "attack" : "defend"} is listed first.`}
+                  </div>
+                )}
                 <div className="mt-2 flex flex-col gap-2">
                   {options.length === 0 && <div className="text-xs" style={{ color: P.dim }}>No counter worked out for that shape.</div>}
                   {options.map(([label, opt]) => {
@@ -1230,12 +1137,27 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
   const boundaryTag = periodTagFor(round1(boundary));
   const liveBench = roster.filter((p) => p.available && !Object.values(liveAssign).includes(p.id));
 
+  const names = useMemo(() => boardNames(roster), [roster]);
+  const closeBoard = useCallback(() => setBoardOpen(false), []);
+
   const GameView = (
     <div className="flex flex-col gap-3">
+      {isCoach && (
+        <button onClick={() => setBoardOpen(true)} className="flex w-full flex-col items-center justify-center rounded-2xl py-3 text-base"
+          style={{ background: P.ink, color: "#fff", fontWeight: 700, boxShadow: "0 4px 12px rgba(23,33,27,0.2)" }}>
+          <span className="inline-flex items-center gap-2"><Maximize2 size={18} /> Board view</span>
+          <span className="text-xs" style={{ fontWeight: 500, opacity: 0.85 }}>Big and simple, for the sideline</span>
+        </button>
+      )}
       <Card className="p-5 text-center">
         <div className="text-xs uppercase" style={{ color: P.dim, letterSpacing: 1.5, fontWeight: 600 }}>
           {isFT ? "Full time" : periodNameFor(Math.min(gm, format.gameLength - 0.01)) + " · block " + (liveIdx + 1) + " · " + fmtRange(liveSeg.start, liveSeg.end)}
         </div>
+        {parentScore && (elapsedNow > 0 || parentScore.us + parentScore.them > 0) && (
+          <div className="mt-1 text-sm" aria-label={`Score: ${teamName} ${parentScore.us}, ${fixture.opponent || "them"} ${parentScore.them}`} style={{ fontWeight: 700 }}>
+            {teamName} <span style={{ fontFamily: DISPLAY, fontSize: 22 }}>{parentScore.us}–{parentScore.them}</span> {fixture.opponent || ""}
+          </div>
+        )}
         <div style={{ fontFamily: DISPLAY, fontWeight: 700, fontSize: 64, lineHeight: 1.05, letterSpacing: 1 }}>
           {fmtClock(elapsedNow)}
         </div>
@@ -1243,22 +1165,33 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
           <div className="h-full rounded-full" style={{ width: Math.min(100, (elapsedNow / (format.gameLength * 60)) * 100) + "%", background: kit, transition: "width 0.5s linear" }} />
         </div>
         {isCoach ? (
-          <div className="mt-4 flex items-center justify-center gap-3">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
             <button onClick={() => nudgeTimer(-60)} className="rounded-full px-3 py-2 text-sm" style={{ border: "1px solid " + P.hair, fontWeight: 700 }}>−1'</button>
             <button
               onClick={toggleTimer}
-              className="flex items-center justify-center rounded-full"
+              aria-label={timer.running ? "Pause the clock" : "Start the clock"}
+              className="flex shrink-0 items-center justify-center rounded-full"
               style={{ width: 64, height: 64, background: kit, color: kitText, boxShadow: "0 6px 16px rgba(23,33,27,0.25)" }}
             >
               {timer.running ? <Pause size={26} /> : <Play size={26} style={{ marginLeft: 3 }} />}
             </button>
             <button onClick={() => nudgeTimer(60)} className="rounded-full px-3 py-2 text-sm" style={{ border: "1px solid " + P.hair, fontWeight: 700 }}>+1'</button>
-            <button onClick={resetTimer} className="flex items-center justify-center rounded-full" style={{ width: 40, height: 40, border: "1px solid " + P.hair, color: P.dim }}>
-              <RotateCcw size={17} />
+            <ArmedButton ariaLabel="Reset the clock" label={<RotateCcw size={17} />} armedLabel="Reset?" onConfirm={resetTimer}
+              className="inline-flex items-center justify-center" style={{ minWidth: 40, height: 40, borderRadius: 9999, color: P.dim }} />
+            <button onClick={toggleSound} aria-label={soundOn ? "Mute alarm" : "Unmute alarm"}
+              className="flex shrink-0 items-center justify-center rounded-full" style={{ width: 40, height: 40, border: "1px solid " + (soundOn ? P.hair : P.warn), color: soundOn ? P.dim : P.warn }}>
+              {soundOn ? <Volume2 size={17} /> : <VolumeX size={17} />}
             </button>
           </div>
         ) : (
           <div className="mt-2 text-xs" style={{ color: P.dim }}>The coach runs the clock — this view follows their plan.</div>
+        )}
+        {isCoach && (
+          <div className="mt-3 text-xs" style={{ color: P.dim }}>
+            {soundOn
+              ? "Alarm on: two beeps 30 seconds before a change, three at the change and a siren at full time, with vibration where your phone has it. The screen stays awake while the clock runs. Keep this page on screen: browsers silence background tabs."
+              : "Alarm muted. The clock still runs, just silently."}
+          </div>
         )}
       </Card>
 
@@ -1314,7 +1247,23 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
           </Card>
         </>
       )}
+
+      {isCoach && (
+        <MatchLogCard kit={kit} kitText={kitText} log={matchLog} score={score} minuteNow={minuteNow}
+          onGoal={logGoal} onNote={logNote} onRemove={removeLog} onClear={clearLog} />
+      )}
     </div>
+  );
+
+  const BoardUI = isCoach && boardOpen && (
+    <BoardView
+      title={teamName + (fixture.opponent ? " v " + fixture.opponent : "")}
+      kit={kit} kitText={kitText} segments={segments} plan={plan} posFor={posFor}
+      shapeAt={(i) => shapeOf(periodOf[i] || 0)} playersById={playersById} names={names} roster={roster}
+      liveIdx={liveIdx} started={elapsedNow > 0} clockText={fmtClock(elapsedNow)} countdownText={isFT ? "" : fmtClock(countdown)}
+      score={score} periodTagFor={periodTagFor} startIdx={segIdx} onClose={closeBoard}
+      periodNameAt={(i) => (format.periods > 1 && segments[i] ? periodNameFor(segments[i].start) : "")}
+    />
   );
 
   /* --------------------------- assignment sheet --------------------------- */
@@ -1478,6 +1427,8 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
         )}
 
         {isCoach && SheetUI}
+
+        {BoardUI}
       </div>
     </div>
   );
@@ -1523,7 +1474,7 @@ const MDP_CSS = `
 .mdp .mt-px{margin-top:1px} .mdp .mt-1{margin-top:4px} .mdp .mt-2{margin-top:8px} .mdp .mt-3{margin-top:12px} .mdp .mt-4{margin-top:16px}
 .mdp .mb-1{margin-bottom:4px} .mdp .mb-3{margin-bottom:12px} .mdp .ml-1{margin-left:4px}
 .mdp .mx-auto{margin-left:auto;margin-right:auto} .mdp .-mx-1{margin-left:-4px;margin-right:-4px}
-.mdp .w-full{width:100%} .mdp .w-9{width:36px} .mdp .w-14{width:56px} .mdp .w-20{width:80px} .mdp .w-36{width:144px}
+.mdp .w-full{width:100%} .mdp .w-9{width:36px} .mdp .w-14{width:56px} .mdp .w-20{width:80px} .mdp .w-24{width:96px} .mdp .w-36{width:144px}
 .mdp .max-w-md{max-width:448px} .mdp .max-w-full{max-width:100%} .mdp .min-w-0{min-width:0}
 .mdp .h-2{height:8px} .mdp .h-6{height:24px} .mdp .h-full{height:100%}
 .mdp .text-xs{font-size:12px;line-height:16px} .mdp .text-sm{font-size:14px;line-height:20px} .mdp .text-base{font-size:16px;line-height:24px}
