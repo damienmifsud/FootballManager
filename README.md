@@ -112,6 +112,9 @@ Setting it up, once:
      address's callback to the same app (`…/api/auth/callback/google` in Google Cloud,
      `…/api/auth/callback/microsoft-entra-id` in Microsoft Entra).
    - `ANTHROPIC_API_KEY`, for Ask, if wanted
+   - `SITE_CLUB` = `olympic-fc`, to see a club's name and icon when the site is put on a
+     phone's home screen (the development address is no club's), or `none` to see
+     FootballMGR's. See "On the home screen".
    - Leave out `RESEND_API_KEY` and `NOTIFY_EMAILS`. Set up no sync job, and leave the
      Dribl workflow's `SITE_URL` on the real site.
 5. **Its data:** it starts empty. Sign in and set a team up from Club admin, as on the
@@ -140,6 +143,44 @@ updates on its next refresh.
 
 Treat the feed URL as semi-private (anyone with the full URL incl. key can read the
 schedule). Rotate `CALENDAR_KEY` if it leaks.
+
+---
+
+## On the home screen
+
+A family can put the site on their phone's home screen, where it opens full screen from
+its own icon like any other app. It is the same site: nothing comes from an app store,
+and there is nothing to update.
+
+- **iPhone or iPad:** in Safari, Share → *Add to Home Screen*.
+- **Android:** in Chrome, the three-dots menu → *Add to Home screen* (it may say
+  *Install app*).
+
+The name and the icon follow the site (`lib/siteIdentity.js`):
+
+| The site | Under the icon | In full | The icon |
+|---|---|---|---|
+| A club's own, `olympicfc.footballmgr.au` | Olympic FC | Olympic FC Team Hub | the club's crest in a circle, on white |
+| Any other address | FootballMGR | FootballMGR | the white FM mark, on near-black |
+| A development site | Dev site | "Dev · ", then the name in full | the same, on navy |
+
+A site knows its club from its address: the label in front of `footballmgr.au` is matched
+to the `site` of a club in `lib/clubs.js`. `SITE_CLUB` in the site's settings overrides the
+address, for a development site or a club on a domain of its own. Set it to a club's key
+from `lib/clubs.js` (`olympic-fc`), or to `none` for FootballMGR. Any other value is
+ignored, so a typo can't change a live site's icon.
+
+A new club needs its crest in `public/crests/` (512 px, safe to crop to a circle), an
+entry in `CLUBS` with `site` set to its subdomain, and that subdomain pointed at its
+deployment.
+
+**An iPhone keeps the name and icon it was given.** A later change reaches that phone only
+when the family removes the icon and adds it again, so check both on a real phone before
+families are told.
+
+A phone asks for the manifest (`/manifest.webmanifest`) and the icons (`/icons/…`) without
+signing in, so both can be read signed out. They show only what the sign-in page already
+shows: the site's name and crest. The full name is also the page title.
 
 ---
 
