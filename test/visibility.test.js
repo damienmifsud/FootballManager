@@ -537,3 +537,94 @@ describe("redactForViewer: who has Suggest is the coach's", () => {
     expect(redactForViewer(src, { role: "coach", playerIds: [], todayISO: TODAY }).team.suggestCoaches).toEqual(["coach@a.com"]);
   });
 });
+
+// The live game (lib/liveGame.js): plan.matchLog is the coach's alone (notes
+// are free text), plan.score rides with the "Live score and clock" switch.
+describe("redactForViewer — the live game (score and match log)", () => {
+  const LIVE = () => ({
+    score: { us: 2, them: 1 },
+    matchLog: [
+      { id: "g1", t: 4, kind: "goal", side: "us", text: "" },
+      { id: "n1", t: 6.5, kind: "note", side: "", text: "They went 3 at the back, Sam is struggling" },
+      { id: "g2", t: 12, kind: "goal", side: "them", text: "" },
+      { id: "g3", t: 30, kind: "goal", side: "us", text: "" }
+    ]
+  });
+  const liveDoc = (parentsSee) => {
+    const d = doc(parentsSee);
+    d.fixtures = d.fixtures.map((f) => ("plan" in f && f.plan ? { ...f, plan: { ...f.plan, ...LIVE() } } : f));
+    return d;
+  };
+  const NOTE = /3 at the back|struggling/;
+
+  describe.each(NON_COACH)("as a %s", (role) => {
+    it("with defaults on game day: the score, never the log", () => {
+      const out = redact(liveDoc(see()), role);
+      const today = byId(out, "f-today").plan;
+      expect(today.score).toEqual({ us: 2, them: 1 });
+      expect("matchLog" in today).toBe(false);
+      expect(today.assignments).toEqual(PLAN().assignments);
+      expect(JSON.stringify(out)).not.toMatch(NOTE);
+    });
+
+    it("with liveScore off: no clock, no score, no log, the lineup still there", () => {
+      const today = byId(redact(liveDoc(see({ liveScore: false })), role), "f-today").plan;
+      expect("timer" in today).toBe(false);
+      expect("score" in today).toBe(false);
+      expect("matchLog" in today).toBe(false);
+      expect(today.assignments).toEqual(PLAN().assignments);
+    });
+
+    it("with planBeforeKickoff: the plan in full except the log, on every game", () => {
+      const out = redact(liveDoc(see({ planBeforeKickoff: true })), role);
+      for (const id of ["f-today", "f-other"]) {
+        expect(byId(out, id).plan).toEqual({ ...PLAN(), score: { us: 2, them: 1 } });
+      }
+      expect(JSON.stringify(out)).not.toMatch(NOTE);
+    });
+
+    it("with planBeforeKickoff and liveScore off: neither the score nor the log", () => {
+      const out = redact(liveDoc(see({ planBeforeKickoff: true, liveScore: false })), role);
+      const { timer, ...noClock } = PLAN();
+      expect(byId(out, "f-today").plan).toEqual(noClock);
+    });
+
+    it("invents nothing: a plan with no live fields gets none", () => {
+      const today = byId(redact(doc(see()), role), "f-today").plan;
+      expect("score" in today).toBe(false);
+      expect("matchLog" in today).toBe(false);
+    });
+
+    it("never mutates the stored plan", () => {
+      const src = liveDoc(see({ liveScore: false }));
+      const before = structuredClone(src);
+      redact(src, role);
+      expect(src).toEqual(before);
+    });
+
+    it("leaves the fixture's own recorded score alone", () => {
+      const src = liveDoc(see({ liveScore: false }));
+      src.fixtures = src.fixtures.map((f) => ({ ...f, us: 3, them: 0 }));
+      expect(byId(redact(src, role), "f-today")).toMatchObject({ us: 3, them: 0 });
+    });
+  });
+
+  const cases = NON_COACH.flatMap((role) => ALL_COMBOS.map((combo) => [role, combo]));
+  it.each(cases)("%s with %j: the log never, the score exactly with the live-score switch", (role, combo) => {
+    const out = redactForViewer(liveDoc(combo), { role, playerIds: ["p1"], todayISO: TODAY });
+    expect(JSON.stringify(out)).not.toMatch(NOTE);
+    for (const f of out.fixtures) {
+      if (!("plan" in f) || !f.plan) continue;
+      expect("matchLog" in f.plan).toBe(false);
+      expect("score" in f.plan).toBe(combo.liveScore);
+      expect("timer" in f.plan).toBe(combo.liveScore);
+    }
+  });
+
+  it("a coach gets the log, notes included, untouched", () => {
+    const src = liveDoc(see());
+    const out = redactForViewer(src, { role: "coach", playerIds: [], todayISO: TODAY });
+    expect(out).toBe(src);
+    expect(byId(out, "f-today").plan.matchLog).toHaveLength(4);
+  });
+});
