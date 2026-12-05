@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react";
 import App from "@/components/Dashboard";
 import { isoLocal, fmtDate } from "@/lib/dashboardData";
 import { signOut } from "next-auth/react";
@@ -883,10 +883,69 @@ describe("Match day card (D2)", () => {
   describe("following a live game", () => {
     const plan = { subTimes: [], assignments: [{ r0c0: "p1" }, {}], timer: { running: false, elapsed: 300, anchorTs: null }, score: { us: 0, them: 0 }, updatedAt: 1 };
     const dataCalls = () => fetch.mock.calls.filter((c) => String(c[0]).includes("/api/data")).length;
+    const freshOf = (doc, score) => ({ ...doc, team: { ...doc.team, name: "RENAMED" }, fixtures: [{ ...doc.fixtures[0], plan: { ...plan, score, updatedAt: 2 } }] });
+    const notData = { ok: false, json: async () => ({}) };
     const serve = (doc, score) => {
-      const fresh = { ...doc, team: { ...doc.team, name: "RENAMED" }, fixtures: [{ ...doc.fixtures[0], plan: { ...plan, score, updatedAt: 2 } }] };
-      fetch.mockImplementation(async (url) => (String(url).includes("/api/data") ? { ok: true, json: async () => fresh } : { ok: false, json: async () => ({}) }));
+      const fresh = freshOf(doc, score);
+      fetch.mockImplementation(async (url) => (String(url).includes("/api/data") ? { ok: true, json: async () => fresh } : notData));
     };
+    const openLive = async (doc) => {
+      storage.get.mockResolvedValue({ value: JSON.stringify(doc) });
+      const { container } = render(<App />);
+      await waitForLoaded();
+      fireEvent.click(screen.getByText("Results"));
+      fireEvent.click(container.querySelector(".mrow"));
+      fireEvent.click(await screen.findByText("Live lineup"));
+    };
+
+    it("keeps refreshing every 15 seconds while it is on screen, not while the page is hidden or after it closes", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      const hide = (hidden) => Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
+      try {
+        const doc = makeData({ players, fixtures: [fixture({ plan })] });
+        serve(doc, { us: 1, them: 0 });
+        await openLive(doc);
+        expect(await screen.findByLabelText(/^Score: .* 1, .* 0$/)).toBeTruthy();
+        expect(dataCalls()).toBe(1);
+        serve(doc, { us: 2, them: 0 });
+        await act(async () => { vi.advanceTimersByTime(15000); });
+        expect(await screen.findByLabelText(/^Score: .* 2, .* 0$/)).toBeTruthy();
+        expect(dataCalls()).toBe(2);
+        hide(true);
+        await act(async () => { vi.advanceTimersByTime(15000); });
+        expect(dataCalls()).toBe(2);
+        hide(false);
+        fireEvent.click(screen.getByRole("button", { name: "Close" }));
+        await act(async () => { vi.advanceTimersByTime(30000); });
+        expect(dataCalls()).toBe(2);
+      } finally {
+        vi.useRealTimers();
+        delete document.visibilityState;
+      }
+    });
+
+    it("an older answer never replaces a newer one, and a failed one changes nothing", async () => {
+      const doc = makeData({ players, fixtures: [fixture({ plan })] });
+      let release;
+      const slow = new Promise((r) => { release = r; });
+      let n = 0;
+      fetch.mockImplementation(async (url) => {
+        if (!String(url).includes("/api/data")) return notData;
+        n += 1;
+        if (n === 1) { await slow; return { ok: true, json: async () => freshOf(doc, { us: 1, them: 0 }) }; } // opened on a weak signal
+        if (n === 2) return { ok: true, json: async () => freshOf(doc, { us: 2, them: 0 }) };
+        return { ok: false, json: async () => ({ error: "nope" }) };
+      });
+      await openLive(doc);
+      document.dispatchEvent(new Event("visibilitychange")); // the second request answers first
+      expect(await screen.findByLabelText(/^Score: .* 2, .* 0$/)).toBeTruthy();
+      await act(async () => { release(); await new Promise((r) => setTimeout(r, 20)); });
+      expect(screen.getByLabelText(/^Score: .* 2, .* 0$/)).toBeTruthy(); // the late 1-0 was dropped
+      document.dispatchEvent(new Event("visibilitychange")); // this one fails
+      await waitFor(() => expect(dataCalls()).toBe(3));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(screen.getByLabelText(/^Score: .* 2, .* 0$/)).toBeTruthy();
+    });
 
     it("re-fetches the plan when the view opens and when they come back to the page, and stops when it closes", async () => {
       const doc = makeData({ players, fixtures: [fixture({ plan })] });

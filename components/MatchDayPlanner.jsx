@@ -255,7 +255,11 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
     if (stop && stop.to === timer) {
       autoStopRef.current = null;
       // Nothing else unsaved when the clock stopped itself: count it as saved.
-      if (JSON.stringify({ ...payload, timer: stop.from }) === lastSavedRef.current) lastSavedRef.current = json;
+      // And if it is all that differs from what the planner opened with, the
+      // open-time state moves with it, so closing still sends nothing.
+      const before = JSON.stringify({ ...payload, timer: stop.from });
+      if (before === lastSavedRef.current) lastSavedRef.current = json;
+      if (before === openJsonRef.current) openJsonRef.current = json;
     }
     if (json === lastSavedRef.current) { pendingSaveRef.current = null; return; }
     const send = () => {

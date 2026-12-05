@@ -1238,13 +1238,19 @@ export default function App() {
   useEffect(() => {
     if (!followingLive) return;
     let stopped = false;
+    // Requests can overlap on a weak signal: an answer older than one
+    // already taken is dropped, so the screen never steps back.
+    let asked = 0, taken = 0;
     const pull = async () => {
       if (document.visibilityState !== "visible") return;
+      const mine = ++asked;
       try {
         const res = await fetch("/api/data", { cache: "no-store" });
         if (!res.ok) return;
         const fresh = await res.json();
-        if (!stopped) setData((d) => followPlans(d, fresh));
+        if (stopped || mine < taken) return;
+        taken = mine;
+        setData((d) => followPlans(d, fresh));
       } catch {}
     };
     pull();
