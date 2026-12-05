@@ -27,14 +27,19 @@ async function crestImage(crest) {
   return "data:image/png;base64," + (await readFile(file)).toString("base64");
 }
 
+// A whole, even number of pixels: the icons are an even number across, and
+// artwork an odd number across can't sit in the middle of one. It lands half a
+// pixel to one side.
+const even = (n) => 2 * Math.round(n / 2);
+
 async function artwork(spec) {
   if (spec.art === "crest") {
-    const across = Math.round(spec.size * spec.share);
-    return <img src={await crestImage(spec.crest)} width={across} height={across} style={{ borderRadius: "50%" }} />;
+    const across = even(spec.size * spec.share);
+    return <img src={await crestImage(spec.crest)} width={across} height={across} style={{ borderRadius: "50%", objectFit: "cover" }} />;
   }
-  const tall = Math.round(spec.size * spec.share);
+  const tall = even(spec.size * spec.share);
   return (
-    <svg width={Math.round(tall * MARK.width / MARK.height)} height={tall} viewBox={`0 0 ${MARK.width} ${MARK.height}`}>
+    <svg width={even(tall * MARK.width / MARK.height)} height={tall} viewBox={`0 0 ${MARK.width} ${MARK.height}`}>
       <path d={MARK.d} fill="#FFFFFF" />
     </svg>
   );
@@ -69,5 +74,6 @@ export async function GET(req, { params }) {
   const { name } = await params;
   const spec = iconSpec(siteIdentity({ host: hostFrom(req.headers) }), name);
   if (!spec) return new Response("Not found", { status: 404 });
-  return new Response(await pngFor(spec), { headers: HEADERS });
+  const png = await pngFor(spec);
+  return new Response(png, { headers: { ...HEADERS, "Content-Length": String(png.byteLength) } });
 }
