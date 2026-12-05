@@ -52,7 +52,8 @@ describe("the page's own tags", () => {
       title: "Olympic FC Team Hub",
       description: "Fixtures, results, training, duties and stats.",
       icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-180.png" },
-      appleWebApp: { capable: true, title: "Olympic FC", statusBarStyle: "default" }
+      appleWebApp: { capable: true, title: "Olympic FC", statusBarStyle: "default" },
+      other: { "apple-mobile-web-app-capable": "yes" }
     });
     onDev("none");
     expect((await metadata(OLYMPIC)).appleWebApp.title).toBe("Dev site");

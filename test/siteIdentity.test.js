@@ -150,7 +150,8 @@ describe("metadataFor", () => {
       title: "Olympic FC Team Hub",
       description: "Fixtures, results, training, duties and stats.",
       icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-180.png" },
-      appleWebApp: { capable: true, title: "Olympic FC", statusBarStyle: "default" }
+      appleWebApp: { capable: true, title: "Olympic FC", statusBarStyle: "default" },
+      other: { "apple-mobile-web-app-capable": "yes" }
     });
     expect(metadataFor(at("footballmgr.au"))).toMatchObject({ title: "FootballMGR", appleWebApp: { title: "FootballMGR" } });
     expect(metadataFor(at("x.onrender.com", { ...DEV, SITE_CLUB: "olympic-fc" }))).toMatchObject({ title: "Dev · Olympic FC Team Hub", appleWebApp: { title: "Dev site" } });
@@ -159,6 +160,15 @@ describe("metadataFor", () => {
   it("both icons it names are ones the site serves", () => {
     const { icons } = metadataFor(at("footballmgr.au"));
     for (const href of Object.values(icons)) expect(ICON_NAMES).toContain(href.replace("/icons/", ""));
+  });
+
+  // Next writes `capable` as mobile-web-app-capable only. An iPhone before
+  // iOS 26 knows Apple's spelling, so the site says it both ways.
+  it("says it opens full screen in Apple's own spelling too, for an older iPhone", () => {
+    for (const id of [at("olympicfc.footballmgr.au"), at("footballmgr.au"), at("x.onrender.com", DEV)]) {
+      expect(metadataFor(id).appleWebApp.capable).toBe(true);
+      expect(metadataFor(id).other).toEqual({ "apple-mobile-web-app-capable": "yes" });
+    }
   });
 });
 

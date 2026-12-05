@@ -152,7 +152,8 @@ A family can put the site on their phone's home screen, where it opens full scre
 its own icon like any other app. It is the same site: nothing comes from an app store,
 and there is nothing to update.
 
-- **iPhone or iPad:** in Safari, Share → *Add to Home Screen*.
+- **iPhone or iPad:** in Safari, Share (it can be under the three-dots button) →
+  *Add to Home Screen* → *Add*, leaving *Open as Web App* switched on.
 - **Android:** in Chrome, the three-dots menu → *Add to Home screen* (it may say
   *Install app*).
 
@@ -172,7 +173,8 @@ ignored, so a typo can't change a live site's icon.
 
 A new club needs its crest in `public/crests/` (512 px, safe to crop to a circle), an
 entry in `CLUBS` with `site` set to its subdomain, and that subdomain pointed at its
-deployment.
+deployment. The club's `name` is what sits under the icon, and a phone cuts a name off
+at about 12 characters.
 
 **An iPhone keeps the name and icon it was given.** A later change reaches that phone only
 when the family removes the icon and adds it again, so check both on a real phone before
