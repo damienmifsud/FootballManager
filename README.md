@@ -89,8 +89,9 @@ Render Cron Job. Same env vars as Vercel. Upstash Redis works identically from R
 The real site deploys from `main`. A development site is a second copy of the app with
 its own database: a change goes there first and is tried out, and only then reaches the
 real site. Set with `APP_ENV=development`, it shows a strip across the top of every page
-("Development site, for testing…") and **sends no emails**, whatever email settings it
-has (`lib/siteEnv.js`), so settings copied over from the real site can't message anyone.
+("Development site, for testing…") and **sends no emails about the schedule**, whatever
+email settings it has (`lib/siteEnv.js`), so settings copied over from the real site
+can't message families. Sign-in links are the only emails it sends.
 
 Setting it up, once:
 
