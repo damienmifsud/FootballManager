@@ -1161,18 +1161,27 @@ describe("Settings — match format autosave", () => {
 // One save is out at a time, and its answer never undoes a choice made since.
 // Every save here is held open until the test lets it go (or fails it).
 describe("Settings — match format, a choice made while a save is out", () => {
-  let gates;
+  // gates: one per save, to answer or fail it. kept: what the stand-in server
+  // keeps, in the order the saves are answered. read: answers the page has read.
+  let gates, kept, read;
   const holdSaves = () => {
-    gates = [];
+    gates = []; kept = []; read = 0;
     fetch.mockImplementation((url, init) => {
       if (!String(url).includes("/api/team-settings")) return Promise.resolve({ ok: false, json: async () => ({}) });
       const body = JSON.parse(init.body);
       return new Promise((resolve) => gates.push({
-        answer: () => resolve({ ok: true, json: async () => ({ ok: true, team: body }) }),
-        fail: () => resolve({ ok: false, status: 500, json: async () => ({}) })
+        answer: (team = body) => { kept.push(team.matchFormat); resolve({ ok: true, json: async () => { read += 1; return { ok: true, team }; } }); },
+        fail: () => resolve({ ok: false, status: 500, json: async () => { read += 1; return {}; } })
       }));
     });
   };
+  // Waits until the page has read n answers, then lets it draw.
+  const answered = async (n) => { await waitFor(() => expect(read).toBe(n)); await act(async () => {}); };
+  const back = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(screen.queryByText("Match format")).toBeNull());
+  };
+  const reopen = async () => { await openSettings(); await screen.findByText("Match format"); };
   const sent = () => fetch.mock.calls.filter((c) => String(c[0]).includes("/api/team-settings")).map((c) => JSON.parse(c[1].body).matchFormat);
   const lit = (name) => screen.getByRole("button", { name }).className.split(" ").some((c) => c === "act" || c === "sel");
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1248,17 +1257,108 @@ describe("Settings — match format, a choice made while a save is out", () => {
 
   it("leaving Team settings with a save out and a newer choice waiting still saves the newer choice", async () => {
     await twoChoices();
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    await waitFor(() => expect(screen.queryByText("Match format")).toBeNull());
+    await back();
     expect(sent()).toHaveLength(1);
     await act(async () => { gates[0].answer(); });
     await waitFor(() => expect(sent()).toHaveLength(2));
     expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 4 });
     await act(async () => { gates[1].answer(); });
-    // Back in Team settings, the card shows what was saved.
-    await openSettings();
-    await screen.findByText("Match format");
+    await answered(2);
+    // Back in Team settings, the card shows what was saved: the page's own copy, not the card's.
+    await reopen();
     expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
+  });
+
+  it("leaving inside the half second after a change sends it at once", async () => {
+    await openFormat();
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await back();
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toMatchObject({ playersOnField: 9 });
+    await pause(700);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("opened again with a save out, the card shows the newest choice, joins the same queue and hears its answers", async () => {
+    await twoChoices(); // 9v9 out, 4 quarters waiting
+    await back();
+    await reopen();
+    // Not the format the page held when the card was drawn (7v7, 2 halves): the newest choice.
+    expect([lit("9v9"), lit("4 quarters"), lit("7v7")]).toEqual([true, true, false]);
+    fireEvent.click(screen.getByRole("button", { name: "3 thirds" }));
+    await pause(700);
+    // Still one save out at a time, across both cards.
+    expect(sent()).toHaveLength(1);
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    expect(screen.queryByText("Saved")).toBeNull();
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    // 4 quarters was overtaken by 3 thirds before it went: only the newest goes, carrying 9v9.
+    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 3 });
+    await act(async () => { gates[1].answer(); });
+    await answered(2);
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect([lit("9v9"), lit("3 thirds")]).toEqual([true, true]);
+    // The server's last word is what the screen shows.
+    expect(kept.at(-1)).toMatchObject({ playersOnField: 9, periods: 3 });
+    expect(sent()).toHaveLength(2);
+  });
+
+  it("an answer that lands while Team settings is closed is shown when it is opened again", async () => {
+    await openFormat();
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    await back();
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    await reopen();
+    expect([lit("9v9"), lit("7v7")]).toEqual([true, false]);
+    expect(screen.queryByText("Saved")).toBeNull();
+  });
+
+  it("a kept answer reaches the page even when a failure follows: opened again, the card shows what the server kept", async () => {
+    await twoChoices();
+    await pause(700);
+    await act(async () => { gates[0].answer(); }); // 9v9 with 2 halves is kept
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    await act(async () => { gates[1].fail(); }); // 4 quarters is not
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    await back();
+    await reopen();
+    expect([lit("9v9"), lit("2 halves"), lit("4 quarters")]).toEqual([true, true, false]);
+    expect(screen.queryByText("Couldn't save — try again.")).toBeNull();
+  });
+
+  it("shows the format the server kept when it differs from the one sent", async () => {
+    await openFormat();
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    await act(async () => { gates[0].answer({ matchFormat: { ...sent()[0], periods: 4 } }); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect([lit("9v9"), lit("4 quarters"), lit("2 halves")]).toEqual([true, true, false]);
+  });
+
+  it("with three choices made while a save is out, only the newest goes next", async () => {
+    await twoChoices();
+    fireEvent.click(screen.getByRole("button", { name: "3 thirds" }));
+    await pause(700);
+    await act(async () => { gates[0].answer(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 3 });
+    await act(async () => { gates[1].answer(); });
+    await answered(2);
+    await pause(700);
+    expect(sent()).toHaveLength(2);
+    expect([lit("9v9"), lit("3 thirds")]).toEqual([true, true]);
+  });
+
+  it("one choice whose save fails goes back to the format the card opened with, and says so", async () => {
+    await openFormat();
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    await act(async () => { gates[0].fail(); });
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    expect([lit("7v7"), lit("9v9")]).toEqual([true, false]);
   });
 });
 

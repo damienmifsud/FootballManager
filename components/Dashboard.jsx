@@ -1214,6 +1214,10 @@ export default function App() {
   // Local-only patch: the narrow routes have already written the field, so
   // only React state needs to catch up (never a whole-document storage write).
   const patchLocal = useCallback((fn) => setData((d) => (d ? fn(d) : d)), []);
+  // The match format's saves are queued here rather than in its card, so they
+  // outlive Team settings being left and opened again (formatSaveQueue).
+  const formatSaves = useRef(null);
+  if (!formatSaves.current) formatSaves.current = formatSaveQueue(patchLocal);
 
   // Game-plan autosave: update local state and write ONLY this fixture's plan
   // through the narrow /api/plan endpoint (never the whole team document, so a
@@ -1440,7 +1444,7 @@ export default function App() {
         {screen === "ask" && <AskTab {...{ data, viewer, isCoach, account }} />}
         {screen === "duties" && <DutiesTab {...{ data, isCoach, viewer, me, setModal, patchLocal, showToast }} />}
         {screen === "stats" && <StatsTab {...{ data, stats, openMatch, openPlayer }} />}
-        {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account }} />}
+        {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current }} />}
       </div>
 
       <nav className={"nav" + (typing ? " hide" : "")} aria-label="Main">
@@ -2989,7 +2993,7 @@ const teamDetails = (team) => {
   return d;
 };
 
-function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal, account }) {
+function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves }) {
   // Draft of the Team-details fields only (name, age group, division, staff,
   // WhatsApp, PIN). data.team also changes when a settings card writes
   // parentsSee/matchFormat/rules through its narrow route, so the draft only
@@ -3030,7 +3034,7 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
         <SeasonCard team={data.team} patchLocal={patchLocal} />
         <KitCard team={data.team} patchLocal={patchLocal} />
         <ParentsSeeCard team={data.team} patchLocal={patchLocal} />
-        <MatchFormatCards team={data.team} patchLocal={patchLocal} />
+        <MatchFormatCards team={data.team} saves={formatSaves} />
         <LineupRulesCard team={data.team} patchLocal={patchLocal} />
         <CompetitionSquadsCard data={data} patchLocal={patchLocal} />
       </>}
@@ -3467,11 +3471,57 @@ function FormatNumber({ value, min, max, onCommit }) {
 // Team default match format and home shape. Edits autosave 500ms after the
 // last change; the echoed (sanitised) format is what lands in local state.
 //
-// One save is out at a time. A change made while one is out is the coach's
-// newest word: it stays on the screen whatever that save's answer says, and
-// goes next, carrying the whole format. An answer, or a failure, is shown
-// only when nothing newer is waiting, so a choice never springs back under
-// the coach's thumb and "Saved" is never said over a change still to be sent.
+// The saves are queued by the page (formatSaveQueue), not the card: Team
+// settings can be left and opened again with a save still out, and the card
+// drawn then starts from the newest choice, joins the same queue and hears
+// its answers. One save is out at a time. A change made while one is out is
+// the coach's newest word: it stays on the screen whatever that save's answer
+// says, and goes next, carrying the whole format. An answer, or a failure, is
+// shown only when nothing newer is waiting, so a choice never springs back
+// under the coach's thumb and "Saved" is never said over a change still to be
+// sent. A failure puts back the last format the server kept. Leaving Team
+// settings inside the half second after a change sends it at once.
+function formatSaveQueue(patchLocal) {
+  const q = {
+    busy: false,   // a save is out
+    pending: null, // the newest format not yet sent
+    newest: null,  // the newest format chosen and not yet settled, for a card drawn while it is out
+    kept: null,    // the last format the server kept
+    timer: null,   // set only inside the half second after a change
+    card: null     // the card on screen: { saved(format), failed(kept, message) }
+  };
+  q.flush = async () => {
+    if (q.busy) return; // the save that is out sends what is waiting once it has been answered
+    q.busy = true;
+    // A change still inside its half second is left for its own timer.
+    while (q.pending && !q.timer) {
+      const next = q.pending;
+      q.pending = null;
+      try {
+        const res = await fetchJson("/api/team-settings", { matchFormat: next });
+        const mf = res?.team?.matchFormat || next;
+        q.kept = mf;
+        teamPatch(patchLocal, { matchFormat: mf });
+        if (!q.pending) { q.newest = null; q.card?.saved(mf); }
+      } catch (e) {
+        if (!q.pending) { q.newest = null; q.card?.failed(q.kept, saveErrorText(e)); }
+      }
+    }
+    q.busy = false;
+  };
+  q.change = (next) => {
+    q.newest = next;
+    q.pending = next;
+    clearTimeout(q.timer);
+    q.timer = setTimeout(() => { q.timer = null; q.flush(); }, 500);
+  };
+  // The card is going: a change still inside its half second is sent now.
+  q.leave = (card) => {
+    if (q.card === card) q.card = null;
+    if (q.timer) { clearTimeout(q.timer); q.timer = null; q.flush(); }
+  };
+  return q;
+}
 const PERIOD_LABELS = { 1: "Straight through", 2: "2 halves", 3: "3 thirds", 4: "4 quarters" };
 // Team-size chips for the default match format: [players on the pitch, keeper by
 // default]. 4v4 is U6-U7 (no keeper); 5v5 is the small-sided variant
@@ -3481,49 +3531,33 @@ const PERIOD_LABELS = { 1: "Straight through", 2: "2 halves", 3: "3 thirds", 4: 
 // override can still set any size from 3 to 11.
 const TEAM_SIZES = [[4, false], [5, true], [6, true], [7, true], [9, true], [11, true]];
 const fits = (formation, outfield) => parseFormation(formation).reduce((s, n) => s + n, 0) === outfield;
-function MatchFormatCards({ team, patchLocal }) {
+function MatchFormatCards({ team, saves: q }) {
   const stored = team.matchFormat || defaultFormatForAgeGroup(team.ageGroup);
-  const [fmt, setFmt] = useState(stored);
+  // Drawn with a save still out (Team settings left and opened again): the newest choice.
+  const [fmt, setFmt] = useState(() => q.newest || stored);
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState("");
   const storedRef = useRef(stored); storedRef.current = stored;
-  const pending = useRef(null);   // the newest format not yet sent
-  const busy = useRef(false);     // a save is out
-  const timer = useRef(null), savedTimer = useRef(null); // timer is set only inside the 500ms after a change
-
-  const flush = async () => {
-    if (busy.current) return; // the save that is out sends what is waiting once it has been answered
-    busy.current = true;
-    // A change still inside its 500ms is left for its own timer.
-    while (pending.current && !timer.current) {
-      const next = pending.current;
-      pending.current = null;
-      try {
-        const res = await fetchJson("/api/team-settings", { matchFormat: next });
-        const mf = res?.team?.matchFormat || next;
-        storedRef.current = mf;
-        teamPatch(patchLocal, { matchFormat: mf });
-        if (!pending.current) {
-          setFmt(mf);
-          setSaved(true);
-          clearTimeout(savedTimer.current);
-          savedTimer.current = setTimeout(() => setSaved(false), 1800);
-        }
-      } catch (e) {
-        if (!pending.current) { setFmt(storedRef.current); setErr(saveErrorText(e)); }
-      }
-    }
-    busy.current = false;
-  };
-  // Leaving the tab inside the debounce window, or with a save still out, still saves the last edit.
-  useEffect(() => () => { clearTimeout(timer.current); timer.current = null; clearTimeout(savedTimer.current); if (pending.current) flush(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const savedTimer = useRef(null);
+  // This card hears the queue's answers while it is on screen.
+  useEffect(() => {
+    const card = {
+      saved: (mf) => {
+        setFmt(mf);
+        setSaved(true);
+        clearTimeout(savedTimer.current);
+        savedTimer.current = setTimeout(() => setSaved(false), 1800);
+      },
+      failed: (kept, message) => { setFmt(kept || storedRef.current); setErr(message); }
+    };
+    q.card = card;
+    return () => { clearTimeout(savedTimer.current); q.leave(card); };
+  }, [q]);
 
   const change = (patch) => {
     const next = { ...fmt, ...patch };
     setFmt(next); setErr(""); setSaved(false);
-    pending.current = next;
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => { timer.current = null; flush(); }, 500);
+    q.change(next);
   };
   const outfield = (Number(fmt.playersOnField) || 0) - (fmt.hasGK ? 1 : 0);
   const setSize = (n, gk) => {
