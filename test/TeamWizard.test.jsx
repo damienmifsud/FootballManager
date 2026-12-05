@@ -370,6 +370,30 @@ describe("TeamWizard — creating a team", () => {
 });
 
 describe("TeamWizard — editing a team", () => {
+  it("TMPDIAG another team opened while a save is out", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Olympic FC U8 White" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    const say = (at) => console.log(`TMPDIAG ${at}: saving=${!!screen.queryByRole("button", { name: "Saving…" })} heading=${screen.queryByRole("heading", { level: 3 })?.textContent} teamName=${screen.queryByLabelText("Team name")?.value} editEnabled=${!screen.getByRole("button", { name: "Edit Env Team" }).disabled} cancelEnabled=${screen.queryByRole("button", { name: "Cancel" }) ? !screen.getByRole("button", { name: "Cancel" }).disabled : "none"} alert=${screen.queryByRole("alert")?.textContent}`);
+    say("straight after Save changes");
+    fireEvent.click(screen.getByRole("button", { name: "Edit Env Team" }));
+    fireEvent.change(screen.getByLabelText("Team name"), { target: { value: "Typed while the first save was out" } });
+    say("after opening Env Team and typing");
+    await screen.findByRole("button", { name: "Add a team" });
+    say("once Add a team is back");
+    console.log("TMPDIAG calls=" + JSON.stringify(calls.map((c) => [c.method, c.body.slug, c.body.name])));
+  });
+  it("TMPDIAG Cancel while a save is out", async () => {
+    const onTeamsChanged = vi.fn();
+    await open({ onTeamsChanged });
+    fireEvent.click(screen.getByRole("button", { name: "Edit Olympic FC U8 White" }));
+    fireEvent.change(screen.getByLabelText("Team name"), { target: { value: "Renamed then cancelled" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    console.log(`TMPDIAG cancel: formOpen=${!!screen.queryByLabelText("Team name")} calls=${JSON.stringify(calls.map((c) => [c.method, c.body.name]))} told=${onTeamsChanged.mock.calls.length}`);
+    await waitFor(() => expect(onTeamsChanged).toHaveBeenCalledTimes(1));
+    console.log(`TMPDIAG cancel later: formOpen=${!!screen.queryByLabelText("Team name")} told=${onTeamsChanged.mock.calls.length} alert=${screen.queryByRole("alert")?.textContent}`);
+  });
   it("prefills from the team, numbers ten steps and keeps every staff row", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Edit Olympic FC U8 White" }));
@@ -419,7 +443,9 @@ describe("TeamWizard — editing a team", () => {
     });
     expect("players" in body).toBe(false);
     expect("training" in body).toBe(false);
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull());
+    // The button reads "Saving…" while the save is out, so wait for the form to close: Add a team is back.
+    await screen.findByRole("button", { name: "Add a team" });
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
     expect(onTeamsChanged).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/is live/)).toBeNull(); // the success panel is for new teams only
   });
