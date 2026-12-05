@@ -294,10 +294,12 @@ describe("POST /api/team-settings — rules", () => {
     const saved = setData.mock.calls[0][1];
     expect(saved.team.rules).toEqual([
       { id: "r_custom1", text: "Sam always starts in goal", builtin: false, createdAt: 1700000000000 },
-      { id: "bi-period", text: "Everyone available plays in both halves", builtin: true, off: true },
+      { id: "bi-period", text: "Everyone available plays in every half", builtin: true, off: true },
       { id: "bi-weak-wide", text: "Less confident players start out wide, not through the middle", builtin: true },
       { id: "bi-gk-break", text: "Keeper changes only at the break", builtin: true },
-      { id: "bi-rating-zero", text: "Nobody plays a spot they're rated 0 in", builtin: true }
+      { id: "bi-rating-zero", text: "Nobody plays a spot they're rated 0 in", builtin: true },
+      { id: "bi-no-double-bench", text: "Nobody sits out two blocks in a row", builtin: true },
+      { id: "bi-sticky-positions", text: "Players come back on in the position they left", builtin: true }
     ]);
     const original = DATA();
     expect(saved.team).toEqual({ ...original.team, rules: saved.team.rules });
@@ -310,7 +312,7 @@ describe("POST /api/team-settings — rules", () => {
     const { POST } = await loadRoute({ authOn: true });
     const res = await POST(fakeRequest({ body: { rules: "none" } }));
     expect(res.status).toBe(200);
-    expect(setData.mock.calls[0][1].team.rules.map((r) => r.id)).toEqual(["bi-period", "bi-gk-break", "bi-rating-zero"]);
+    expect(setData.mock.calls[0][1].team.rules.map((r) => r.id)).toEqual(["bi-period", "bi-gk-break", "bi-rating-zero", "bi-weak-wide", "bi-no-double-bench", "bi-sticky-positions"]);
   });
 });
 
@@ -418,6 +420,98 @@ describe("POST /api/team-settings — season", () => {
     parentSession();
     const { POST } = await loadRoute({ authOn: true });
     expect((await POST(fakeRequest({ body: { season: SEASON } }))).status).toBe(403);
+    expect(setData).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/team-settings — strip (the kit the team wears)", () => {
+  it("saves the home or away kit, keeps every other team key and echoes only what was saved", async () => {
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { strip: "Blue" } }));
+    expect(res.status).toBe(200);
+    const [, saved] = setData.mock.calls[0];
+    const original = DATA();
+    expect(saved.team).toEqual({ ...original.team, strip: "Blue" });
+    expectRestUntouched(saved, original);
+    expect(await res.json()).toEqual({ ok: true, team: { strip: "Blue" } });
+  });
+
+  it("takes only the club's two kits: anything else leaves the team with none set", async () => {
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    for (const strip of ["Green", "red", "", null, 7, { colour: "Red" }]) {
+      setData.mockClear();
+      const res = await POST(fakeRequest({ body: { strip } }));
+      expect(res.status).toBe(200);
+      expect(setData.mock.calls[0][1].team.strip).toBe("");
+    }
+  });
+
+  it("is a coach's to set, never a parent's", async () => {
+    auth.mockResolvedValue({ user: { email: "mum@a.com" } });
+    membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", teamName: "A", role: "parent", playerId: "p1", playerName: "Sam" }] });
+    teamBySlug.mockResolvedValue({ slug: "a", name: "A" });
+    const { POST } = await loadRoute({ authOn: true });
+    expect((await POST(fakeRequest({ body: { strip: "Blue" } }))).status).toBe(403);
+    expect(setData).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/team-settings — the team's own logo, its size in the circle and its website", () => {
+  const NEW = "data:image/png;base64,TkVX";
+
+  it("saves the logo, how far it is enlarged and the website it came from, and nothing else", async () => {
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { logo: NEW, logoFill: 1.33, logoSite: "valleywanderers.example" } }));
+    expect(res.status).toBe(200);
+    const [, saved] = setData.mock.calls[0];
+    const original = DATA();
+    expect(saved.team).toEqual({ ...original.team, logo: NEW, logoFill: 1.35, logoSite: "https://valleywanderers.example/" });
+    expectRestUntouched(saved, original);
+    expect(await res.json()).toEqual({ ok: true, team: { logo: NEW, logoFill: 1.35, logoSite: "https://valleywanderers.example/" } });
+  });
+
+  it("resizes the logo there is without sending it again", async () => {
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    await POST(fakeRequest({ body: { logoFill: 9 } }));
+    expect(setData.mock.calls[0][1].team).toEqual({ ...DATA().team, logoFill: 1.6 });
+  });
+
+  it("going back to the club's crest takes the size with it", async () => {
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { logo: "", logoFill: 1.4, logoSite: "" } }));
+    expect(await res.json()).toEqual({ ok: true, team: { logo: "", logoFill: 1, logoSite: "" } });
+    expect(setData.mock.calls[0][1].team).toMatchObject({ logo: "", logoFill: 1, logoSite: "" });
+  });
+
+  it("refuses what isn't a logo it can keep, rather than taking it as no logo", async () => {
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    for (const logo of ["https://valleywanderers.example/crest.png", "javascript:alert(1)", "data:text/html;base64,PGI+", "data:image/png;base64," + "A".repeat(300000), 7]) {
+      const res = await POST(fakeRequest({ body: { logo } }));
+      expect([res.status, (await res.json()).error]).toEqual([400, "That picture can't be used as the logo. Try a smaller one."]);
+    }
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("keeps only a public https website, and nothing for anything else", async () => {
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    for (const logoSite of ["http://192.168.1.4/", "javascript:alert(1)", "ftp://valleywanderers.example", "https://localhost/", 5]) {
+      setData.mockClear();
+      await POST(fakeRequest({ body: { logoSite } }));
+      expect(setData.mock.calls[0][1].team.logoSite).toBe("");
+    }
+  });
+
+  it("is a coach's to set, never a parent's", async () => {
+    parentSession();
+    const { POST } = await loadRoute({ authOn: true });
+    expect((await POST(fakeRequest({ body: { logo: NEW } }))).status).toBe(403);
     expect(setData).not.toHaveBeenCalled();
   });
 });

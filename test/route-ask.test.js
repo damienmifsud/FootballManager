@@ -7,12 +7,12 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // (model selection, system prompt, doc budget, game summary, question slice).
 // Account mode goes through the real lib/viewer, so its dependencies (auth,
 // directory) are mocked too; the default is legacy team-code mode.
-const { teamFromCookieHeader, teamBySlug, getData, auth, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
-  teamFromCookieHeader: vi.fn(), teamBySlug: vi.fn(), getData: vi.fn(),
+const { teamFromCookieHeader, teamBySlug, getData, addAskLog, auth, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+  teamFromCookieHeader: vi.fn(), teamBySlug: vi.fn(), getData: vi.fn(), addAskLog: vi.fn(),
   auth: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/lib/teams", () => ({ teamFromCookieHeader, teamBySlug }));
-vi.mock("@/lib/store", () => ({ getData }));
+vi.mock("@/lib/store", () => ({ getData, addAskLog }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
@@ -128,10 +128,56 @@ describe("POST /api/ask — prompt construction", () => {
       players: [{ id: "p1" }, { id: "p2" }]
     });
     const userContent = (await ask({ question: "how did we go?" }).then(sentBodyContent));
-    expect(userContent).toContain("Round 3: vs Wests");
-    expect(userContent).toContain("result 2-1");
-    expect(userContent).toContain("Training (weekly");
-    expect(userContent).toContain("Squad size: 2");
+    expect(userContent).toContain("LIVE TEAM DATA:\nToday is ");
+    expect(userContent).toContain("| Season, round 3 | home vs Wests | ground: Perry Park | won 2–1");
+    expect(userContent).toContain("- Training: weekly 17:00");
+    expect(userContent).toContain("Squad: 2 players.");
+  });
+
+  it("dates the data in Brisbane: just after 2pm UTC is already tomorrow there", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-27T14:30:00Z"));
+    try {
+      const userContent = await ask({ question: "next game?" }).then(sentBodyContent);
+      expect(userContent).toContain("Today is Saturday 28 November 2026 (Brisbane).");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("builds nothing about a program in: no team is told it plays MiniRoos, and the rules are the coach's documents alone", async () => {
+    let body = await ask({ question: "rules?" }).then(() => sentBody());
+    expect(body.system).toContain("THIS TEAM IS: U8 Div 1. ");
+    expect(body.system).toContain("default to this team's (U8)");
+    expect(body.system).not.toMatch(/MiniRoos|pathway|does not publish match results/);
+    // With no documents loaded there are none: no built-in reference is added.
+    expect(body.messages.at(-1).content).toContain("TEAM DOCUMENTS:\n(none provided)\n\n");
+    expect(body.messages.at(-1).content).not.toMatch(/MiniRoos|Built-in reference/);
+    fetch.mockClear();
+    getData.mockResolvedValue({ team: { name: "Team A", ageGroup: "U10", division: "" }, fixtures: [], sessions: [], players: [], knowledge: [{ name: "Academy rules", text: "Games are 2 x 25 minutes." }] });
+    body = await ask({ question: "rules?" }).then(() => sentBody());
+    expect(body.system).toContain("THIS TEAM IS: U10. ");
+    expect(body.system).toContain("default to this team's (U10)");
+    expect(body.messages.at(-1).content).toContain("TEAM DOCUMENTS:\n### Document: Academy rules\nGames are 2 x 25 minutes.\n\n");
+    fetch.mockClear();
+    getData.mockResolvedValue({ team: { name: "Team A" }, fixtures: [], sessions: [], players: [] });
+    body = await ask({ question: "rules?" }).then(() => sentBody());
+    expect(body.system).toContain("THIS TEAM IS: a junior team. ");
+    expect(body.system).toContain("default to this team's (its age group)");
+  });
+
+  it("gives a coming game in a competition with a format of its own that format, from the club's set-up", async () => {
+    const soon = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
+    teamFromCookieHeader.mockReturnValue({ slug: "a", name: "Team A", competitions: [{ id: "cfives", name: "Summer Fives", format: { playersOnField: 5, hasGK: true, periods: 2, gameLength: 30 } }] });
+    getData.mockResolvedValue({ team: { name: "Team A", ageGroup: "U10" }, sessions: [], players: [], fixtures: [
+      { id: "f1", dateISO: soon, time: "17:10", opponent: "Valley Vipers", venue: "Riverside Park – Field 1", homeAway: "H", status: "upcoming", comp: "cfives", compName: "Summer Fives", round: null, roundName: "Semi Finals" },
+      { id: "f2", dateISO: soon, time: "09:00", opponent: "Wests", venue: "Wests Oval", homeAway: "A", status: "upcoming", round: 9 }
+    ] });
+    const body = await ask({ question: "how long is the semi?" }).then(() => sentBody());
+    const lines = body.messages.at(-1).content.split("\n").filter((l) => l.startsWith("- "));
+    expect(lines.find((l) => l.includes("Valley Vipers"))).toContain("Summer Fives · Semi Finals");
+    expect(lines.find((l) => l.includes("Valley Vipers"))).toContain("| format: 5 a side with a keeper, 2 halves of 15 minutes");
+    // A season game plays the team's own format, so it says none.
+    expect(lines.find((l) => l.includes("Wests"))).not.toContain("format:");
+    expect(body.system).toContain("A coming game in a competition with a format of its own lists it");
   });
 
   it("truncates uploaded docs to the character budget, dropping overflow", async () => {
@@ -182,3 +228,45 @@ describe("POST /api/ask — upstream failures", () => {
 function sentBodyContent() {
   return JSON.parse(fetch.mock.calls[0][1].body).messages.at(-1).content;
 }
+
+// Every question answered is kept with who asked it (lib/askLog.js), for the
+// super admin's Questions section, and keeping it never fails an answer.
+describe("POST /api/ask — the question kept with who asked", () => {
+  const kept = () => addAskLog.mock.calls.map(([slug, entry, max]) => [slug, { ...entry, at: typeof entry.at }, max]);
+
+  it("keeps the question, the answer and who asked, in team-code mode with no one to name", async () => {
+    fetch.mockResolvedValue(anthropicOk("Training is Tuesdays at 5:30."));
+    expect((await ask({ question: " When is  training? " })).status).toBe(200);
+    expect(kept()).toEqual([["a", { at: "string", q: "When is training?", a: "Training is Tuesdays at 5:30.", how: "assistant", who: { label: "Someone with the team code" } }, 500]]);
+  });
+
+  it("names the signed-in person and what they are on the team", async () => {
+    process.env.AUTH_SECRET = "test-secret";
+    auth.mockResolvedValue({ user: { email: "mum@a.com" } });
+    membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", teamName: "Team A", role: "parent", playerId: "p1", playerName: "Sam Smith" }] });
+    teamBySlug.mockResolvedValue({ slug: "a", name: "Team A" });
+    await ask({ question: "When is training?" });
+    expect(addAskLog.mock.calls[0][1].who).toEqual({ email: "mum@a.com", label: "Parent of Sam" });
+  });
+
+  it("keeps a question the assistant couldn't answer, without an answer", async () => {
+    fetch.mockResolvedValue({ ok: false, status: 529, text: async () => "overloaded" });
+    await ask({ question: "Who brings fruit?" });
+    fetch.mockRejectedValue(new Error("network down"));
+    await ask({ question: "And oranges?" });
+    expect(kept().map(([, e]) => [e.q, e.how, "a" in e])).toEqual([["Who brings fruit?", "failed", false], ["And oranges?", "failed", false]]);
+  });
+
+  it("still answers when the question can't be kept", async () => {
+    addAskLog.mockRejectedValueOnce(new Error("store down"));
+    const res = await ask({ question: "When is training?" });
+    expect([res.status, (await res.json()).answer]).toEqual([200, "Here is your answer."]);
+  });
+
+  it("keeps nothing for a request that is refused before it is asked", async () => {
+    await ask({ question: "   " });
+    teamFromCookieHeader.mockReturnValue(null);
+    await ask({ question: "hi" });
+    expect(addAskLog).not.toHaveBeenCalled();
+  });
+});

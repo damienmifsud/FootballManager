@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  round1, fmtMin, fmtRange, fmtClock, defaultFormatForAgeGroup, resolveFormat,
+  round1, fmtMin, fmtRange, fmtClock, defaultFormatForAgeGroup, resolveFormat, competitionFormat, baseFormat,
   parseFormation, fallbackFormation, makePositions, computeAutoSubs,
   computeSegments, sanitizeAssignments, diffOnOff, autoFillAssignments,
   minutesFor, rosterForFixture, seedAssignments, timerElapsed
@@ -208,5 +208,78 @@ describe("rosterForFixture: players without a jersey number", () => {
     ] };
     const byId = Object.fromEntries(rosterForFixture(data, { dateISO: "2026-06-21", availability: {} }).map((p) => [p.id, p.number]));
     expect(byId).toEqual({ a: "", b: "", c: "", d: "7" });
+  });
+});
+
+import { shapeValid, shapeForPeriod, theirKnown, periodOfSegments, sanitizePlanShapes } from "@/lib/planner";
+
+describe("shape per period", () => {
+  it("shapeValid needs rows adding up to the outfield count", () => {
+    expect(shapeValid("3-2-1", 6)).toBe(true);
+    expect(shapeValid("3-2-2", 6)).toBe(false);
+    expect(shapeValid("7", 7)).toBe(false); // a row of 7 is too wide
+    expect(shapeValid("", 6)).toBe(false);
+  });
+
+  it("shapeForPeriod uses a valid override, else the home shape", () => {
+    expect(shapeForPeriod({ 1: "3-2-1" }, 1, "2-3-1", 6)).toBe("3-2-1");
+    expect(shapeForPeriod({ 1: "3-2-1" }, 0, "2-3-1", 6)).toBe("2-3-1");
+    expect(shapeForPeriod({ 1: "9-9" }, 1, "2-3-1", 6)).toBe("2-3-1");
+    expect(shapeForPeriod(undefined, 0, "2-3-1", 6)).toBe("2-3-1");
+  });
+
+  it("theirKnown carries the latest earlier entry over", () => {
+    expect(theirKnown({ 0: "2-2-2" }, 2)).toEqual({ val: "2-2-2", pd: 0 });
+    expect(theirKnown({ 0: "2-2-2", 2: "t:bus" }, 2)).toEqual({ val: "t:bus", pd: 2 });
+    expect(theirKnown({}, 1)).toBeNull();
+  });
+
+  it("periodOfSegments maps blocks to periods", () => {
+    expect(periodOfSegments(computeSegments(60, 3, [10, 30, 50]), 60, 3)).toEqual([0, 0, 1, 1, 2, 2]);
+  });
+
+  it("sanitizeAssignments takes one position list per block", () => {
+    const segs = computeSegments(20, 2, []);
+    const perBlock = [makePositions([2], false), makePositions([1, 1], false)];
+    const roster = [P(1), P(2)];
+    const out = sanitizeAssignments([{ r0c1: "p1" }, { r0c1: "p1", r1c0: "p2" }], segs, perBlock, roster);
+    expect(out).toEqual([{ r0c1: "p1" }, { r1c0: "p2" }]); // block 2's shape has no r0c1
+  });
+
+  it("sanitizePlanShapes keeps period keys 0-3 and formation strings (traits only when allowed)", () => {
+    expect(sanitizePlanShapes({ 0: "2-3-1", 1: " 3-2-1 ", 4: "2-2-2", 2: "drop table", 3: "t:bus" })).toEqual({ 0: "2-3-1", 1: "3-2-1" });
+    expect(sanitizePlanShapes({ 0: "t:bus", 1: "t:hack" }, ["bus"])).toEqual({ 0: "t:bus" });
+    expect(sanitizePlanShapes("junk")).toEqual({});
+    expect(sanitizePlanShapes([1, 2])).toEqual({});
+  });
+});
+
+// A competition played in a format of its own (the club's set-up, sent with
+// the team's document as data.competitionFormats): its games start from it.
+describe("a competition's format", () => {
+  const TEAM_FMT = { gameLength: 50, periods: 2, playersOnField: 9, hasGK: true, formation: "3-3-2", subInterval: 8 };
+  const data = (over = {}) => ({ team: { ageGroup: "U10", matchFormat: TEAM_FMT }, competitionFormats: { cfives: { playersOnField: 5, hasGK: true, periods: 2, gameLength: 30 }, cnine: { playersOnField: 9, hasGK: true, periods: 4, gameLength: 60 } }, ...over });
+  const fives = { id: "f1", comp: "cfives" };
+
+  it("is the competition's size, keeper, periods and length, with a shape that fits and the team's sub interval", () => {
+    expect(competitionFormat(data(), fives)).toEqual({ gameLength: 30, periods: 2, playersOnField: 5, hasGK: true, formation: fallbackFormation(4), subInterval: 8 });
+    // The team's own shape is kept where it still fits.
+    expect(competitionFormat(data(), { comp: "cnine" })).toEqual({ gameLength: 60, periods: 4, playersOnField: 9, hasGK: true, formation: "3-3-2", subInterval: 8 });
+  });
+
+  it("is none for a season game, a competition with no format, or one that is not whole", () => {
+    expect(competitionFormat(data(), { id: "s1" })).toBeNull();
+    expect(competitionFormat(data(), { comp: "cwinter" })).toBeNull();
+    expect(competitionFormat(data({ competitionFormats: { cfives: { playersOnField: 5, periods: "2", gameLength: 30 } } }), fives)).toBeNull();
+    expect(competitionFormat({ team: {} }, fives)).toBeNull();
+  });
+
+  it("leads a game's format: the game's own, else its competition's, else the team's, else the age group's", () => {
+    expect(baseFormat(data(), fives).playersOnField).toBe(5);
+    expect(baseFormat(data(), { id: "s1" })).toEqual(TEAM_FMT);
+    expect(baseFormat({ team: { ageGroup: "U8" } }, { id: "s1" })).toEqual(defaultFormatForAgeGroup("U8"));
+    const own = { gameLength: 20, periods: 1, playersOnField: 4, hasGK: false, formation: "2-2", subInterval: 5 };
+    expect(resolveFormat(data(), { ...fives, plan: { format: own } })).toBe(own);
+    expect(resolveFormat(data(), fives).gameLength).toBe(30);
   });
 });

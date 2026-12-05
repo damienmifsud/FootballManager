@@ -319,6 +319,66 @@ describe("parentsSee — what parents see of match day", () => {
   });
 });
 
+describe("strip — the kit the team wears", () => {
+  it("POST seeds the kit into the starter doc, and none when it isn't one of the club's two", async () => {
+    const { POST } = await asAdmin();
+    expect((await POST(fakeRequest({ body: { name: "Wiz K", password: "swift-kick-71", strip: "Blue" } }))).status).toBe(200);
+    expect(setData.mock.calls[0][1].team.strip).toBe("Blue");
+    setData.mockClear();
+    getData.mockResolvedValue(null);
+    expect((await POST(fakeRequest({ body: { name: "Wiz L", password: "quick-pass-72", strip: "Green" } }))).status).toBe(200);
+    expect(setData.mock.calls[0][1].team).not.toHaveProperty("strip");
+  });
+
+  it("PATCH sets or clears only the kit on the doc, and a PATCH without it leaves the kit alone", async () => {
+    getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
+    getData.mockResolvedValue({ team: { name: "Wiz B", division: "K1", strip: "Red" }, players: [{ id: "p1" }], fixtures: [{ id: "f1", strip: "Blue" }] });
+    const { PATCH } = await asAdmin();
+    let res = await PATCH(fakeRequest({ body: { slug: "wiz-b", strip: "Blue" } }));
+    expect((await res.json()).docUpdated).toBe(true);
+    let doc = setData.mock.calls[0][1];
+    expect(doc.team).toEqual({ name: "Wiz B", division: "K1", strip: "Blue" });
+    expect(doc.fixtures).toEqual([{ id: "f1", strip: "Blue" }]);
+    setData.mockClear();
+    res = await PATCH(fakeRequest({ body: { slug: "wiz-b", strip: "" } }));
+    doc = setData.mock.calls[0][1];
+    expect(doc.team).not.toHaveProperty("strip");
+    setData.mockClear();
+    res = await PATCH(fakeRequest({ body: { slug: "wiz-b", password: "code-b2" } }));
+    expect((await res.json()).docUpdated).toBe(false);
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("GET reports each team's kit, \"\" when none is set", async () => {
+    getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
+    getData.mockImplementation(async (slug) => (slug === "wiz-b" ? { team: { name: "Wiz B", strip: "Blue" }, players: [] } : null));
+    const { GET } = await asAdmin();
+    const bySlug = Object.fromEntries((await (await GET()).json()).teams.map((t) => [t.slug, t]));
+    expect(bySlug["wiz-b"].strip).toBe("Blue");
+    expect(bySlug["env-a"].strip).toBe("");
+  });
+});
+
+describe("a competition's ground and match format", () => {
+  it("PATCH keeps each competition's ground and confirmed format; GET gives the team's own format for a new one to start from", async () => {
+    getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
+    getData.mockImplementation(async (slug) => (slug === "wiz-b" ? { team: { name: "Wiz B", matchFormat: { gameLength: 50, periods: 2, playersOnField: 9, hasGK: true, formation: "3-4-1", subInterval: 10 } }, players: [] } : null));
+    const { PATCH, GET } = await asAdmin();
+    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", competitions: [
+      { name: "Summer Fives", ground: " Riverside   Park ", format: { playersOnField: 5, hasGK: true, periods: 2, gameLength: 30 }, majestri: { url: "https://riverside.majestri.com.au/comp-summary?compID=99", team: "Valley Vipers" } },
+      { name: "Winter Cup", ground: 42, format: { playersOnField: 50, periods: 2, gameLength: 40 } }
+    ] } }));
+    expect(res.status).toBe(200);
+    const [fives, winter] = setStoredTeams.mock.calls[0][0][0].competitions;
+    expect([fives.name, fives.ground, fives.format]).toEqual(["Summer Fives", "Riverside Park", { playersOnField: 5, hasGK: true, periods: 2, gameLength: 30 }]);
+    expect(winter).not.toHaveProperty("ground");
+    expect(winter).not.toHaveProperty("format");
+    const bySlug = Object.fromEntries((await (await GET()).json()).teams.map((t) => [t.slug, t]));
+    expect(bySlug["wiz-b"].matchFormat).toMatchObject({ playersOnField: 9, gameLength: 50 });
+    expect(bySlug["env-a"].matchFormat).toBeNull();
+  });
+});
+
 describe("staff emails — coach-level login from the staff list", () => {
   const stored = () => getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
 
@@ -1019,5 +1079,60 @@ describe("the season's own name", () => {
     getStoredTeams.mockResolvedValue([{ slug: "u10", name: "U10 Academy", password: "code-u10", seasonName: "Academy League" }]);
     expect((await PATCH(fakeRequest({ body: { slug: "u10", name: "U10 Academy Blue" } }))).status).toBe(200);
     expect(stored().seasonName).toBe("Academy League");
+  });
+});
+
+describe("the team's own logo: its size in the circle and the website it came from", () => {
+  const LOGO = "data:image/png;base64,TE9HTw==";
+  const stored = [{ slug: "wiz-l", name: "Wiz L", password: "code-l" }];
+
+  it("lists each team's logo size and website, but never the picture, which ?logo=<slug> sends on its own", async () => {
+    getStoredTeams.mockResolvedValue(stored);
+    getData.mockImplementation(async (slug) => (slug === "wiz-l" ? { team: { name: "Wiz L", logo: LOGO, logoFill: 1.3, logoSite: "https://valleywanderers.example/" } } : null));
+    const { GET } = await asAdmin();
+    const listed = (await (await GET(fakeRequest({ url: "http://localhost/api/teams" }))).json()).teams.find((t) => t.slug === "wiz-l");
+    expect(listed).toMatchObject({ hasLogo: true, logoFill: 1.3, logoSite: "https://valleywanderers.example/" });
+    expect(JSON.stringify(listed)).not.toContain(LOGO);
+    let res = await GET(fakeRequest({ url: "http://localhost/api/teams?logo=wiz-l" }));
+    expect(await res.json()).toEqual({ logo: LOGO });
+    res = await GET(fakeRequest({ url: "http://localhost/api/teams?logo=env-a" }));
+    expect(await res.json()).toEqual({ logo: "" });
+    res = await GET(fakeRequest({ url: "http://localhost/api/teams?logo=nobody" }));
+    expect(res.status).toBe(404);
+  });
+
+  it("only an admin gets a team's logo", async () => {
+    const { GET } = await loadRoute();
+    auth.mockResolvedValue({ user: { email: "coach@a.com" } });
+    expect((await GET(fakeRequest({ url: "http://localhost/api/teams?logo=env-a" }))).status).toBe(403);
+    expect(getData).not.toHaveBeenCalled();
+  });
+
+  it("a new team keeps its logo's size and website, and none without a logo", async () => {
+    const { POST } = await asAdmin();
+    await POST(fakeRequest({ body: { name: "Wiz M", password: "brave-boot-20", logo: LOGO, logoFill: 1.22, logoSite: "valleywanderers.example" } }));
+    expect(setData.mock.calls[0][1].team).toMatchObject({ logo: LOGO, logoFill: 1.2, logoSite: "https://valleywanderers.example/" });
+    setData.mockClear();
+    await POST(fakeRequest({ body: { name: "Wiz N", password: "brave-boot-21", logoFill: 1.4, logoSite: "valleywanderers.example" } }));
+    expect(setData.mock.calls[0][1].team.logo).toBe("");
+    expect("logoFill" in setData.mock.calls[0][1].team).toBe(false);
+  });
+
+  it("an edit resizes the logo there is, changes its website, or takes the logo away", async () => {
+    getStoredTeams.mockResolvedValue(stored);
+    const doc = () => ({ team: { name: "Wiz L", logo: LOGO, logoFill: 1.3, logoSite: "https://old.example/" }, players: [] });
+    getData.mockImplementation(async () => doc());
+    const { PATCH } = await asAdmin();
+    await PATCH(fakeRequest({ body: { slug: "wiz-l", logoFill: 1.5, logoSite: "https://valleywanderers.example/club" } }));
+    expect(setData.mock.calls[0][1].team).toMatchObject({ logo: LOGO, logoFill: 1.5, logoSite: "https://valleywanderers.example/club" });
+    setData.mockClear();
+    await PATCH(fakeRequest({ body: { slug: "wiz-l", logo: "", logoFill: 1.5, logoSite: "" } }));
+    const team = setData.mock.calls[0][1].team;
+    expect("logo" in team).toBe(false);
+    expect([team.logoFill, team.logoSite]).toEqual([1, ""]);
+    setData.mockClear();
+    // Anything else that isn't a logo leaves the one there alone.
+    await PATCH(fakeRequest({ body: { slug: "wiz-l", logo: "https://valleywanderers.example/crest.png" } }));
+    expect(setData.mock.calls[0][1].team).toMatchObject({ logo: LOGO, logoFill: 1.3 });
   });
 });

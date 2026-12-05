@@ -201,9 +201,48 @@ Note: this works on the website only — the chat-artifact sandbox can't iframe 
 
 Signed-in parents and coaches get an **Ask** tab. Coaches load reference material
 in Settings → Team knowledge (upload a PDF — the text is extracted in the browser —
-or paste text). Questions are answered by Claude using ONLY those documents plus a
-summary of your fixtures, training, squad and focuses; it's instructed not to invent
-rules and to say when something isn't covered.
+or paste text). Questions are answered by Claude using ONLY those documents plus the
+team's live data; it's instructed not to invent rules and to say when something isn't
+covered.
+
+The live data (`lib/askContext.js`) starts with **today's date in Brisbane**, so "this
+week" and "the next game" mean what they should. Then every game, played and to come,
+oldest first: its date and kick-off, the competition and round ("Season, round 7",
+"Winterfest · Round 2", "Summer Fives · Semi Finals" for a finals round its draw names,
+or by its competition alone), home or away and the
+opponent, the ground, and the result (ours first), that it was called off, or that it's
+coming up. A coming game also has when to arrive, the kit to wear, who is on each duty
+the team has on (fruit, in goal, washing the jerseys, named as the duty cards name them:
+"Sam S.'s family"), the week's focus and, in a competition played in a format of its
+own, that format ("5 a side with a keeper, 2 halves of 15 minutes"). After the games: training and the team's other
+dates, the season's record and the squad's size. Nothing else about anyone is sent: no
+emails, phone numbers or birthdays. So "who's on fruit this week?", "what do we wear
+against Wests?" and "where's Thursday's game?" are answered from the schedule itself.
+
+Nothing about a program is built in: the rules Ask knows are the documents the coach
+loads (an academy's rules, a tournament's), and a team is told its age group and
+division and nothing more about its program. The chip asking how long the halves are
+is answered from the match format set in Team settings, and otherwise by Ask from the
+documents.
+
+**Every question is kept, with who asked it**, for the super admin's **Club admin →
+Questions** section (`lib/askLog.js`). That covers a question the assistant answers or
+couldn't answer, and a quick question tapped from the chips, which is answered on the
+phone. Each entry is:
+
+- the question;
+- the sign-in that asked it (in team-code mode nobody is signed in, so it reads
+  "Someone with the team code");
+- what they were on the team at the time, as the Viewing-as chip says it ("Parent of
+  Sam", "Head coach", "Player");
+- the team and the time;
+- how it was answered, and the assistant's answer itself. A quick answer isn't kept,
+  being the team's own schedule read back.
+
+A super admin viewing as someone is kept as themselves, with who they were viewing as.
+The Ask tab tells everyone that the club can see the questions asked there and who asked
+them. Each team keeps its newest 500 questions, and a team's questions go when the team
+is removed. Keeping a question never holds up or fails an answer.
 
 Requires `ANTHROPIC_API_KEY` (server-side; never sent to the browser). Optional
 `ANTHROPIC_MODEL` overrides the model. Without a key the tab shows a friendly
@@ -367,7 +406,7 @@ as**: the person's roles on this team (tap one to switch), **Team settings** for
 **Sign out**. Nobody is asked to choose a role up front: a team opens in the strongest
 role held there.
 
-**Club admin** (`/admin`) has three sections for a super admin:
+**Club admin** (`/admin`) has five sections for a super admin:
 
 - **Teams**: the team wizard (create, edit, open any team) and the league page link.
 - **People**: everyone with a login and everything each is attached to, one card per
@@ -378,6 +417,12 @@ role held there.
   team, make them a club admin, or view the site as them. Roles themselves come from each team's staff list
   and the emails on its players' records; nothing on a roster is edited from this
   page. It holds every family's email address, so club admins do not get it.
+- **Logos**: the club logo library (below).
+- **Questions**: every question asked on the teams' Ask tabs, newest first, or one
+  team's. Each shows who asked it (the club's name for them where it has one, what they
+  were on the team, and their email), the team, when, and how it was answered, with the
+  assistant's answer folded under it. Club admins do not get it: it holds what families
+  asked and who they are.
 - **Access**: view as a user, the club admins list, every per-team override in one
   place, and the who-can-do-what table.
 
@@ -572,6 +617,31 @@ the others are still applied, and the Sync button names the one that failed.
 For a team defined in `TEAMS`, the same list goes on the team entry:
 `"competitions":[{"id":"winterfest","name":"Winterfest","squadi":{"competitionId":"…","divisionId":"…","teamId":0}}]`.
 `id` is permanent (a game is tagged with it) and `name` can change.
+
+**How it is played.** Each competition can have its own match format, since a tournament
+often differs from the season: players a side (4v4 to 11v11), keepers or not, the game
+straight through or in halves, thirds or quarters, and the minutes of each. A competition
+being added is asked for it, starting from the team's own format (Team settings), with a
+read-back in words ("5 a side with a keeper, 2 halves of 15 minutes: 30 minutes in all"),
+and the team is saved only once it is confirmed. One saved before this was asked shows
+"Not set yet" and plans in the team's format until it is given one. Its games then open in
+the match day planner in that format (a game's own format, set in the planner, still comes
+first), and Ask gives it with each game to come. The season always plays the team's own
+format. In `TEAMS`: `"format":{"playersOnField":5,"hasGK":true,"periods":2,"gameLength":30}`
+(`gameLength` is the whole game, in minutes).
+
+**Where it is played.** A draw that names only the field ("Field 1"), as a club-run
+competition's often does, gives families nothing to find: the competition's **Ground**
+("Riverside Park") goes in front of it at the next sync ("Riverside Park – Field 1"), so
+the game says where it is and Directions opens the ground. A game with no place at all
+is put at the ground. A venue the draw names in full is left as it is. Adding the ground,
+or renaming it, changes no game's place and so sends no change email; a field the draw
+moves still does. In `TEAMS`: `"ground":"…"`.
+
+**Finals rounds.** A round with no number in its draw ("Semi Finals", "Grand Final") keeps
+the draw's name: the game is titled "Summer Fives · Semi Finals", and where a round number
+usually goes (Results, Duties, the stats) it shows the name's letters, SF, with the whole
+name beside it for a screen reader or on a long press.
 
 Each draw has the name the club knows it by. A competition's is the name box at the top
 of its row (a link read fills it in only while it is empty, and it can be typed over at
@@ -816,7 +886,9 @@ not going. From then on its games are for that squad:
 The season is always everyone. A squad is kept per competition on the team document
 (`competitionSquads`) and saved through its own route, `/api/competition-squad` (coach
 only), so no other save can undo it. If every player in a squad has since left the team,
-the competition goes back to everyone.
+the competition goes back to everyone. A team with no players yet has nobody to pick, and
+the card says to add them under Squad first. A save that fails is said under its own
+competition, and the switch goes back to what is stored.
 
 ### One squad that plays as two teams
 
@@ -851,8 +923,8 @@ A game with no ground yet says "Venue to be confirmed". A reply on a paired roun
 covers both games, so its sheet gives each side's kick-off and field, with the ground
 named once when the two share it. Training says where it is too.
 
-The built-in crests come first. They are the site's own files, found by the opponent's
-name: the set is in `public/crests` (512 px PNGs, padded so a round crop clips nothing)
+The built-in crests come first, unless the admin has chosen a logo for the club from its
+own website (below). They are the site's own files, found by the opponent's name: the set is in `public/crests` (512 px PNGs, padded so a round crop clips nothing)
 and `lib/clubs.js` maps a team name to its file by the words in it ("Oxley United U9
 Eagles" is Oxley United). To add one, put its PNG in `public/crests` and add a line for
 it to `lib/clubs.js`. A club with neither a built-in crest nor a logo found for it (below)
@@ -866,8 +938,9 @@ Dribl gives the team, kept in a club logo library (`lib/clubLogos.js`, one docum
 the whole club, stored beside the teams). It is an extension of the built-in set, not a
 second one:
 
-- **A built-in crest always wins.** A team the set knows keeps its crest whatever a draw
-  says, and the library never changes the set.
+- **A built-in crest wins over anything found.** A team the set knows keeps its crest
+  whatever a draw says, and the library never changes the set. Only a logo the admin
+  chose for the club (below) comes before it, since a club can change its crest.
 - **Where the logos come from.** Squadi gives each team a logo on every game. For a
   league team it is the club's: Squadi files it under the club's organisation number,
   and every team of that club carries the same one. For some tournaments (Winterfest
@@ -898,19 +971,90 @@ second one:
   every read, so a logo found today shows on every past and future game against that
   team, on every team page. The logo is never saved into a team's games.
 - **Club admin → Logos** (super admin) lists every opposition team with what is shown for
-  it: the counts, the teams still without a logo, the logos found and where from, and the
-  built-in crests. **Find missing logos** reads every team's Squadi draws again on the
+  it: the counts, the teams still without a logo, the logos you chose, the logos found and
+  where from, and the built-in crests, one row per club. **Find missing logos** reads every team's Squadi draws again on the
   server, and every Dribl draw with its club list in the admin's own browser. No game is
   changed. **Hide** keeps a found logo from being shown. It hides a club's logo for all
   its teams, or a team's own logo for that team. **Show** undoes it. A choice made here
   is never changed by what a draw says later.
+- **Any club's logo from its own website.** Every club can be linked to its website and
+  given a logo picked from it: **Add club logo** for a team still without one (or with
+  one hidden), **Change logo** for a logo found or a built-in crest, and **Change** for a
+  club already chosen, when its logo changes. The club's name is guessed from the team's
+  ("Valley Wanderers FC NPL U11 Gold" is "Valley Wanderers FC"), or for a built-in crest
+  from the words its teams all start with, and can be changed. Before anything is saved,
+  the admin sees every opposition team the name covers. Then paste the club's website:
+  the server reads that one page and offers what looks like its logo: what the page
+  itself calls its logo, images named or captioned logo, crest or badge, the icon the site
+  gives phones, and the picture it shares. The logo in use stays on offer beside them.
+  Pick one and save. A link straight to a logo image is offered as it is, without the
+  server asking the site for it.
+- **Held for the club.** A chosen logo shows for every team whose name has every word of
+  the club's name (letter case and punctuation aside), its future teams too, as the
+  built-in crests are matched. Every word counts, "FC" included, so "Seaside FC" is not
+  "Seaside Rovers". A name made only of words every club has ("FC", "Football Club") is
+  refused. A chosen logo comes before the built-in crest, anything found on Squadi or
+  Dribl, and a hide, since it is the admin's own choice. Where two chosen clubs both fit a
+  team, the one with more of its words is shown, and the read-back counts it that way.
+  Renaming a club while changing it replaces the old one. **Remove** takes it out again,
+  and its teams go back to the built-in crest or what the draws show.
+- **Filling the circle.** A logo that isn't a built-in crest is fitted inside its circle on
+  white with only a thin margin. One with space of its own around it can be enlarged, up
+  to 160% in steps of 5%, with **Size in the circle**, seen at full and list size as it
+  changes. The size rides on the logo's link (`#fill=1.3`), which a browser never sends
+  with the request for the image, and the enlarged logo is cut back to its circle so it
+  never spills past its place. A logo found on Squadi or Dribl can be enlarged too:
+  **Change logo** offers it as the logo in use, and saving makes it the club's choice.
+- **Reading a club's site, carefully.** Only a public https site is read. Its name is
+  looked up first and refused if it points into a private network, every redirect is
+  checked the same way, and there is a time and size limit. The request says what it is
+  (`club-logo-finder`). A site that puts up a page checking its visitor is a person
+  ("One moment, please…") is never got round: the admin is told, and can try again or
+  paste the logo's own link. As with Squadi's logos, the link is kept, not a copy, and
+  families' phones load the logo from the club's site without saying which page it's on.
 - **The Dribl read-back** (pasting a Dribl link in the team form) says how many of the
   teams we play come with a logo the site can show, the host any others are on, the field
   names a game had when Dribl gives no logos, and what Dribl's club list holds. A
   screenshot of it settles what Dribl actually sends.
 
+### The team's own logo
+
+A team shows the club's crest until it has a logo of its own. The coach sets one in
+**Team settings → Club logo**, and an admin in Club admin → the team → **Team identity**:
+
+- **Upload a picture**, or **find it on the club's website**: paste the website, tap
+  **Find logos**, and pick the club's logo from what the page offers, read the same careful
+  way as an opposition club's site (above). The site is read by the server, which also
+  fetches the picture picked: only a picture (PNG, JPEG, GIF, WebP, AVIF, ICO or SVG, told
+  by its first bytes rather than by what the site calls it) of at most 2 MB is taken.
+- **Fitted for the circle.** The browser cuts away any see-through margin round the picture
+  and keeps it as a square 256 px PNG, so the logo starts out as big as it fits.
+  **Size in the circle** enlarges it further, up to 160%, seen as it will look beside the
+  team's name on a game, ring and all. The header shows the logo whole.
+- **Kept with the team.** Unlike an opposition club's logo, the team's own is a copy: it
+  shows on every page, so it never depends on the club's site staying as it is, and
+  families' phones never ask the club's site for it. **Save logo** saves the logo, its size
+  and the website it came from (for finding it again) on their own, through
+  `/api/team-settings`; **Undo changes** goes back to what is saved, and **Remove** goes
+  back to the club's crest.
+- **Who can.** Reading a website needs someone signed in: the team's coaches, club admins
+  and the super admin (`/api/logo-site`), not while viewing as someone else, and each
+  sign-in gets 30 reads in ten minutes. In team-code mode only an upload is offered.
+
 Messages that leave the site (the WhatsApp reminder, a shared game, the calendar feed)
 and the Ask tab's answers are plain text, so they name the opposition without a crest.
+
+### The kit to wear
+
+The club has two kits: home (red) and away (blue). Each team wears one of them as a
+rule, set in **team setup**: Club admin → the team → **Playing kit**, or the coach's
+Team settings → **Playing kit**. A new team starts in the home kit. For a colour clash
+the coach switches one game to the other kit on its **Edit** sheet, and choosing the
+team's kit there again puts the game back on it.
+
+A coming game's kit shows on the Next game card, on the game's own screen ("Red kit",
+beside when to arrive), in its WhatsApp message, on the match day pitch, and in Ask.
+A team with no kit set shows none, unless the coach gave a game its own.
 
 ---
 

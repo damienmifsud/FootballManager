@@ -1111,15 +1111,17 @@ describe("Settings — match format autosave", () => {
 });
 
 describe("Settings — lineup rules", () => {
-  it("lists the three seeded built-ins with 'Built in' tags and no delete buttons", async () => {
+  it("lists all six seeded built-ins with 'Built in' tags and no delete buttons", async () => {
     stubNarrowRoutes();
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
     await enterCoachMode();
     await openSettings();
     expect(await screen.findByText("Lineup rules")).toBeTruthy();
-    expect(screen.getAllByText("Built in")).toHaveLength(3);
-    expect(screen.getByText("Everyone available plays in both halves")).toBeTruthy();
+    expect(screen.getAllByText("Built in")).toHaveLength(6);
+    // Rule 1 reads in the team's periods (a U8 team plays two halves).
+    expect(screen.getByText("Everyone available plays in every half")).toBeTruthy();
+    expect(screen.getByText("Players come back on in the position they left")).toBeTruthy();
     expect(screen.getByText("Keeper changes only at the break")).toBeTruthy();
     expect(screen.getByText("Nobody plays a spot they're rated 0 in")).toBeTruthy();
     expect(screen.getByText("In priority order: an earlier rule beats a later one.")).toBeTruthy();
@@ -1138,9 +1140,9 @@ describe("Settings — lineup rules", () => {
     fireEvent.keyDown(inp, { key: "Enter" });
     await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy());
     const { rules } = bodyOf("/api/team-settings");
-    expect(rules.map((r) => r.id).slice(0, 3)).toEqual(["bi-period", "bi-gk-break", "bi-rating-zero"]);
-    expect(rules[3]).toMatchObject({ text: "No twins on together", builtin: false });
-    // Rendered as rule 4 with a delete button; the input has closed.
+    expect(rules.map((r) => r.id).slice(0, 6)).toEqual(["bi-period", "bi-gk-break", "bi-rating-zero", "bi-weak-wide", "bi-no-double-bench", "bi-sticky-positions"]);
+    expect(rules[6]).toMatchObject({ text: "No twins on together", builtin: false });
+    // Rendered as rule 7 with a delete button; the input has closed.
     expect(await screen.findByText("No twins on together")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Delete rule: No twins on together" })).toBeTruthy();
     expect(screen.queryByPlaceholderText("e.g. Twins never on together")).toBeNull();
@@ -1584,7 +1586,7 @@ describe("S2 Home — Direction C cards", () => {
     expect(document.querySelector(".nav button.active").textContent).toBe("Calendar");
   });
 
-  it("season so far: tiles, form pips and for/against from played fixtures, with the MiniRoos footnote at U8", async () => {
+  it("season so far: tiles, form pips and for/against from played fixtures, with no MiniRoos footnote at any age", async () => {
     await load(makeData({ fixtures: [
       game(),
       { id: "f5", round: 5, status: "played", dateISO: daysFromNow(-14), time: "09:00", opponent: "Rovers", homeAway: "A", venue: "X", us: 1, them: 1 },
@@ -1594,11 +1596,11 @@ describe("S2 Home — Direction C cards", () => {
     expect(document.querySelector(".tile.pts .v").textContent).toBe("4");
     expect([...document.querySelectorAll(".pip")].map((p) => p.textContent + ":" + p.className)).toEqual(["D:pip D", "W:pip W"]);
     expect(screen.getByText("4 for · 2 against")).toBeTruthy();
-    expect(screen.getByText("MiniRoos doesn't publish ladders at U8 — these are just our own numbers.")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/MiniRoos/);
     expect(screen.getByText("All stats ›")).toBeTruthy(); // the push itself is covered by the S1 shell tests
   });
 
-  it("no ladder footnote outside MiniRoos ages", async () => {
+  it("no ladder footnote for an older team either", async () => {
     const data = makeData({ fixtures: [game()] });
     data.team.ageGroup = "U12";
     await load(data);
@@ -1711,17 +1713,11 @@ describe("S3 Results + Match detail", () => {
     expect(row.querySelector(".mr-side.away.ours img.mcrest.ours").getAttribute("src")).toBe("/crests/olympic-fc.png");
   });
 
-  it("the MiniRoos footnote shows at U6–U9 only", async () => {
-    const data = makeData({ fixtures: [game()] });
-    await load(data);
+  it("Results carries no MiniRoos footnote, whatever the age group", async () => {
+    await load(makeData({ fixtures: [game()] }));
     toResults();
-    expect(screen.getByText("MiniRoos doesn't publish ladders at U8 — results only help grade the leagues. These are just our own numbers.").className).toBe("footnote res-foot");
-    cleanup();
-    const older = makeData({ fixtures: [game()] });
-    older.team.ageGroup = "U12";
-    await load(older);
-    toResults();
-    expect(screen.queryByText(/MiniRoos doesn't publish ladders/)).toBeNull();
+    expect(document.querySelector(".reslist")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/MiniRoos/);
   });
 
   it("tapping a row pushes Match detail (Round title, opponent + date kicker); Back returns to Results", async () => {
@@ -3627,10 +3623,12 @@ describe("S8 Stats — Direction C", () => {
 });
 
 describe("S9 Ask — Direction C", () => {
-  const FALLBACK = "That isn't covered by the team's documents or schedule, so I won't guess. Try fixtures, training, duties or the MiniRoos rules — or message Coach Byron.";
+  const FALLBACK = "That isn't covered by the team's documents or schedule, so I won't guess. Try fixtures, training, duties or the team's documents — or message Coach Byron.";
   const load = async (d) => { storage.get.mockResolvedValue({ value: JSON.stringify(d) }); render(<App />); await waitForLoaded(); };
   const toAsk = async () => { fireEvent.click(screen.getByText("Ask")); return screen.findByPlaceholderText("Ask about the team…"); };
-  const askCalls = () => fetch.mock.calls.filter(([url]) => String(url).includes("/api/ask"));
+  const askCalls = () => fetch.mock.calls.filter(([url]) => String(url) === "/api/ask");
+  // A quick answer worked out on the phone is still kept with who asked (/api/ask-log).
+  const logCalls = () => fetch.mock.calls.filter(([url]) => String(url) === "/api/ask-log").map(([, init]) => [init.method, JSON.parse(init.body)]);
   // /api/ask replies with `reply`; everything else (e.g. /api/me) stays a miss.
   const askFetch = (reply) => fetch.mockImplementation((url) => String(url).includes("/api/ask") ? Promise.resolve(reply) : Promise.resolve({ ok: false, json: async () => ({}) }));
   const bubbles = (cls) => Array.from(document.querySelectorAll("." + cls)).map((el) => el.textContent);
@@ -3646,9 +3644,9 @@ describe("S9 Ask — Direction C", () => {
     await load(makeData({ fixtures }));
     await enterCoachMode();
     await toAsk();
-    expect(screen.getByText("Ask about fixtures, training, duties or the MiniRoos rules.").className).toBe("ask-intro-title");
+    expect(screen.getByText("Ask about fixtures, training, duties or the team's documents.").className).toBe("ask-intro-title");
     const sub = document.querySelector(".ask-intro-sub");
-    expect(sub.textContent).toBe("It answers from our documents and schedule. It won't make up rules.No documents loaded yet. Add club and Football Queensland PDFs in Team settings.");
+    expect(sub.textContent).toBe("It answers from our documents and schedule. It won't make up rules.The club can see the questions asked here.No documents loaded yet. Add club and Football Queensland PDFs in Team settings.");
     expect(document.querySelector(".ask-intro .lc-ic svg")).toBeTruthy();
     expect(Array.from(document.querySelectorAll(".ask-chip")).map((b) => b.textContent)).toEqual([
       "When and where is our next game?",
@@ -3670,11 +3668,14 @@ describe("S9 Ask — Direction C", () => {
     fireEvent.click(await screen.findByText("Sam Smith"));
     await waitFor(() => expect(document.querySelector(".ov")).toBeNull());
     await toAsk();
-    expect(document.querySelector(".ask-intro-sub").textContent).toBe("It answers from our documents and schedule. It won't make up rules.");
+    expect(document.querySelector(".ask-intro-sub").textContent).toBe("It answers from our documents and schedule. It won't make up rules.The club can see the questions asked here.");
   });
 
   it("a chip tap shows the user bubble, then the typing bubble, then the canned answer with its source — no API call", async () => {
-    await load(makeData({ fixtures }));
+    // The halves come from the format the coach set in Team settings.
+    const data = makeData({ fixtures });
+    data.team.matchFormat = { gameLength: 40, periods: 2, playersOnField: 7, hasGK: true, formation: "2-3-1", subInterval: 10 };
+    await load(data);
     await enterCoachMode();
     await toAsk();
     fireEvent.click(screen.getByText("How long are the halves at U8?"));
@@ -3683,9 +3684,10 @@ describe("S9 Ask — Direction C", () => {
     expect(document.querySelector(".ask-chips")).toBeNull(); // chips go once the thread starts
     const ai = await screen.findByText(/U8 plays two 20-minute halves/, {}, { timeout: 2000 });
     expect(ai.className).toBe("ask-ai");
-    expect(ai.textContent).toBe("U8 plays two 20-minute halves with at least a 5-minute break. It's 7-a-side including a goalkeeper, size 3 ball, and there's no offside.From: MiniRoos National Playing Formats");
+    expect(ai.textContent).toBe("U8 plays two 20-minute halves. It's 7-a-side including a goalkeeper.From: Team settings · Match format");
     expect(screen.queryByText("Checking the team's documents…")).toBeNull();
     expect(askCalls()).toEqual([]);
+    expect(logCalls()).toEqual([["POST", { question: "How long are the halves at U8?" }]]);
   });
 
   it("the next-game chip answers from the live schedule", async () => {
@@ -3694,8 +3696,9 @@ describe("S9 Ask — Direction C", () => {
     await toAsk();
     fireEvent.click(screen.getByText("When and where is our next game?"));
     const ai = await screen.findByText(/Round 7 vs Oxley United/, {}, { timeout: 2000 });
-    expect(ai.textContent).toBe(`Round 7 vs Oxley United — ${fmtDate(daysFromNow(3))}, kick-off 08:00 at Perry Park. We're the home side, so Red kit. Aim to be there by 07:30 for warm-up.From: Team schedule`);
+    expect(ai.textContent).toBe(`Round 7 vs Oxley United — ${fmtDate(daysFromNow(3))}, kick-off 08:00 at Perry Park. We're the home side. Wear the red home kit. Aim to be there by 07:30 for warm-up.From: Team schedule`);
     expect(askCalls()).toEqual([]);
+    expect(logCalls()).toEqual([["POST", { question: "When and where is our next game?" }]]);
   });
 
   it("free text POSTs { question, history } to /api/ask and renders the answer from the Team assistant", async () => {
@@ -3710,6 +3713,7 @@ describe("S9 Ask — Direction C", () => {
     const ai = await screen.findByText(/Training is Tuesdays/);
     expect(ai.textContent).toBe("Training is Tuesdays at 17:30.From: Team assistant");
     expect(askCalls().length).toBe(1);
+    expect(logCalls()).toEqual([]); // the assistant's questions are kept by /api/ask itself
     const [, init] = askCalls()[0];
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body)).toEqual({ question: "When is training?", history: [] });
@@ -3757,7 +3761,7 @@ describe("S9 Ask — Direction C", () => {
     fireEvent.change(input, { target: { value: "Who brings fruit?" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect((await screen.findByText(/or message the coach\.$/, { exact: false })).textContent)
-      .toBe("That isn't covered by the team's documents or schedule, so I won't guess. Try fixtures, training, duties or the MiniRoos rules — or message the coach.From: Team assistant");
+      .toBe("That isn't covered by the team's documents or schedule, so I won't guess. Try fixtures, training, duties or the team's documents — or message the coach.From: Team assistant");
   });
 
   it("a typed question that matches a chip takes the canned path", async () => {
@@ -3769,6 +3773,7 @@ describe("S9 Ask — Direction C", () => {
     const ai = await screen.findByText(/This season's focuses/, {}, { timeout: 2000 });
     expect(ai.textContent).toBe("This season's focuses: Passing, Receiving and Dribbling. Coach Byron highlights one each week — this week it's Receiving.From: Coach notes · Season focuses");
     expect(askCalls()).toEqual([]);
+    expect(logCalls()).toEqual([["POST", { question: "what are this season's match focuses?" }]]);
   });
 
   it("the sticky bar sits 88px above the bottom and drops to 0 while the input has focus; the nav hides meanwhile", async () => {
@@ -3805,7 +3810,7 @@ describe("S9 Ask — Direction C", () => {
     fireEvent.click(screen.getByText("Ask"));
     expect(await screen.findByText("Sign in to ask.")).toBeTruthy();
     expect(screen.getByText("Open Viewing as and choose who you are, then come back here.").className).toBe("ask-signin-sub");
-    expect(screen.getByText("Ask about fixtures, training, duties or the MiniRoos rules.")).toBeTruthy();
+    expect(screen.getByText("Ask about fixtures, training, duties or the team's documents.")).toBeTruthy();
     expect(screen.queryByPlaceholderText("Ask about the team…")).toBeNull();
     expect(document.querySelector(".ask-chip")).toBeNull();
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
@@ -5100,5 +5105,172 @@ describe("Import results", () => {
     fireEvent.change(screen.getByLabelText("Results list"), { target: { value: "R9 3-1\nR1 Lakeside 2-0" } });
     expect(screen.getByRole("button", { name: "Nothing to save" }).disabled).toBe(true);
     expect([...document.querySelectorAll(".ri-row.skip .ri-note")].map((e) => e.textContent)).toEqual(["No season game in round 9", "Round 1 is against Hilltop United U10 Boys"]);
+  });
+});
+
+describe("Playing kit: the team's kit, switched for one game", () => {
+  const game = (over = {}) => ({ id: "f7", round: 7, status: "upcoming", dateISO: daysFromNow(6), time: "09:00", opponent: "Wests", homeAway: "H", venue: "Perry Park", availability: {}, ...over });
+  const load = (data) => { storage.get.mockResolvedValue({ value: JSON.stringify(data) }); render(<App />); return waitForLoaded(); };
+  const toResults = () => fireEvent.click(within(screen.getByRole("navigation")).getByText("Results"));
+  const openGame = async () => { toResults(); fireEvent.click(document.querySelector(".mrow")); await waitFor(() => expect(headerTitle()).toBe("Round 7")); };
+  const kitGroup = () => screen.getByRole("group", { name: "Playing kit" });
+  const kitButtons = () => within(kitGroup()).getAllByRole("button").map((b) => `${b.textContent}${b.getAttribute("aria-pressed") === "true" ? " *" : ""}`);
+  const withKit = (strip, fixtures) => makeData({ team: { ...makeData().team, strip }, fixtures });
+
+  it("a game shows the team's kit, or its own when switched, on its screen and on Home", async () => {
+    await load(withKit("Red", [game()]));
+    expect(document.querySelector(".ng-kit").textContent).toBe("Red kit");
+    await openGame();
+    expect(screen.getByText("Red kit").className).toBe("mpill kit");
+    cleanup();
+    await load(withKit("Red", [game({ strip: "Blue" })]));
+    expect(document.querySelector(".ng-kit").textContent).toBe("Blue kit");
+    await openGame();
+    expect(screen.getByText("Blue kit").className).toBe("mpill kit");
+  });
+
+  it("no kit anywhere until the team or the game has one", async () => {
+    await load(makeData({ fixtures: [game()] }));
+    expect(document.querySelector(".ng-kit")).toBeNull();
+    await openGame();
+    expect(document.querySelector(".mpill.kit")).toBeNull();
+    expect(screen.getByText("Arrive 08:30")).toBeTruthy();
+  });
+
+  it("the Edit sheet offers the two kits with the team's picked; switching one game saves only that game's kit, and picking the team's again clears it", async () => {
+    await load(withKit("Red", [game(), game({ id: "f8", round: 8, dateISO: daysFromNow(13) })]));
+    await enterCoachMode();
+    await openGame();
+    fireEvent.click(screen.getByText("Edit"));
+    await screen.findByText("Edit fixture");
+    expect(kitButtons()).toEqual(["Home (red) *", "Away (blue)"]);
+    expect(screen.getByText("The team's kit, from Team settings. Switch it for a colour clash.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Away (blue)" }));
+    expect(kitButtons()).toEqual(["Home (red)", "Away (blue) *"]);
+    expect(screen.getByText("Switched for this game. The team usually wears the red home kit.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save fixture" }));
+    await waitFor(() => expect(storage.set).toHaveBeenCalled());
+    let saved = JSON.parse(storage.set.mock.calls.at(-1)[1]);
+    expect(saved.fixtures.map((f) => [f.id, f.strip])).toEqual([["f7", "Blue"], ["f8", undefined]]);
+    expect(saved.team.strip).toBe("Red");
+    await waitFor(() => expect(screen.getByText("Blue kit")).toBeTruthy());
+    fireEvent.click(screen.getByText("Edit"));
+    await screen.findByText("Edit fixture");
+    fireEvent.click(screen.getByRole("button", { name: "Home (red)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save fixture" }));
+    await waitFor(() => expect(JSON.parse(storage.set.mock.calls.at(-1)[1]).fixtures[0].strip).toBe(""));
+  });
+
+  it("with no team kit, the Edit sheet keeps Not set as well", async () => {
+    await load(makeData({ fixtures: [game()] }));
+    await enterCoachMode();
+    await openGame();
+    fireEvent.click(screen.getByText("Edit"));
+    await screen.findByText("Edit fixture");
+    expect(kitButtons()).toEqual(["Not set *", "Home (red)", "Away (blue)"]);
+    expect(screen.queryByText(/from Team settings/)).toBeNull();
+  });
+
+  it("Team settings: picking a kit writes only the kit through /api/team-settings, and Home follows it", async () => {
+    stubNarrowRoutes();
+    await load(makeData({ team: { ...makeData().team, parentsSee: { liveScore: false } }, fixtures: [game()] }));
+    await enterCoachMode();
+    await openSettings();
+    const card = screen.getByText("Playing kit", { selector: ".label" }).closest(".card");
+    expect(within(card).getByText("Pick the kit this team wears. You can still switch any one game to the other kit on its Edit sheet.")).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "Away (blue)" }));
+    await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy());
+    expect(bodyOf("/api/team-settings")).toEqual({ strip: "Blue" });
+    await waitFor(() => expect(within(card).getByRole("button", { name: "Away (blue)" }).getAttribute("aria-pressed")).toBe("true"));
+    expect(within(card).getByText("Games are in the blue away kit unless you switch one on its Edit sheet, for a colour clash.")).toBeTruthy();
+    expect(storage.set).not.toHaveBeenCalled(); // no whole-document write for this
+  });
+
+  it("Team settings: a failed save puts the kit back and says so", async () => {
+    await load(withKit("Red", [game()]));
+    await enterCoachMode();
+    await openSettings();
+    const card = screen.getByText("Playing kit", { selector: ".label" }).closest(".card");
+    fireEvent.click(within(card).getByRole("button", { name: "Away (blue)" }));
+    await waitFor(() => expect(within(card).getByRole("button", { name: "Home (red)" }).getAttribute("aria-pressed")).toBe("true"));
+    expect(card.querySelector(".note[style*='var(--red)']")).toBeTruthy();
+  });
+
+  it("Share to WhatsApp names the kit the game is in", async () => {
+    await load(withKit("Blue", [game()]));
+    await openGame();
+    const href = decodeURIComponent(screen.getByText("Share to WhatsApp").getAttribute("href"));
+    expect(href).toContain("Strip: Blue");
+  });
+});
+
+// The header line under the team's name, and a round with no number named as
+// its draw names it (lib/rounds.js), wherever a round number usually goes.
+describe("the header line, and named rounds", () => {
+  const load = (data) => { storage.get.mockResolvedValue({ value: JSON.stringify(data) }); render(<App />); return waitForLoaded(); };
+  const semi = { id: "fsf", status: "upcoming", round: null, roundName: "Semi Finals", comp: "cfives", compName: "Summer Fives", dateISO: daysFromNow(3), time: "17:10", opponent: "Valley Vipers", homeAway: "H", venue: "Riverside Park – Field 1", availability: {} };
+
+  it("has no stray dot when the team has no division, or no age group", async () => {
+    const data = makeData();
+    data.team.division = "";
+    await load(data);
+    expect(headerKicker()).toBe("U8");
+    cleanup();
+    const noAge = makeData();
+    noAge.team.ageGroup = "  ";
+    await load(noAge);
+    expect(headerKicker()).toBe("Div 1");
+  });
+
+  it("a semi-final reads SF where the round goes, its name in full on hover and in its label", async () => {
+    await load(makeData({ fixtures: [semi] }));
+    fireEvent.click(within(screen.getByRole("navigation")).getByText("Results"));
+    await waitFor(() => expect(document.querySelector(".reslist")).toBeTruthy());
+    const tag = document.querySelector(".reslist .mr-round .r abbr");
+    expect([tag.textContent, tag.getAttribute("title")]).toEqual(["SF", "Semi Finals"]);
+    // The game's own screen is titled by it.
+    fireEvent.click(document.querySelector(".reslist .mrow"));
+    await waitFor(() => expect(headerTitle()).toBe("Summer Fives · Semi Finals"));
+  });
+
+  it("the duties list and the stats chart name it the same way", async () => {
+    const played = { ...semi, id: "fgf", status: "played", comp: undefined, compName: undefined, roundName: "Grand Final", dateISO: daysFromNow(-3), us: 2, them: 1 };
+    await load(makeData({ fixtures: [semi, played] }));
+    fireEvent.click(screen.getByRole("button", { name: "Duties" }));
+    await waitFor(() => expect(document.querySelector(".du-round")).toBeTruthy());
+    expect([...document.querySelectorAll(".du-round")].map((e) => e.textContent)).toContain("SF");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(screen.getByText("All stats ›")).toBeTruthy());
+    fireEvent.click(screen.getByText("All stats ›"));
+    await waitFor(() => expect(document.querySelector(".st-rd")).toBeTruthy());
+    expect(document.querySelector(".st-rd").textContent).toBe("GF");
+    expect(document.querySelector(".st-col").getAttribute("aria-label")).toBe("Grand Final, 2–1");
+  });
+});
+
+/* ---------------- Ask: questions kept with who asked ---------------- */
+// Signed in, the Ask tab says the club sees the questions and who asked them;
+// a quick answer worked out on the phone is still kept (/api/ask-log).
+describe("Ask — the club sees the questions asked, and who asked them", () => {
+  const parentMe = {
+    mode: "account", email: "mum@a.com", admin: false, clubAdmin: false, teamSlug: "a", teamName: "Test FC", role: "parent",
+    playerIds: ["p1"], playerNames: ["Sam Smith"], hats: [{ role: "parent", playerIds: ["p1"], playerNames: ["Sam Smith"] }],
+    teams: [{ teamSlug: "a", teamName: "Test FC", hats: [{ role: "parent", playerIds: ["p1"], playerNames: ["Sam Smith"] }], mine: true }], canSwitch: false, memberships: []
+  };
+  it("says so on the Ask tab, and keeps a quick answer's question", async () => {
+    fetch.mockImplementation((url) => {
+      if (String(url).includes("/api/me")) return Promise.resolve({ ok: true, json: async () => parentMe });
+      return Promise.resolve({ ok: true, json: async () => ({ ok: true }) });
+    });
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ fixtures: [{ id: "f7", status: "upcoming", round: 7, dateISO: isoLocal(new Date(Date.now() + 3 * 864e5)), time: "08:00", opponent: "Wests", homeAway: "H", venue: "Perry Park", availability: {} }] })) });
+    render(<App />);
+    await expectChip("Parent of Sam");
+    fireEvent.click(within(screen.getByRole("navigation")).getByText("Ask"));
+    expect((await screen.findByText(/The club can see the questions asked here/)).textContent)
+      .toBe("It answers from our documents and schedule. It won't make up rules.The club can see the questions asked here and who asked them.");
+    fireEvent.click(screen.getByText("When and where is our next game?"));
+    await waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url) === "/api/ask-log")).toBe(true));
+    const [, init] = fetch.mock.calls.find(([url]) => String(url) === "/api/ask-log");
+    expect([init.method, JSON.parse(init.body)]).toEqual(["POST", { question: "When and where is our next game?" }]);
   });
 });
