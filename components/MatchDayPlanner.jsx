@@ -96,11 +96,10 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
   const [hintSeen, setHintSeen] = useState(!!plan0?.hintSeen);
   const [savedTick, setSavedTick] = useState(0);
   // Persisted-friendly timer: elapsed is the base at anchorTs while running.
-  const [timer, setTimer] = useState(() => {
-    const t = plan0?.timer;
-    if (!t) return { running: false, elapsed: 0, anchorTs: null };
-    return { running: !!t.running, elapsed: t.elapsed || 0, anchorTs: t.running ? (t.anchorTs || Date.now()) : null };
-  });
+  const timerFrom = (t) => (t
+    ? { running: !!t.running, elapsed: t.elapsed || 0, anchorTs: t.running ? (t.anchorTs || Date.now()) : null }
+    : { running: false, elapsed: 0, anchorTs: null });
+  const [timer, setTimer] = useState(() => timerFrom(plan0?.timer));
   // The live game: goals and the coach's notes against the match clock. The
   // score is always the goals in the log. Only a coach's plan carries the log.
   const [matchLog, setMatchLog] = useState(() => sanitizeMatchLog(plan0?.matchLog, initialFormat().gameLength));
@@ -111,9 +110,32 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
   const lastSavedRef = useRef(null);
   // A save that is waiting out its debounce, so closing the planner sends it.
   const pendingSaveRef = useRef(null);
+  // What the planner showed when it opened (as JSON), until something is
+  // sent: closing straight away must not send a save no edit caused.
+  const openJsonRef = useRef(undefined);
+  // The clock stopping itself at full time: { from, to } timer objects.
+  const autoStopRef = useRef(null);
   // Block-1 keeper as of the last save (seeded from the plan the planner opened
   // with), so only a coach's change to block 1's GK writes back to the duty.
   const gkBaseRef = useRef(null);
+
+  // A parent's view follows the coach. The dashboard refreshes the game's
+  // plan while this view is open; when a fresh copy arrives, take its lineup,
+  // format and clock in place (the score is read straight from it). Never for
+  // a coach, whose own state is what gets saved.
+  const followRef = useRef(fixture.plan);
+  useEffect(() => {
+    if (isCoach || fixture.plan === followRef.current) return;
+    followRef.current = fixture.plan;
+    const p = fixture.plan || {};
+    const fmt = p.format || baseFormat(data, fixture);
+    setFormat(fmt);
+    setSubTimes(p.subTimes ?? computeAutoSubs(fmt.gameLength, fmt.periods, fmt.subInterval));
+    setOverrides(p.overrides || {});
+    setShapes(p.shapes || {});
+    setAssignments(Array.isArray(p.assignments) ? p.assignments : []);
+    setTimer(timerFrom(p.timer));
+  }, [isCoach, fixture.plan]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The shirts on the pitch: the game's kit (its own, else the team's), red when neither says.
   const kit = gameKit(data.team, fixture)?.strip === "Blue" ? "#2857C4" : "#C8102E";
@@ -204,11 +226,16 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
      inactive duty keeper, or a no-keeper format all leave fixture.gk alone,
      and an emptied spot never clears it.
 
-     The route replaces the whole stored plan with what it is sent, so:
-     - opening a plan that is already stored exactly as shown sends nothing
-       (a second device that only looks can't roll the first one back);
+     The route replaces the whole stored plan with what it is sent, so a
+     device that only looks must send nothing, or it rolls back the one that
+     is running the game (its score and match log included):
+     - opening a plan that is already stored exactly as shown sends nothing;
+     - the clock stopping itself at full time is not an edit: on its own it
+       sends nothing (a stored clock left running past full time reads as
+       full time anyway), and it is saved with the next real edit;
      - a save still waiting out its debounce is sent when the planner closes
-       (a goal logged just before closing is not lost). */
+       (a goal logged just before closing is not lost), except the one the
+       planner schedules on opening, which no edit caused. */
   useEffect(() => {
     if (!isCoach) return;
     const gkFirst = plan[0]?.GK || "";
@@ -223,16 +250,24 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
         theirShapes: plan0.theirShapes, matchLog: plan0.matchLog, score: plan0.score
       }) : "";
     }
+    if (openJsonRef.current === undefined) openJsonRef.current = json;
+    const stop = autoStopRef.current;
+    if (stop && stop.to === timer) {
+      autoStopRef.current = null;
+      // Nothing else unsaved when the clock stopped itself: count it as saved.
+      if (JSON.stringify({ ...payload, timer: stop.from }) === lastSavedRef.current) lastSavedRef.current = json;
+    }
     if (json === lastSavedRef.current) { pendingSaveRef.current = null; return; }
     const send = () => {
       pendingSaveRef.current = null;
+      openJsonRef.current = null; // from here on, any difference is an edit
       lastSavedRef.current = json;
       const changed = gkFirst !== gkBaseRef.current;
       gkBaseRef.current = gkFirst;
       const writeBack = changed && !!gkFirst && !!format.hasGK && gkFirst !== (fixture.gk || "");
       onSavePlan(fixture.id, { ...payload, updatedAt: Date.now() }, writeBack ? gkFirst : undefined);
     };
-    pendingSaveRef.current = send;
+    pendingSaveRef.current = json === openJsonRef.current ? null : send;
     const t = setTimeout(() => { send(); setSavedTick((x) => x + 1); }, 700);
     return () => clearTimeout(t);
   }, [format, subTimes, plan, overrides, timer, hintSeen, opposition, shapes, theirShapes, matchLog, score, isCoach, fixture.id, fixture.gk, onSavePlan]);
@@ -376,7 +411,11 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
   const cap = format.gameLength * 60;
   const elapsedNow = timerElapsed(timer, format.gameLength);
   useEffect(() => {
-    if (timer.running && elapsedNow >= cap) setTimer({ running: false, elapsed: cap, anchorTs: null });
+    if (timer.running && elapsedNow >= cap) {
+      const to = { running: false, elapsed: cap, anchorTs: null };
+      autoStopRef.current = { from: timer, to }; // not an edit: see the autosave
+      setTimer(to);
+    }
   }, [timer.running, elapsedNow, cap]);
   /* the live game: alarm around each change, screen kept awake, match log.
      Coach devices only: a parent's clock ticks too, but must not beep. */
@@ -1126,12 +1165,12 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
           <div className="h-full rounded-full" style={{ width: Math.min(100, (elapsedNow / (format.gameLength * 60)) * 100) + "%", background: kit, transition: "width 0.5s linear" }} />
         </div>
         {isCoach ? (
-          <div className="mt-4 flex items-center justify-center gap-3">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
             <button onClick={() => nudgeTimer(-60)} className="rounded-full px-3 py-2 text-sm" style={{ border: "1px solid " + P.hair, fontWeight: 700 }}>−1'</button>
             <button
               onClick={toggleTimer}
               aria-label={timer.running ? "Pause the clock" : "Start the clock"}
-              className="flex items-center justify-center rounded-full"
+              className="flex shrink-0 items-center justify-center rounded-full"
               style={{ width: 64, height: 64, background: kit, color: kitText, boxShadow: "0 6px 16px rgba(23,33,27,0.25)" }}
             >
               {timer.running ? <Pause size={26} /> : <Play size={26} style={{ marginLeft: 3 }} />}
@@ -1139,8 +1178,8 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
             <button onClick={() => nudgeTimer(60)} className="rounded-full px-3 py-2 text-sm" style={{ border: "1px solid " + P.hair, fontWeight: 700 }}>+1'</button>
             <ArmedButton ariaLabel="Reset the clock" label={<RotateCcw size={17} />} armedLabel="Reset?" onConfirm={resetTimer}
               className="inline-flex items-center justify-center" style={{ minWidth: 40, height: 40, borderRadius: 9999, color: P.dim }} />
-            <button onClick={toggleSound} aria-label={soundOn ? "Mute alarm" : "Unmute alarm"} aria-pressed={soundOn}
-              className="flex items-center justify-center rounded-full" style={{ width: 40, height: 40, border: "1px solid " + (soundOn ? P.hair : P.warn), color: soundOn ? P.dim : P.warn }}>
+            <button onClick={toggleSound} aria-label={soundOn ? "Mute alarm" : "Unmute alarm"}
+              className="flex shrink-0 items-center justify-center rounded-full" style={{ width: 40, height: 40, border: "1px solid " + (soundOn ? P.hair : P.warn), color: soundOn ? P.dim : P.warn }}>
               {soundOn ? <Volume2 size={17} /> : <VolumeX size={17} />}
             </button>
           </div>

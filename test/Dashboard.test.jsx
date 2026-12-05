@@ -878,6 +878,54 @@ describe("Match day card (D2)", () => {
     expect(await screen.findByRole("button", { name: "Close" })).toBeTruthy(); // the read-only planner view
   });
 
+  // A parent with the live lineup open follows the game: the dashboard
+  // re-fetches the plan while it is open (lib/liveGame followPlans).
+  describe("following a live game", () => {
+    const plan = { subTimes: [], assignments: [{ r0c0: "p1" }, {}], timer: { running: false, elapsed: 300, anchorTs: null }, score: { us: 0, them: 0 }, updatedAt: 1 };
+    const dataCalls = () => fetch.mock.calls.filter((c) => String(c[0]).includes("/api/data")).length;
+    const serve = (doc, score) => {
+      const fresh = { ...doc, team: { ...doc.team, name: "RENAMED" }, fixtures: [{ ...doc.fixtures[0], plan: { ...plan, score, updatedAt: 2 } }] };
+      fetch.mockImplementation(async (url) => (String(url).includes("/api/data") ? { ok: true, json: async () => fresh } : { ok: false, json: async () => ({}) }));
+    };
+
+    it("re-fetches the plan when the view opens and when they come back to the page, and stops when it closes", async () => {
+      const doc = makeData({ players, fixtures: [fixture({ plan })] });
+      storage.get.mockResolvedValue({ value: JSON.stringify(doc) });
+      serve(doc, { us: 2, them: 1 });
+      const { container } = render(<App />);
+      await waitForLoaded();
+      fireEvent.click(screen.getByText("Results"));
+      fireEvent.click(container.querySelector(".mrow"));
+      expect(dataCalls()).toBe(0); // nothing while the live lineup is closed
+      fireEvent.click(await screen.findByText("Live lineup"));
+      // The score they loaded with was 0-0; the coach has logged three goals since.
+      expect(await screen.findByLabelText(/^Score: .* 2, .* 1$/)).toBeTruthy();
+      expect(dataCalls()).toBe(1);
+      expect(fetch.mock.calls.find((c) => String(c[0]).includes("/api/data"))[1]).toEqual({ cache: "no-store" });
+      // Only the plan is taken: the rest of their screen is left alone.
+      expect(screen.queryByText(/RENAMED/i)).toBeNull();
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(dataCalls()).toBe(2));
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      document.dispatchEvent(new Event("visibilitychange"));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(dataCalls()).toBe(2);
+    });
+
+    it("never refreshes a coach's planner from the server", async () => {
+      const doc = makeData({ players, fixtures: [fixture({ plan })] });
+      storage.get.mockResolvedValue({ value: JSON.stringify(doc) });
+      serve(doc, { us: 2, them: 1 });
+      const { container } = render(<App />);
+      const card = await openCard(container);
+      fireEvent.click(card);
+      expect(await screen.findByRole("button", { name: "Close" })).toBeTruthy();
+      document.dispatchEvent(new Event("visibilitychange"));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(dataCalls()).toBe(0);
+    });
+  });
+
   it("parents get no link at all when there is no plan yet", async () => {
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ players, fixtures: [fixture()] })) });
     const { container } = render(<App />);

@@ -2,8 +2,9 @@ import { describe, it, expect } from "vitest";
 import {
   MAX_LOG, MAX_NOTE, newLogId, matchMinute, scoreOf, sanitizeMatchLog,
   addGoal, addNote, removeEntry, sortedLog,
-  ALERTS, alertBoundaries, alertsPast, alertsDue, boardNames
+  ALERTS, alertBoundaries, alertsPast, alertsDue, boardNames, followPlans
 } from "@/lib/liveGame";
+import { timerElapsed } from "@/lib/planner";
 import { computeSegments } from "@/lib/planner";
 
 const goal = (id, t, side) => ({ id, t, kind: "goal", side, text: "" });
@@ -169,11 +170,65 @@ describe("the alarm schedule", () => {
   });
 });
 
+describe("the siren at full time for an odd game length", () => {
+  // 33.3 x 60 is 1997.9999999999998 in floating point: the clock stops a hair
+  // under the whole second the boundary sits on.
+  it.each([16.4, 33.3, 64.1, 68.1, 40, 45.5])("a %s' game still gets its siren", (len) => {
+    const B = alertBoundaries(computeSegments(len, 1, []), len);
+    const cap = timerElapsed({ running: false, elapsed: len * 60 }, len);
+    expect(alertsDue(cap - 0.5, cap, B, new Set()).play).toBe("ft");
+    // And opening on that finished clock replays nothing.
+    expect(alertsDue(cap - 0.5, cap, B, new Set(alertsPast(cap, B))).play).toBeNull();
+  });
+});
+
 describe("board names", () => {
-  it("first names, unless two in the squad share one", () => {
+  it("first names, unless two in the squad share one: then a first name and an initial, never a surname", () => {
     const names = boardNames([
       { id: "a", name: "Leo K." }, { id: "b", name: "Leo M." }, { id: "c", name: "Sam Smith" }, { id: "d", name: "" }
     ]);
     expect(names).toEqual({ a: "Leo K.", b: "Leo M.", c: "Sam", d: "?" });
+    expect(boardNames([{ id: "a", name: "Leo Park" }, { id: "b", name: "leo van der Marsh" }, { id: "c", name: "Leo" }]))
+      .toEqual({ a: "Leo P.", b: "leo M.", c: "Leo" });
+  });
+});
+
+describe("followPlans: what a parent's copy takes from a fresh one", () => {
+  const local = () => ({
+    team: { name: "A", parentsSee: { liveScore: true } },
+    players: [{ id: "p1" }],
+    fixtures: [
+      { id: "f1", availability: { p1: { status: "in" } }, plan: { score: { us: 0, them: 0 }, updatedAt: 1 } },
+      { id: "f2", plan: { updatedAt: 1 } },
+      { id: "f3" }
+    ]
+  });
+
+  it("takes each game's plan and nothing else", () => {
+    const mine = local();
+    const fresh = { team: { name: "CHANGED", parentsSee: { liveScore: true } }, players: [],
+      fixtures: [{ id: "f1", availability: {}, us: 9, plan: { score: { us: 2, them: 1 }, updatedAt: 5 } }, { id: "f2", plan: { updatedAt: 1 } }, { id: "f3" }, { id: "new" }] };
+    const out = followPlans(mine, fresh);
+    expect(out.fixtures[0]).toEqual({ id: "f1", availability: { p1: { status: "in" } }, plan: { score: { us: 2, them: 1 }, updatedAt: 5 } });
+    expect(out.fixtures[1]).toBe(mine.fixtures[1]); // untouched game: same object
+    expect(out.fixtures).toHaveLength(3);
+    expect(out.team.name).toBe("A");
+    expect(out.players).toBe(mine.players);
+  });
+
+  it("drops a plan the server has stopped sending, and follows the switches", () => {
+    const mine = local();
+    const fresh = { team: { parentsSee: { liveScore: false } }, fixtures: [{ id: "f1" }, { id: "f2", plan: { updatedAt: 1 } }] };
+    const out = followPlans(mine, fresh);
+    expect("plan" in out.fixtures[0]).toBe(false);
+    expect(out.fixtures[0].availability).toEqual({ p1: { status: "in" } });
+    expect(out.team).toEqual({ name: "A", parentsSee: { liveScore: false } });
+  });
+
+  it("is the same object when nothing changed, and tolerates junk", () => {
+    const mine = local();
+    expect(followPlans(mine, JSON.parse(JSON.stringify(mine)))).toBe(mine);
+    for (const junk of [null, undefined, {}, { fixtures: "x" }, "nope"]) expect(followPlans(mine, junk)).toBe(mine);
+    expect(followPlans(null, mine)).toBeNull();
   });
 });

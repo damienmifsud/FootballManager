@@ -123,7 +123,7 @@ export default function BoardView({
           <ChevronLeft size={26} />
         </button>
         {started && (
-          <button onClick={toggleLive} aria-pressed={following} aria-label={following ? "Following the clock" : "Follow the clock"} className="rounded-2xl px-4 text-sm"
+          <button onClick={toggleLive} aria-pressed={following} aria-label="LIVE: follow the clock" className="rounded-2xl px-4 text-sm"
             style={{ height: 56, fontWeight: 800, letterSpacing: 1, background: following ? P.on : P.card, color: following ? "#fff" : P.dim, border: "1px solid " + (following ? P.on : P.hair) }}>
             LIVE
           </button>

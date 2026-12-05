@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
 
 // Component tests for the per-fixture planner: roster from RSVPs (out player
@@ -586,6 +586,13 @@ describe("the live game", () => {
       expect(labels).toEqual(["ATTACK", "DEFEND"]);
     });
 
+    it("the shape card lists defend first when ahead, even against a weaker side", () => {
+      renderPlanner({ fixture: planned({ opposition: "weaker", theirShapes: { 0: "2-3-1" }, matchLog: [{ id: "g1", t: 4, kind: "goal", side: "us", text: "" }] }) });
+      fireEvent.click(screen.getByText(/1st half · they play 2-3-1/));
+      expect(screen.getByText("Ahead 1–0, so defend is listed first.")).toBeTruthy();
+      expect(screen.getAllByText(/^(ATTACK|DEFEND)$/).map((n) => n.textContent)).toEqual(["DEFEND", "ATTACK"]);
+    });
+
     it("Clear this plan clears the score and log with it", async () => {
       renderPlanner({ fixture: planned({ matchLog: [{ id: "g1", t: 4, kind: "goal", side: "us", text: "" }] }) });
       fireEvent.click(screen.getByText("Format"));
@@ -618,6 +625,56 @@ describe("the live game", () => {
       expect(onSavePlan).not.toHaveBeenCalled();
       second.unmount();
       expect(onSavePlan).not.toHaveBeenCalled(); // nothing pending to send on close either
+    });
+  });
+
+  describe("a device that only looks sends nothing", () => {
+    const stored = async () => {
+      const first = renderPlanner({ fixture: planned() });
+      await waitFor(() => expect(onSavePlan).toHaveBeenCalled(), { timeout: 2500 });
+      const plan = JSON.parse(JSON.stringify(lastPlan()));
+      first.unmount();
+      onSavePlan.mockClear();
+      return plan;
+    };
+
+    it("a never-planned game opened and closed at once is not saved; left open, it is", async () => {
+      const { unmount } = renderPlanner({ fixture: makeFixture({ availability: allIn }) });
+      unmount();
+      expect(onSavePlan).not.toHaveBeenCalled();
+      renderPlanner({ fixture: makeFixture({ availability: allIn }) });
+      await waitFor(() => expect(onSavePlan).toHaveBeenCalledTimes(1), { timeout: 2500 });
+    });
+
+    it("a stale copy whose clock has run past full time stops its own clock without saving", async () => {
+      // A second coach device loaded mid-game and opened later: its copy still
+      // says the clock is running, from an anchor 45 minutes ago.
+      const plan = { ...(await stored()), timer: { running: true, elapsed: 0, anchorTs: Date.now() - 45 * 60 * 1000 } };
+      const { unmount } = renderPlanner({ fixture: planned(plan) });
+      expect(await screen.findByText("THAT'S FULL TIME")).toBeTruthy();
+      await new Promise((r) => setTimeout(r, 1000));
+      expect(onSavePlan).not.toHaveBeenCalled();
+      unmount();
+      expect(onSavePlan).not.toHaveBeenCalled();
+    });
+
+    it("the stopped clock is saved with the next real edit", async () => {
+      const plan = { ...(await stored()), timer: { running: true, elapsed: 0, anchorTs: Date.now() - 45 * 60 * 1000 } };
+      renderPlanner({ fixture: planned(plan) });
+      await screen.findByText("THAT'S FULL TIME");
+      fireEvent.click(screen.getByRole("button", { name: "Goal, us" }));
+      await waitFor(() => expect(onSavePlan).toHaveBeenCalledTimes(1), { timeout: 2500 });
+      expect(lastPlan().timer).toEqual({ running: false, elapsed: 2400, anchorTs: null });
+      expect(lastPlan().score).toEqual({ us: 1, them: 0 });
+    });
+
+    it("an edit undone after it was saved is still sent when the planner closes", async () => {
+      const { unmount } = openGame({ fixture: planned(await stored()) });
+      fireEvent.click(screen.getByRole("button", { name: "Goal, us" }));
+      await waitFor(() => expect(lastPlan()?.score).toEqual({ us: 1, them: 0 }), { timeout: 2500 });
+      fireEvent.click(screen.getByLabelText(/^Remove entry: goal, us/));
+      unmount(); // inside the debounce
+      expect(lastPlan().score).toEqual({ us: 0, them: 0 });
     });
   });
 
@@ -681,11 +738,54 @@ describe("the live game", () => {
       expect(vibrate).toHaveBeenCalledTimes(1);
     });
 
-    it("opening on a clock that is already past a change replays nothing", async () => {
+    it("opening on a clock that is already past a change, or inside its warning, replays nothing", async () => {
       renderPlanner({ fixture: planned(running(640)) });
       await new Promise((r) => setTimeout(r, 1200));
       expect(vibrate).not.toHaveBeenCalled();
       expect(oscillators).toHaveLength(0);
+      cleanup();
+      // 9:35: the warning for the 10' change went five seconds ago.
+      renderPlanner({ fixture: planned(running(575)) });
+      await new Promise((r) => setTimeout(r, 1200));
+      expect(vibrate).not.toHaveBeenCalled();
+      expect(oscillators).toHaveLength(0);
+    });
+
+    it("audio that isn't running yet: nothing is queued up to burst out later", async () => {
+      // A phone that hasn't let audio start (no tap yet): the context stays suspended.
+      let resumes = 0;
+      class Suspended extends FakeAudio {
+        constructor() { super(); this.state = "suspended"; }
+        resume() { resumes += 1; return new Promise(() => {}); } // never starts
+      }
+      vi.stubGlobal("AudioContext", Suspended);
+      renderPlanner({ fixture: planned(running(599.6)) });
+      await waitFor(() => expect(vibrate).toHaveBeenCalledWith([200, 100, 200, 100, 200]), { timeout: 3000 });
+      expect(oscillators).toHaveLength(0); // the buzz still happens, the beeps are not parked
+      expect(resumes).toBeGreaterThan(0);
+    });
+
+    it("a clock already running when the planner opens: the next tap anywhere unlocks audio, and keeps trying until it runs", async () => {
+      const made = [];
+      class Locked extends FakeAudio {
+        constructor() { super(); this.state = "suspended"; made.push(this); }
+        resume() { return Promise.resolve(); }
+      }
+      vi.stubGlobal("AudioContext", Locked);
+      renderPlanner({ fixture: planned(running(100)) });
+      expect(made).toHaveLength(0);
+      // A finger going down is not a tap to the browser: nothing is tried on it.
+      fireEvent.pointerDown(document.body);
+      expect(made).toHaveLength(0);
+      fireEvent.pointerUp(document.body);
+      expect(made).toHaveLength(1);
+      const resume = vi.spyOn(made[0], "resume");
+      fireEvent.click(document.body); // still suspended, so it tries again
+      expect(resume).toHaveBeenCalledTimes(1);
+      made[0].state = "running";
+      fireEvent.click(document.body); // running now: the listener lets go
+      fireEvent.click(document.body);
+      expect(resume).toHaveBeenCalledTimes(1);
     });
 
     it("muted on this device: no sound and no buzz, and the choice is remembered", async () => {
@@ -698,6 +798,7 @@ describe("the live game", () => {
       renderPlanner({ fixture: planned(running(599.6)) });
       await new Promise((r) => setTimeout(r, 1300));
       expect(vibrate).not.toHaveBeenCalled();
+      expect(oscillators).toHaveLength(0);
       expect(screen.getByLabelText("Unmute alarm")).toBeTruthy();
       // The mute is not part of the plan.
       await waitFor(() => expect(onSavePlan).toHaveBeenCalled(), { timeout: 2500 });
@@ -758,13 +859,67 @@ describe("the live game", () => {
       const board = within(screen.getByRole("dialog", { name: "Board view" }));
       expect(board.getByText(/Block 2 of 4 · 10–20' · 1st half · 11:40 · 1–0/)).toBeTruthy();
       expect(board.getByText("08:20")).toBeTruthy(); // countdown to the next change
-      const live = board.getByRole("button", { name: "Following the clock" });
+      const live = board.getByRole("button", { name: "LIVE: follow the clock" });
+      expect(live.textContent).toBe("LIVE");
       expect(live.getAttribute("aria-pressed")).toBe("true");
       fireEvent.click(live);
-      expect(board.getByText(/Block 2 of 4/)).toBeTruthy(); // not back to block 1
-      expect(board.getByRole("button", { name: "Follow the clock" }).getAttribute("aria-pressed")).toBe("false");
+      expect(board.getByText(/Block 2 of 4/)).toBeTruthy();
+      expect(live.getAttribute("aria-pressed")).toBe("false");
       fireEvent.keyDown(document, { key: "Escape" });
       expect(screen.queryByRole("dialog", { name: "Board view" })).toBeNull();
+    });
+
+    it("before kick-off it opens on the block picked on the Plan tab", () => {
+      renderPlanner({ fixture: planned() });
+      fireEvent.click(screen.getByText("20–30'").closest("button"));
+      fireEvent.click(screen.getByText("Game"));
+      fireEvent.click(screen.getByText("Board view"));
+      expect(within(screen.getByRole("dialog", { name: "Board view" })).getByText(/Block 3 of 4/)).toBeTruthy();
+    });
+
+    it("the bench leaves out anyone marked out", () => {
+      openGame({ fixture: planned({}, { availability: { ...allIn, p2: { status: "out" } } }) });
+      fireEvent.click(screen.getByText("Board view"));
+      const bench = within(screen.getByRole("dialog", { name: "Board view" })).getByText("Bench:").parentElement;
+      expect(bench.textContent).toBe("Bench: —");
+    });
+
+    it("holding the board while the clock runs on keeps the block on screen", async () => {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"] });
+      try {
+        renderPlanner({ fixture: planned({ timer: { running: true, elapsed: 598, anchorTs: Date.now() } }) });
+        await act(async () => { vi.advanceTimersByTime(500); });
+        fireEvent.click(screen.getByText("Board view"));
+        const board = within(screen.getByRole("dialog", { name: "Board view" }));
+        expect(board.getByText(/Block 1 of 4/)).toBeTruthy();
+        await act(async () => { vi.advanceTimersByTime(3000); });
+        expect(board.getByText(/Block 2 of 4/)).toBeTruthy(); // followed the clock over the change
+        fireEvent.click(board.getByRole("button", { name: "LIVE: follow the clock" }));
+        expect(board.getByText(/Block 2 of 4/)).toBeTruthy(); // held there, not back to block 1
+        await act(async () => { vi.advanceTimersByTime(3000); });
+        expect(board.getByText(/Block 2 of 4/)).toBeTruthy();
+      } finally { vi.useRealTimers(); }
+    });
+
+    it("a break between thirds is marked on the next change", () => {
+      const thirds = { gameLength: 60, periods: 3, playersOnField: 7, hasGK: true, formation: "2-3-1", subInterval: 10 };
+      openGame({ fixture: planned({ format: thirds, subTimes: [10, 30, 50], assignments: [{ GK: "p1" }, { GK: "p1" }, { GK: "p1" }, { GK: "p1" }, { GK: "p1" }, { GK: "p1" }] }) });
+      fireEvent.click(screen.getByText("Board view"));
+      const board = within(screen.getByRole("dialog", { name: "Board view" }));
+      fireEvent.click(board.getByLabelText("Next block"));
+      expect(board.getByText(/Block 2 of 6 · 10–20' · 1st third/)).toBeTruthy();
+      expect(board.getByText("SUBS AT 20' · BREAK")).toBeTruthy();
+    });
+
+    it("two players sharing a first name get an initial, never a surname", () => {
+      const d = makeData();
+      d.players = [{ id: "p1", name: "Sam Smith", number: 1 }, { id: "p2", name: "Sam Tran", number: 2 }, { id: "p3", name: "Cy Cole", number: 3 }];
+      openGame({ data: d, fixture: planned() });
+      fireEvent.click(screen.getByText("Board view"));
+      const board = within(screen.getByRole("dialog", { name: "Board view" }));
+      expect(board.getByText("Sam S.")).toBeTruthy();           // in goal
+      expect(board.getAllByText("Sam T.").length).toBeGreaterThan(0); // on the bench, coming on next
+      expect(board.queryByText(/Smith|Tran/)).toBeNull();
     });
 
     it("says when the shape changes at the break", () => {
@@ -787,6 +942,29 @@ describe("the live game", () => {
       expect(screen.queryByText("Board view")).toBeNull();
       expect(screen.queryByLabelText("Mute alarm")).toBeNull();
       expect(screen.queryByText(/^Alarm/)).toBeNull();
+    });
+
+    it("follows a fresh copy of the plan in place: score, clock and lineup", () => {
+      const before = planned({ timer: { running: false, elapsed: 540, anchorTs: null }, score: { us: 0, them: 0 } });
+      const { rerender } = parent(before);
+      expect(screen.getByLabelText("Score: Test FC 0, Wests 0")).toBeTruthy();
+      expect(screen.getByText("09:00")).toBeTruthy();
+      const after = { ...before, plan: { ...before.plan, timer: { running: false, elapsed: 1500, anchorTs: null }, score: { us: 2, them: 1 },
+        assignments: [{ GK: "p1" }, { GK: "p1" }, { GK: "p3", r2c0: "p2" }, { GK: "p1" }] } };
+      rerender(<MatchDayPlanner data={makeData()} fixture={after} isCoach={false} onSavePlan={onSavePlan} close={close} />);
+      expect(screen.getByLabelText("Score: Test FC 2, Wests 1")).toBeTruthy();
+      expect(screen.getByText("25:00")).toBeTruthy();
+      expect(screen.getByText("Cy Cole")).toBeTruthy(); // in goal for the third block now
+      expect(onSavePlan).not.toHaveBeenCalled();
+    });
+
+    it("a coach's planner never takes a fresh copy over its own state", async () => {
+      const mine = planned();
+      const { rerender } = renderPlanner({ fixture: mine });
+      fireEvent.click(screen.getByText("Game"));
+      fireEvent.click(screen.getByRole("button", { name: "Goal, us" }));
+      rerender(<MatchDayPlanner data={makeData()} fixture={{ ...mine, plan: { ...mine.plan, matchLog: [], score: { us: 0, them: 0 }, updatedAt: 99 } }} isCoach onSavePlan={onSavePlan} close={close} />);
+      expect(screen.getByLabelText("Score: us 1, them 0")).toBeTruthy();
     });
 
     it("no score before kick-off, and none at all when the plan carries none", () => {

@@ -34,6 +34,7 @@ import {
   makePositions, computeAutoSubs, computeSegments, sanitizeAssignments, rosterForFixture
 } from "@/lib/planner";
 import { shapeCall } from "@/lib/shapes";
+import { followPlans } from "@/lib/liveGame";
 import { downscaleImage } from "@/lib/clientImage";
 import { oppCrestFor, OUR_CREST, ourLogoFill, cleanFill } from "@/lib/clubs";
 import Crest, { OppCrest } from "@/components/Crest";
@@ -1227,6 +1228,31 @@ export default function App() {
     if (!res.ok) throw new Error(j?.error || "Couldn't reach the assistant. Auto-fill still works.");
     return j;
   }, []);
+  // A parent with a game's live lineup open follows it: the game's plan
+  // (lineup, clock, live score) is re-fetched every 15 seconds and when they
+  // come back to the page, and only the plans are taken from it (lib/liveGame
+  // followPlans). Never for a coach: their planner is what everyone else
+  // follows. Fetched directly, not through window.storage, whose every read
+  // also kicks off a schedule sync.
+  const followingLive = modal?.type === "plan" && !isCoach && me !== undefined;
+  useEffect(() => {
+    if (!followingLive) return;
+    let stopped = false;
+    const pull = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await fetch("/api/data", { cache: "no-store" });
+        if (!res.ok) return;
+        const fresh = await res.json();
+        if (!stopped) setData((d) => followPlans(d, fresh));
+      } catch {}
+    };
+    pull();
+    const id = setInterval(pull, 15000);
+    document.addEventListener("visibilitychange", pull);
+    return () => { stopped = true; clearInterval(id); document.removeEventListener("visibilitychange", pull); };
+  }, [followingLive]);
+
   const savePlan = useCallback(async (fixtureId, plan, gk) => {
     if (me?.viewingAs) { setNotice(`Read only while viewing as ${me.viewingAs}.`); return; }
     const prev = dataRef.current;

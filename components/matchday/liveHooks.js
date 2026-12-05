@@ -78,8 +78,19 @@ export function useSubAlarm({ enabled, elapsedNow, running, segments, gameLength
     try {
       const ctx = unlock();
       if (ctx) {
-        const t0 = ctx.currentTime + 0.03;
-        for (let i = 0; i < spec.n; i++) chirp(ctx, t0 + i * spec.gap, spec.f, spec.d);
+        const sound = () => {
+          const t0 = ctx.currentTime + 0.03;
+          for (let i = 0; i < spec.n; i++) chirp(ctx, t0 + i * spec.gap, spec.f, spec.d);
+        };
+        // Never queue onto a context that isn't running: its clock stands
+        // still, so the beeps would all burst out together whenever it is
+        // finally unlocked. Sound now, or as soon as it starts if that is
+        // within a second; otherwise this alert is dropped.
+        if (ctx.state === "running") sound();
+        else {
+          const asked = Date.now();
+          Promise.resolve(ctx.resume()).then(() => { if (ctx.state === "running" && Date.now() - asked < 1000) sound(); }).catch(() => {});
+        }
       }
     } catch {}
     // Separate, so a phone whose audio is blocked still buzzes.
@@ -104,12 +115,16 @@ export function useSubAlarm({ enabled, elapsedNow, running, segments, gameLength
   }, [enabled, elapsedNow, running, boundaries, soundOn, play]);
 
   // A clock already running when the planner opened: no tap has unlocked
-  // audio yet, so the first one anywhere does.
+  // audio yet, so the next one anywhere does. Only the end of a touch counts
+  // as a tap to the browser (a finger going down does not), so this listens
+  // on the events that do, and keeps listening until audio is really running.
   useEffect(() => {
     if (!enabled || !running || !soundOn) return;
-    const onTap = () => { unlock(); document.removeEventListener("pointerdown", onTap, true); };
-    document.addEventListener("pointerdown", onTap, true);
-    return () => document.removeEventListener("pointerdown", onTap, true);
+    const EVENTS = ["pointerup", "touchend", "click", "keydown"];
+    const off = () => EVENTS.forEach((ev) => document.removeEventListener(ev, onTap, true));
+    const onTap = () => { const ctx = unlock(); if (!ctx || ctx.state === "running") off(); };
+    EVENTS.forEach((ev) => document.addEventListener(ev, onTap, true));
+    return off;
   }, [enabled, running, soundOn, unlock]);
 
   // Let the audio device go when the planner closes.
