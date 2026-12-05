@@ -3424,6 +3424,12 @@ function FormatNumber({ value, min, max, onCommit }) {
 
 // Team default match format and home shape. Edits autosave 500ms after the
 // last change; the echoed (sanitised) format is what lands in local state.
+//
+// One save is out at a time. A change made while one is out is the coach's
+// newest word: it stays on the screen whatever that save's answer says, and
+// goes next, carrying the whole format. An answer, or a failure, is shown
+// only when nothing newer is waiting, so a choice never springs back under
+// the coach's thumb and "Saved" is never said over a change still to be sent.
 const PERIOD_LABELS = { 1: "Straight through", 2: "2 halves", 3: "3 thirds", 4: "4 quarters" };
 // Team-size chips for the default match format: [players on the pitch, keeper by
 // default]. 4v4 is U6-U7 (no keeper); 5v5 is the small-sided variant
@@ -3439,35 +3445,43 @@ function MatchFormatCards({ team, patchLocal }) {
   const [saved, setSaved] = useState(false);
   const [err, setErr] = useState("");
   const storedRef = useRef(stored); storedRef.current = stored;
-  const pending = useRef(null);   // the format waiting to be saved
-  const timer = useRef(null), savedTimer = useRef(null);
+  const pending = useRef(null);   // the newest format not yet sent
+  const busy = useRef(false);     // a save is out
+  const timer = useRef(null), savedTimer = useRef(null); // timer is set only inside the 500ms after a change
 
   const flush = async () => {
-    const next = pending.current;
-    pending.current = null;
-    if (!next) return;
-    try {
-      const res = await fetchJson("/api/team-settings", { matchFormat: next });
-      const mf = res?.team?.matchFormat || next;
-      teamPatch(patchLocal, { matchFormat: mf });
-      setFmt(mf);
-      setSaved(true);
-      clearTimeout(savedTimer.current);
-      savedTimer.current = setTimeout(() => setSaved(false), 1800);
-    } catch (e) {
-      setFmt(storedRef.current);
-      setErr(saveErrorText(e));
+    if (busy.current) return; // the save that is out sends what is waiting once it has been answered
+    busy.current = true;
+    // A change still inside its 500ms is left for its own timer.
+    while (pending.current && !timer.current) {
+      const next = pending.current;
+      pending.current = null;
+      try {
+        const res = await fetchJson("/api/team-settings", { matchFormat: next });
+        const mf = res?.team?.matchFormat || next;
+        storedRef.current = mf;
+        teamPatch(patchLocal, { matchFormat: mf });
+        if (!pending.current) {
+          setFmt(mf);
+          setSaved(true);
+          clearTimeout(savedTimer.current);
+          savedTimer.current = setTimeout(() => setSaved(false), 1800);
+        }
+      } catch (e) {
+        if (!pending.current) { setFmt(storedRef.current); setErr(saveErrorText(e)); }
+      }
     }
+    busy.current = false;
   };
-  // Leaving the tab inside the debounce window still saves the last edit.
-  useEffect(() => () => { clearTimeout(timer.current); clearTimeout(savedTimer.current); if (pending.current) flush(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Leaving the tab inside the debounce window, or with a save still out, still saves the last edit.
+  useEffect(() => () => { clearTimeout(timer.current); timer.current = null; clearTimeout(savedTimer.current); if (pending.current) flush(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const change = (patch) => {
     const next = { ...fmt, ...patch };
     setFmt(next); setErr(""); setSaved(false);
     pending.current = next;
     clearTimeout(timer.current);
-    timer.current = setTimeout(flush, 500);
+    timer.current = setTimeout(() => { timer.current = null; flush(); }, 500);
   };
   const outfield = (Number(fmt.playersOnField) || 0) - (fmt.hasGK ? 1 : 0);
   const setSize = (n, gk) => {
