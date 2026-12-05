@@ -1,30 +1,38 @@
-# Working in this repository
+# Every change goes to `dev` first
 
-## Every change goes to `dev` first
+The real site deploys from `main`. A development site deploys from `dev`, with its own
+database; the only emails it sends are sign-in links (README, "A development site"). The
+owner tries each change there before it goes live, and has asked every Claude session to
+work this way:
 
-The real site deploys from `main`. A development site deploys from `dev`: it has its own
-database and sends no emails (README, "A development site"). The owner tries each change
-there before it goes live, and has asked every Claude session to work this way:
-
-1. **Start from `dev`.** Branch from `origin/dev`, not `main`.
-2. **Put the finished change straight onto `dev`**, with no pull request. Run `npm test`
-   and `npm run build` first, then `git push origin HEAD:dev`. The owner has given
+1. **Start from `dev`.** Before changing anything, `git fetch origin` and merge
+   `origin/dev` into your session branch.
+2. **Test, then push straight to `dev`**, with no pull request. Run `npm test` and
+   `npm run build`, then `git push origin HEAD:dev`: the owner has given every session
    standing permission to push to `dev`. If the push is refused because `dev` has moved,
-   `git fetch origin`, merge `origin/dev` into your work and push again. Never force-push.
-3. **Tell the owner** it's on the development site and what to try there.
-4. **When the owner says it's right, open a pull request from `dev` to `main`.** If one is
-   already open it carries your change too: add yours to its description. The owner
-   merges it; never merge it yourself. `main` takes a pull request only when it is up to
-   date with `main` and Build, Test (Node 20) and Test (Node 22) pass, so if `main` has
-   commits `dev` lacks, merge `origin/main` into `dev` and push before opening it.
-5. **After it merges, bring `dev` level with `main`:** `git fetch origin`, then
-   `git push origin origin/main:dev`. If that isn't a fast-forward, merge `origin/main`
-   into `dev` and push that.
+   fetch, merge `origin/dev` into your branch, run both again and push. Never force-push.
+3. **Tell the owner** the change is on the development site and what to try there. If a
+   pull request from `dev` to `main` is already open, your change has joined it: add
+   yours to its description as not yet tried, and tell the owner not to merge it until
+   they have tried yours.
+4. **When the owner says the change is right, open a pull request from `dev` to `main`.**
+   First `git fetch origin`: `main` takes a pull request only if `dev` holds every commit
+   on `main` and Build, Test (Node 20) and Test (Node 22) pass, so if `dev` lacks any,
+   merge `origin/main` into `dev` and push. The pull request takes everything on `dev`
+   live, not only your change: `git log --no-merges origin/main..origin/dev` lists it.
+   Name every change in the description, and tell the owner about any that isn't yours,
+   as they may not have tried it. If a pull request is already open, make sure its
+   description lists yours as tried. Only the owner merges pull requests.
+5. **When you learn the pull request has merged, bring `dev` level with `main`:**
+   `git fetch origin`, then `git push origin origin/main:dev`. If that push is refused,
+   merge `origin/main` into `dev` and push that.
 
-Keep to these:
+Also:
 
-- Never open a pull request to `main` from any branch but `dev`, unless the owner asks.
-- A pull request from `dev` carries everything on `dev`, so only finished work goes there.
-  If something on `dev` is wrong, fix or revert it on `dev` before the pull request.
-- A change with nothing to try on the site (documents, tests) still goes through `dev`;
-  its pull request to `main` can be opened straight away.
+- Put only finished work on `dev`. If your own change there turns out wrong, fix it or
+  `git revert` it. If another session's looks wrong, tell the owner and leave it.
+- Never open a pull request to `main` from any branch but `dev`, unless the owner says to
+  skip `dev`. That branch must start from `origin/main`, or everything on `dev` goes live
+  with it.
+- A change with nothing to try on the site (the README, tests) still goes through `dev`.
+  Say there is nothing to try, and open the pull request when the owner says to.

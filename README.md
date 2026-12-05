@@ -117,7 +117,8 @@ Setting it up, once:
    real site.
 
 Then every change goes to `dev` first, and the development site updates by itself. When
-it's right there, a pull request from `dev` to `main` puts it on the real site.
+it's right there, a pull request from `dev` to `main` puts it on the real site, and `dev`
+is then brought level with `main` again. `CLAUDE.md` has the steps Claude sessions follow.
 
 ---
 
