@@ -892,6 +892,18 @@ the competition goes back to everyone. A team with no players yet has nobody to 
 the card says to add them under Squad first. A save that fails is said under its own
 competition, and the switch goes back to what is stored.
 
+The card never goes back to something other than what was tapped without saying why,
+under that competition:
+
+- the last player switched off: a squad needs at least one player, so everyone is in
+  again;
+- a player who has left the team since the page was opened: left out, by name;
+- a pick whose players the server knows none of (the squad was imported again, or the
+  team made again, since the page was opened): refused, and what was stored is kept,
+  where it used to be quietly stored as everyone.
+
+The last two mean the page is out of date, so the card offers **Reload**.
+
 ### One squad that plays as two teams
 
 Some squads enter the season as two teams and play two games each round. In the

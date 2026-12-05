@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react";
 import App from "@/components/Dashboard";
-import { isoLocal } from "@/lib/dashboardData";
+import { isoLocal, SQUAD_OUT_OF_DATE } from "@/lib/dashboardData";
 import { joinNames } from "@/lib/hats";
 
 // Competition squads in the dashboard: a game in a competition with a picked
@@ -305,6 +305,9 @@ describe("Settings — competition squads", () => {
   const inSquadSw = (player, comp) => `${player} is in the ${comp} squad`;
   const block = (comp) => screen.getByText(comp, { selector: ".sq-name" }).closest(".sq-comp");
   const meta = (comp) => block(comp).querySelector(".sq-meta").textContent;
+  // The line under a competition about its last save, and the way to reload beside it.
+  const saidAs = (role, comp) => within(block(comp)).queryByRole(role)?.textContent ?? null;
+  const reload = (comp) => within(block(comp)).queryByRole("link", { name: "Reload" });
   const coachSettings = async (data, opts) => {
     stubFetch(opts);
     await asCoach(data);
@@ -374,16 +377,47 @@ describe("Settings — competition squads", () => {
   });
 
   it("taking the last player out is everyone again: a competition is never for no one", async () => {
-    await coachSettings(makeData({ competitionSquads: { cwinter: ["p1"] } }), { comps: COMPS, save: echo });
+    // The second save is held open, to see the card while it is on its way.
+    let release;
+    const held = new Promise((r) => { release = r; });
+    let n = 0;
+    const save = (body) => (++n === 2 ? held.then(() => echo(body)) : echo(body));
+    await coachSettings(makeData({ competitionSquads: { cwinter: ["p1"] } }), { comps: COMPS, save });
     await screen.findByText("Competition squads");
     expect(meta("Winterfest")).toBe("1 of 3 players");
     fireEvent.click(sw(inSquadSw("Sam Smith", "Winterfest")));
     await waitFor(() => expect(savesSent()).toEqual([{ comp: "cwinter", playerIds: [] }]));
     await waitFor(() => expect(meta("Winterfest")).toBe("Everyone"));
     expect(isOn(everyone("Winterfest"))).toBe(true);
+    // Said calmly, as nothing went wrong, and under this competition only.
+    await waitFor(() => expect(saidAs("status", "Winterfest")).toBe("A squad needs at least one player, so everyone is in again."));
+    expect(saidAs("alert", "Winterfest")).toBeNull();
+    expect(reload("Winterfest")).toBeNull();
+    expect(saidAs("status", COMPS[1].name)).toBeNull();
+    // The next pick takes the line away at once, before it has been answered.
+    fireEvent.click(sw(everyone("Winterfest")));
+    expect(saidAs("status", "Winterfest")).toBeNull();
+    await act(async () => { release(); await held; });
+    await waitFor(() => expect(savesSent()).toHaveLength(2));
+    expect(meta("Winterfest")).toBe("3 of 3 players");
+    expect(saidAs("status", "Winterfest")).toBeNull();
   });
 
-  it("shows what the server stored when that differs from what was sent", async () => {
+  it("a pick that is stored as sent says nothing", async () => {
+    await coachSettings(makeData({ competitionSquads: undefined }), { comps: COMPS, save: echo });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(everyone("Winterfest")));
+    await waitFor(() => expect(meta("Winterfest")).toBe("3 of 3 players"));
+    fireEvent.click(sw(inSquadSw("Alex Smith", "Winterfest")));
+    await waitFor(() => expect(savesSent()).toHaveLength(2));
+    await waitFor(() => expect(meta("Winterfest")).toBe("2 of 3 players"));
+    fireEvent.click(sw(everyone("Winterfest")));
+    await waitFor(() => expect(savesSent()).toHaveLength(3));
+    await waitFor(() => expect(meta("Winterfest")).toBe("Everyone"));
+    expect([saidAs("status", "Winterfest"), saidAs("alert", "Winterfest"), reload("Winterfest")]).toEqual([null, null, null]);
+  });
+
+  it("shows what the server stored when that differs from what was sent, and names who was left out", async () => {
     // Milo was removed from the team in another tab: the route drops him from the squad it stores.
     const save = (body) => Promise.resolve({ ok: true, json: async () => ({ ok: true, comp: body.comp, playerIds: ["p1"] }) });
     await coachSettings(makeData({ competitionSquads: { cwinter: ["p3"] } }), { comps: COMPS, save });
@@ -392,6 +426,65 @@ describe("Settings — competition squads", () => {
     await waitFor(() => expect(meta("Winterfest")).toBe("1 of 3 players"));
     expect(isOn(inSquadSw("Sam Smith", "Winterfest"))).toBe(true);
     expect(isOn(inSquadSw("Milo Park", "Winterfest"))).toBe(false);
+    expect(saidAs("alert", "Winterfest")).toBe("Milo Park is no longer on the team and was left out. Reload to see the team as it is now.");
+    // This page is out of date, so it offers the way to put that right.
+    expect(reload("Winterfest").getAttribute("href")).toBe("/");
+    expect([saidAs("alert", COMPS[1].name), reload(COMPS[1].name)]).toEqual([null, null]);
+  });
+
+  it("names everyone left out when more than one has gone", async () => {
+    const save = (body) => Promise.resolve({ ok: true, json: async () => ({ ok: true, comp: body.comp, playerIds: ["p1"] }) });
+    await coachSettings(makeData({ competitionSquads: { cwinter: ["p2", "p3"] } }), { comps: COMPS, save });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(inSquadSw("Sam Smith", "Winterfest")));
+    await waitFor(() => expect(saidAs("alert", "Winterfest")).toBe("Alex Smith and Milo Park are no longer on the team and were left out. Reload to see the team as it is now."));
+    expect(meta("Winterfest")).toBe("1 of 3 players");
+  });
+
+  it("a pick the server refuses because it knows none of its players is not saved: the list goes back, with the reason and Reload", async () => {
+    // This page was opened before the squad was imported again: the server has other players now.
+    const refuse = () => Promise.resolve({ ok: false, status: 409, json: async () => ({ error: SQUAD_OUT_OF_DATE }) });
+    await coachSettings(makeData(), { comps: COMPS, save: refuse });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(inSquadSw("Alex Smith", "Winterfest")));
+    await waitFor(() => expect(saidAs("alert", "Winterfest")).toBe("The team's players have changed since this page was opened, so the squad wasn't saved. Reload, then pick it again."));
+    expect(reload("Winterfest").getAttribute("href")).toBe("/");
+    expect(isOn(inSquadSw("Alex Smith", "Winterfest"))).toBe(false);
+    expect(meta("Winterfest")).toBe("2 of 3 players");
+    expect([saidAs("alert", COMPS[1].name), reload(COMPS[1].name)]).toEqual([null, null]);
+  });
+
+  it("never goes back to everyone without a word, should a pick with players in it be stored that way", async () => {
+    const everyoneAgain = (body) => Promise.resolve({ ok: true, json: async () => ({ ok: true, comp: body.comp, playerIds: null }) });
+    await coachSettings(makeData({ competitionSquads: undefined }), { comps: COMPS, save: everyoneAgain });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(everyone("Winterfest")));
+    await waitFor(() => expect(saidAs("alert", "Winterfest")).toBe(SQUAD_OUT_OF_DATE));
+    expect(reload("Winterfest").getAttribute("href")).toBe("/");
+    expect(isOn(everyone("Winterfest"))).toBe(true);
+    expect(meta("Winterfest")).toBe("Everyone");
+  });
+
+  it("with a newer pick waiting, only the last answer is explained", async () => {
+    // Both saves are held open. The first is answered with one player left out, after a second pick has been made.
+    const gates = [];
+    const hold = () => new Promise((r) => gates.push(r));
+    let n = 0;
+    const save = (body) => {
+      const first = ++n === 1;
+      return hold().then(() => (first ? Promise.resolve({ ok: true, json: async () => ({ ok: true, comp: body.comp, playerIds: ["p1"] }) }) : echo(body)));
+    };
+    await coachSettings(makeData({ competitionSquads: { cwinter: ["p1", "p2", "p3"] } }), { comps: COMPS, save });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(inSquadSw("Alex Smith", "Winterfest"))); // asks for Sam and Milo; the answer will leave Milo out
+    fireEvent.click(sw(inSquadSw("Milo Park", "Winterfest"))); // then Sam alone
+    await act(async () => { gates[0](); });
+    // The first answer is in and the second pick is on its way: nothing is said about the one it overtook.
+    await waitFor(() => expect(savesSent()).toHaveLength(2));
+    expect([saidAs("alert", "Winterfest"), saidAs("status", "Winterfest"), reload("Winterfest")]).toEqual([null, null, null]);
+    await act(async () => { gates[1](); });
+    await waitFor(() => expect(meta("Winterfest")).toBe("1 of 3 players"));
+    expect([saidAs("alert", "Winterfest"), saidAs("status", "Winterfest"), reload("Winterfest")]).toEqual([null, null, null]);
   });
 
   it("the rest of the app follows the pick straight away", async () => {
@@ -431,6 +524,8 @@ describe("Settings — competition squads", () => {
     const said = await within(block("Winterfest")).findByRole("alert");
     expect(said.textContent).toBe("Couldn't save — try again.");
     expect(within(block(COMPS[1].name)).queryByRole("alert")).toBeNull();
+    // Reloading would not help a save that simply failed, so it is not offered.
+    expect(reload("Winterfest")).toBeNull();
   });
 
   it("puts the switch back and says so when the save fails", async () => {
@@ -456,6 +551,7 @@ describe("Settings — competition squads", () => {
     expect(await screen.findByText("Only coaches can pick a squad.")).toBeTruthy();
     expect(isOn(everyone("Winterfest"))).toBe(false);
     expect(meta("Winterfest")).toBe("2 of 3 players");
+    expect(reload("Winterfest")).toBeNull();
   });
 
   it("several switches in a row are sent one at a time, each carrying the newest pick", async () => {

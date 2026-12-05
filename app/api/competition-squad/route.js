@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getData, setData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { knownCompetitions, sanitizeSquad } from "@/lib/competitions";
+import { SQUAD_OUT_OF_DATE } from "@/lib/dashboardData";
 
 export const dynamic = "force-dynamic";
 
@@ -31,8 +32,12 @@ export const dynamic = "force-dynamic";
 // Body: { comp, playerIds }  — playerIds: an array of player ids, or null for
 // everyone. comp must be one of the team's competitions, so a squad can never
 // be written for a competition the team does not have. Ids of players who are
-// not on the team are dropped, and a list that leaves nobody is stored as
-// everyone.
+// not on the team are dropped, and an empty list is stored as everyone: a
+// competition is never for no one.
+// A list that names players, none of them on the team, is refused (409, with
+// a sentence the card shows) and nothing is written: it comes from a page
+// opened before the team's players changed, and stored as everyone it would
+// quietly undo a squad already picked.
 // Response: { ok: true, comp, playerIds } — exactly what was stored (null for
 // everyone).
 
@@ -77,6 +82,9 @@ export async function POST(req) {
     return NextResponse.json({ error: NO_SUCH_COMPETITION }, { status: 400 });
   }
   const playerIds = sanitizeSquad(sent.playerIds, data.players);
+  if (playerIds === null && Array.isArray(sent.playerIds) && sent.playerIds.length > 0) {
+    return NextResponse.json({ error: SQUAD_OUT_OF_DATE }, { status: 409 });
+  }
 
   // Replace just this one competition's entry; every other squad and the rest
   // of the document are the freshly read copies. Everyone = no entry at all.
