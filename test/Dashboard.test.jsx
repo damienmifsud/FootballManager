@@ -103,6 +103,8 @@ describe("App — coach-mode PIN gate", () => {
     render(<App />);
     await expectChip("Parent");
     await openChip();
+    // The sheet's rows wait for /api/me's answer.
+    await screen.findByText("Sign in to respond");
     expect(screen.getByText("Coach mode, and who replies from this device.")).toBeTruthy();
     expect(screen.queryByText("Team settings")).toBeNull(); // coach-only row hidden in the parent view
     expect(document.querySelectorAll(".hs-label").length).toBe(0); // no "This team" / "You" sections without their rows
@@ -123,7 +125,7 @@ describe("App — coach-mode PIN gate", () => {
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team: { name: "Test FC", division: "Div 1", ageGroup: "U8", coachPin: "1234" } })) });
     render(<App />);
     await openChip();
-    fireEvent.click(screen.getByText("Coach mode"));
+    fireEvent.click(await screen.findByText("Coach mode"));
     expect(await screen.findByText("Coach PIN")).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "0000" } });
     fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
@@ -371,6 +373,7 @@ describe("App — account-mode roles (/api/me)", () => {
     meFetch(account({ email: "club@club.com", clubAdmin: true }));
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
+    await expectChip("Coach");
     await openChip();
     expect(screen.queryByText(/Create a team/)).toBeNull();
     expect(screen.getByRole("link", { name: /^Club admin/ }).getAttribute("href")).toBe("/admin");
@@ -427,7 +430,7 @@ describe("App — account-mode roles (/api/me)", () => {
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
     await openChip();
-    fireEvent.click(screen.getByText("Sign in to respond"));
+    fireEvent.click(await screen.findByText("Sign in to respond"));
     expect(await screen.findByText("Who's responding?")).toBeTruthy();
     fireEvent.click(screen.getByText("Sam Smith"));
     await waitFor(() => expect(document.querySelector(".ov")).toBeNull());
@@ -1829,6 +1832,7 @@ describe("S3 Results + Match detail", () => {
   it("who's in: counts line, a parent's reply row opens the reply sheet and the In lands on the row; See everyone's replies pushes Who's in", async () => {
     meFetch(parentOf(["p1"], ["Sam Smith"]));
     await load(makeData({ players: kids, fixtures: [game({ availability: { p2: { status: "in" }, p3: { status: "out", reason: "Sick" } } })] }));
+    await expectChip("Parent of Sam");
     toResults();
     fireEvent.click(rows()[0]);
     const who = (await screen.findByText("Who's in", { selector: ".label" })).closest(".card");
@@ -2089,6 +2093,7 @@ describe("S4 Calendar — Direction C", () => {
     meFetch(parentOf(["p1"], ["Sam Smith"]));
     // The session ends today so the list has exactly one training occurrence.
     await load(makeData({ players: kids, fixtures: [game({ availability: { p1: { status: "in" } } })], sessions: [training({ untilISO: todayISO, availability: { [todayISO]: { p1: { status: "out", reason: "Sick" } } } })] }));
+    await expectChip("Parent of Sam");
     toCalendar();
     const rows = await waitFor(() => { const r = document.querySelectorAll(".callist .wk-row"); expect(r.length).toBe(2); return r; });
     expect(within(rows[0]).getByText("vs Wests")).toBeTruthy();
@@ -2272,6 +2277,7 @@ describe("S5 Squad + Player — Direction C", () => {
   it("parent: the pill sits on their own child's row only and there is no replies meta; a view-only account gets no pills; no upcoming game means no pills for anyone", async () => {
     meFetch(account("parent", ["p1"], ["Sam Smith"]));
     await load(makeData({ team: team(), players: kids, fixtures: [game({ availability: { p1: { status: "out" } } })] }));
+    await expectChip("Parent of Sam");
     nav("Squad");
     await screen.findByText("Players", { selector: ".label" });
     let r = rows();
@@ -2427,6 +2433,7 @@ describe("S5 Squad + Player — Direction C", () => {
     cleanup();
     meFetch(account("parent", ["p1"], ["Sam Smith"]));
     await load(makeData({ team: team(), players: kids, fixtures: [g] }));
+    await expectChip("Parent of Sam");
     nav("Squad");
     await screen.findByText("Players", { selector: ".label" });
     await openPlayerRow(0);
