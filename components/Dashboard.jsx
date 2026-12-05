@@ -26,7 +26,7 @@ import { seasonICS } from "@/lib/ics";
 // Competitions (a team's draws beyond its season): labels, list order and
 // what counts toward the season. On a line of its own so the long import
 // above is not a meeting point for every change to this file.
-import { competitionOf, countsForSeason, roundLabel, hasSeveralDraws, byKickOff, competitionSquad, inSquad, playersFor, nextFixtureFor, SQUAD_OUT_OF_DATE } from "@/lib/dashboardData";
+import { competitionOf, countsForSeason, roundLabel, hasSeveralDraws, byKickOff, competitionSquad, inSquad, playersFor, nextFixtureFor, squadSaveNote, SQUAD_NEEDS_SOMEONE } from "@/lib/dashboardData";
 import { fieldOf, sharedGround, roundShort } from "@/lib/dashboardData";
 import { roundNameText, roundTag } from "@/lib/rounds";
 import {
@@ -753,7 +753,9 @@ const CSS = `
 .sq-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
 .sq-name{font-size:14px;font-weight:800;}
 .sq-meta{font-size:12px;color:var(--muted);white-space:nowrap;}
-.sq-reload{margin:6px 0 4px;}
+.sq-said{padding:6px 0 8px;}
+.sq-said .chip{margin-top:6px;min-height:44px;}
+.swrow+.sq-said{border-bottom:1px solid var(--line);}
 .playtag{display:inline-flex;align-items:center;gap:3px;font-size:9px;font-weight:800;padding:2px 6px;
   border-radius:5px;background:#ffe6e6;color:#c0393d;margin-left:6px;vertical-align:middle;}
 .vidwrap{position:relative;width:100%;aspect-ratio:16/9;border-radius:14px;overflow:hidden;background:#000;margin-bottom:12px;}
@@ -1012,6 +1014,7 @@ async function fetchJson(url, body) {
   if (!res.ok) {
     const err = new Error(json?.error || ("Request failed (" + res.status + ")"));
     err.status = res.status;
+    err.said = typeof json?.error === "string" && json.error !== ""; // the server gave its own words
     throw err;
   }
   return json;
@@ -3249,34 +3252,19 @@ function SeasonCard({ team, patchLocal }) {
 // A team with no players has nobody to pick: the card says to add them first
 // rather than offer a switch that can only stay on.
 //
-// What is stored is not always the pick that was sent, and the card never
-// goes back to it without a word (squadSaveNote): a squad with nobody left in
-// it is everyone again; a player who has since left the team is left out, by
-// name; and a pick the server refuses because it knows none of its players
-// (this page was opened before the team's players changed) is not saved at
-// all. The last two come from a page that is out of date, so they offer Reload.
-const SQUAD_NEEDS_SOMEONE = "A squad needs at least one player, so everyone is in again.";
-
-// What to say under a competition once its save has been answered: null when
-// what is stored (`stored`: ids, or null for everyone) is the pick that was
-// sent (`asked`), else { text, error, reload }. `players` is this page's list,
-// for the names of anyone left out.
-function squadSaveNote(asked, stored, players) {
-  if (!Array.isArray(asked)) return null;
-  if (!Array.isArray(stored)) {
-    return asked.length ? { text: SQUAD_OUT_OF_DATE, error: true, reload: true } : { text: SQUAD_NEEDS_SOMEONE, error: false, reload: false };
-  }
-  const gone = asked.filter((id) => !stored.includes(id));
-  if (!gone.length) return null;
-  const names = gone.map((id) => players.find((p) => p.id === id)).filter(Boolean).map(playerFullName);
-  const who = names.length ? `${joinNames(names)} ${names.length === 1 ? "is" : "are"}` : "Some players are";
-  return { text: `${who} no longer on the team and ${names.length === 1 ? "was" : "were"} left out. Reload to see the team as it is now.`, error: true, reload: true };
-}
-
+// What is stored is not always the pick that was sent, and the card does not
+// go back to it without a word (squadSaveNote in lib/dashboardData.js): a
+// squad with nobody left in it is everyone again; a player who has since left
+// the team is left out, by name; and a pick the server refuses because it
+// knows none of its players (this page was opened before the team's players
+// changed) is not saved at all. The last two come from a page that is out of
+// date, so they offer Reload. The line sits under the row that was tapped,
+// where the coach is looking, however long the list is; a tap on Everyone, or
+// one that puts the rows away, has it under the Everyone row.
 function CompetitionSquadsCard({ data, patchLocal }) {
   const [comps, setComps] = useState(null); // [{ id, name }] once loaded
-  const [said, setSaid] = useState({}); // competition id -> { text, error, reload } about its last save
-  const writes = useRef({}); // competition id -> { busy, waiting, want, stored }
+  const [said, setSaid] = useState({}); // competition id -> { text, error, reload, at } about its last save; at: the player whose row was tapped
+  const writes = useRef({}); // competition id -> { busy, waiting, want, stored, at }
   useEffect(() => {
     let cancelled = false;
     fetch("/api/competition-squad", { cache: "no-store" })
@@ -3309,24 +3297,32 @@ function CompetitionSquadsCard({ data, patchLocal }) {
         const res = await fetchJson("/api/competition-squad", { comp, playerIds: asked });
         w.stored = res && "playerIds" in res ? res.playerIds : asked;
         // With a newer pick waiting, its own answer is the one to show and to explain.
-        if (!w.waiting) { setSquad(comp, w.stored); say(comp, squadSaveNote(asked, w.stored, players)); }
+        if (!w.waiting) {
+          setSquad(comp, w.stored);
+          const note = squadSaveNote(asked, w.stored, players);
+          say(comp, note && { ...note, at: w.at });
+        }
       } catch (e) {
         w.waiting = false;
         setSquad(comp, w.stored);
-        // A refusal for being out of date (409) carries its own sentence, and Reload puts it right.
-        const stale = e?.status === 409 && !!e.message;
-        say(comp, { text: stale ? e.message : saveErrorText(e), error: true, reload: stale });
+        // The route's two 409s (the team's players have changed; no team is chosen any
+        // more) each carry a sentence for the coach, and Reload puts both right.
+        const stale = e?.status === 409 && !!e.said;
+        say(comp, { text: stale ? e.message : saveErrorText(e), error: true, reload: stale, at: w.at });
       }
     }
     w.busy = false;
   };
-  // playerIds: the squad's ids, or null for everyone.
-  const save = (comp, playerIds) => {
-    const w = writes.current[comp] || (writes.current[comp] = { busy: false, waiting: false, want: null, stored: null });
+  // playerIds: the squad's ids, or null for everyone. at: the player whose switch was tapped (none for Everyone).
+  const save = (comp, playerIds, at = null) => {
+    const w = writes.current[comp] || (writes.current[comp] = { busy: false, waiting: false, want: null, stored: null, at: null });
     if (!w.busy) w.stored = squadIn(comp);
     w.want = playerIds;
+    w.at = at;
     w.waiting = true;
-    say(comp, null);
+    // Nobody picked is everyone, whatever the answer: said at the tap, not a round trip later.
+    const nobody = Array.isArray(playerIds) && !playerIds.length;
+    say(comp, nobody ? { text: SQUAD_NEEDS_SOMEONE, error: false, reload: false, at: null } : null);
     setSquad(comp, playerIds);
     if (!w.busy) send(comp);
   };
@@ -3341,7 +3337,15 @@ function CompetitionSquadsCard({ data, patchLocal }) {
       )}
       {players.length > 0 && comps.map((c) => {
         const picked = squadIn(c.id);
-        const toggle = (p) => save(c.id, players.filter((x) => (x.id === p.id ? !picked.includes(x.id) : picked.includes(x.id))).map((x) => x.id));
+        const toggle = (p) => save(c.id, players.filter((x) => (x.id === p.id ? !picked.includes(x.id) : picked.includes(x.id))).map((x) => x.id), p.id);
+        const note = said[c.id];
+        const line = note && (
+          <div className="sq-said">
+            <div className="note" role={note.error ? "alert" : "status"} style={{ color: note.error ? "var(--red)" : "var(--ink)" }}>{note.text}</div>
+            {note.reload && <a className="chip lnk" href="/">Reload</a>}
+          </div>
+        );
+        const underRow = !!note && !!picked && players.some((p) => p.id === note.at);
         return (
           <div key={c.id} className="sq-comp">
             <div className="sq-head">
@@ -3353,13 +3357,15 @@ function CompetitionSquadsCard({ data, patchLocal }) {
               <Switch on={!picked} label={`Everyone is in the ${c.name} squad`} onClick={() => save(c.id, picked ? null : players.map((p) => p.id))} />
             </div>
             {picked && <div className="note">Switch off anyone who isn't going.</div>}
-            {said[c.id] && <div className="note" role={said[c.id].error ? "alert" : "status"} style={{ color: said[c.id].error ? "var(--red)" : "var(--ink)" }}>{said[c.id].text}</div>}
-            {said[c.id]?.reload && <a className="chip lnk sq-reload" href="/">Reload</a>}
+            {!underRow && line}
             {picked && players.map((p) => (
-              <div className="swrow" key={p.id}>
-                <span style={{ flex: 1, fontSize: 13.5 }}>{p.number ? `${p.number}. ` : ""}{playerFullName(p)}</span>
-                <Switch on={picked.includes(p.id)} label={`${playerFullName(p)} is in the ${c.name} squad`} onClick={() => toggle(p)} />
-              </div>
+              <React.Fragment key={p.id}>
+                <div className="swrow">
+                  <span style={{ flex: 1, fontSize: 13.5 }}>{p.number ? `${p.number}. ` : ""}{playerFullName(p)}</span>
+                  <Switch on={picked.includes(p.id)} label={`${playerFullName(p)} is in the ${c.name} squad`} onClick={() => toggle(p)} />
+                </div>
+                {underRow && note.at === p.id && line}
+              </React.Fragment>
             ))}
           </div>
         );

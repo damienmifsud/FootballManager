@@ -892,17 +892,20 @@ the competition goes back to everyone. A team with no players yet has nobody to 
 the card says to add them under Squad first. A save that fails is said under its own
 competition, and the switch goes back to what is stored.
 
-The card never goes back to something other than what was tapped without saying why,
-under that competition:
+While the card is on screen, a squad never goes back to something other than what was
+tapped without the reason being said, under the row that was tapped:
 
 - the last player switched off: a squad needs at least one player, so everyone is in
-  again;
+  again (said at the tap);
 - a player who has left the team since the page was opened: left out, by name;
-- a pick whose players the server knows none of (the squad was imported again, or the
-  team made again, since the page was opened): refused, and what was stored is kept,
-  where it used to be quietly stored as everyone.
+- a pick whose players the server knows none of (the players were cleared and added
+  again since the page was opened; importing a list again keeps everyone's id, so that
+  alone does not do it): refused, and what was stored is kept, where it used to be
+  quietly stored as everyone.
 
-The last two mean the page is out of date, so the card offers **Reload**.
+The last two mean the page is out of date, so the card offers **Reload**, which opens the
+hub afresh on Home. A page opened before a player was *added* cannot tell: a squad picked
+on it leaves the new player out until it is reloaded.
 
 ### One squad that plays as two teams
 

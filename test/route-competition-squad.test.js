@@ -487,7 +487,7 @@ describe("POST /api/competition-squad — narrow write", () => {
   });
 
   it("refuses a list that names players, none of them on the team, with a sentence, and keeps the squad already stored", async () => {
-    // A page opened before the squad was imported again holds ids the team no longer has.
+    // A page opened before the players were cleared and added again holds ids the team no longer has.
     coachSession();
     const { POST } = await loadRoute({ authOn: true });
     getData.mockResolvedValue(DATA({ competitionSquads: { cwinter: ["p1"] } }));
@@ -500,7 +500,7 @@ describe("POST /api/competition-squad — narrow write", () => {
     getData.mockResolvedValue(DATA({ players: [], competitionSquads: { cwinter: ["p1"] } }));
     expect((await post(POST, pick(["p1"]))).status).toBe(409);
     expect(setData).not.toHaveBeenCalled();
-    expect(SQUAD_OUT_OF_DATE).toBe("The team's players have changed since this page was opened, so the squad wasn't saved. Reload, then pick it again.");
+    expect(SQUAD_OUT_OF_DATE).toBe("The team's players have changed since this page was opened, so the squad wasn't saved. Reload, then pick it again in Team settings.");
   });
 
   it("who may save, and for which competition, is settled before whether the players are known", async () => {

@@ -36,8 +36,8 @@ export const dynamic = "force-dynamic";
 // competition is never for no one.
 // A list that names players, none of them on the team, is refused (409, with
 // a sentence the card shows) and nothing is written: it comes from a page
-// opened before the team's players changed, and stored as everyone it would
-// quietly undo a squad already picked.
+// opened before the team's players were cleared and added again, and stored
+// as everyone it would quietly undo a squad already picked.
 // Response: { ok: true, comp, playerIds } — exactly what was stored (null for
 // everyone).
 
