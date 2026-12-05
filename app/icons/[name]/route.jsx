@@ -16,12 +16,19 @@ const MARK = {
   d: "M0 1760V0H704V343H354V623H686V962H354V1760ZM858 1760V0H1394L1542 1073L1689 0H2230V1760H1908V492L1706 1760H1390L1176 492V1760Z"
 };
 
-// An hour, not ImageResponse's own year-long "immutable": a wrong crest must
-// not stay pinned in a browser.
-const HEADERS = { "Content-Type": "image/png", "Cache-Control": "public, max-age=3600" };
+// Kept an hour by the browser or phone that asked, and by nothing in between.
+// An hour, not ImageResponse's own year-long "immutable", so a wrong crest
+// doesn't stay pinned. "private", because whose icon is drawn follows the
+// address the request names (x-forwarded-host, which the person asking can
+// set), while a cache in front of the site keeps one picture per link: a
+// shared copy could hand one visitor's choice to every phone for an hour.
+const HEADERS = { "Content-Type": "image/png", "Cache-Control": "private, max-age=3600" };
 
 // A club's crest, read from public/crests on this server and handed to the
-// drawing whole, so nothing is fetched over the network to draw an icon.
+// drawing whole, so nothing is fetched over the network to draw an icon. A
+// crest that can't be read is an error. One that reads but is cut short would
+// draw as the bare ground, so test/homeScreen.test.js checks every crest is a
+// whole PNG before it ships.
 async function crestImage(crest) {
   const file = path.join(process.cwd(), "public", "crests", path.basename(crest));
   return "data:image/png;base64," + (await readFile(file)).toString("base64");
@@ -52,7 +59,7 @@ async function draw(spec) {
     </div>
   );
   // Drawn in full before anything is sent, so a drawing that fails is an
-  // error, not half an icon a browser then keeps.
+  // error (a 500, kept by nobody), not half an icon a browser then keeps.
   return new ImageResponse(drawing, { width: spec.size, height: spec.size }).arrayBuffer();
 }
 
