@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { fakeRequest } from "./helpers/fakeRequest";
 import { READ_ONLY_MESSAGE, PICK_TEAM_MESSAGE } from "@/lib/viewer";
+import { SQUAD_OUT_OF_DATE } from "@/lib/dashboardData";
 
 // /api/competition-squad reads and writes ONLY data.competitionSquads: the coach's pick of who is in
 // each competition's squad (lib/competitions.js). GET is open to every member
@@ -475,17 +476,41 @@ describe("POST /api/competition-squad — narrow write", () => {
     expect(await res.json()).toEqual({ ok: true, comp: "cwinter", playerIds: null });
   });
 
-  it("a list that leaves nobody is everyone too: a competition is never stored as for no one", async () => {
+  it("an empty list is everyone too: a competition is never stored as for no one", async () => {
     coachSession();
     const { POST } = await loadRoute({ authOn: true });
-    for (const playerIds of [[], ["another-teams-player"], [7, null]]) {
-      setData.mockClear();
-      getData.mockResolvedValue(DATA({ competitionSquads: { cwinter: ["p1"] } }));
+    getData.mockResolvedValue(DATA({ competitionSquads: { cwinter: ["p1"], cprem: ["p3"] } }));
+    const res = await post(POST, pick([]));
+    expect(res.status).toBe(200);
+    expect(setData.mock.calls[0][1].competitionSquads).toEqual({ cprem: ["p3"] });
+    expect(await res.json()).toEqual({ ok: true, comp: "cwinter", playerIds: null });
+  });
+
+  it("refuses a list that names players, none of them on the team, with a sentence, and keeps the squad already stored", async () => {
+    // A page opened before the players were cleared and added again holds ids the team no longer has.
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    getData.mockResolvedValue(DATA({ competitionSquads: { cwinter: ["p1"] } }));
+    for (const playerIds of [["another-teams-player"], ["gone", "also-gone"], [7, null]]) {
       const res = await post(POST, pick(playerIds));
-      expect(res.status).toBe(200);
-      expect(setData.mock.calls[0][1].competitionSquads).toEqual({});
-      expect(await res.json()).toEqual({ ok: true, comp: "cwinter", playerIds: null });
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: SQUAD_OUT_OF_DATE });
     }
+    // A team with no players at all has none of them either.
+    getData.mockResolvedValue(DATA({ players: [], competitionSquads: { cwinter: ["p1"] } }));
+    expect((await post(POST, pick(["p1"]))).status).toBe(409);
+    expect(setData).not.toHaveBeenCalled();
+    expect(SQUAD_OUT_OF_DATE).toBe("The team's players have changed since this page was opened, so the squad wasn't saved. Reload, then pick it again in Team settings.");
+  });
+
+  it("who may save, and for which competition, is settled before whether the players are known", async () => {
+    parentSession();
+    const { POST } = await loadRoute({ authOn: true });
+    expect((await post(POST, pick(["gone"]))).status).toBe(403);
+    coachSession();
+    const res = await post(POST, pick(["gone"], "cnope"));
+    expect([res.status, (await res.json()).error]).toEqual([400, "That competition is not one of this team's."]);
+    expect(setData).not.toHaveBeenCalled();
   });
 
   it("a squad can be picked before the competition's draw is out, and for one that only survives on the team's games", async () => {
