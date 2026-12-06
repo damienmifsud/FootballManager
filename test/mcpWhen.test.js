@@ -47,10 +47,40 @@ describe("a weekday written with a date is part of the date", () => {
     expect(findDay("Saturday 9am", today).iso).toBe("2026-12-12");
     expect(findDay("Saturday's game", today)).toMatchObject({ iso: "2026-12-12", rest: "'s game" });
     // A time written other ways once read as Saturday 9 January.
-    for (const words of ["Saturday 9 a.m.", "Sat 9 o'clock", "Sat 9 in the morning", "saturday 10 a.m.", "Sat 9 pm", "Saturday 12 noon", "Sat 9"]) {
+    for (const words of ["Saturday 9 a.m.", "Sat 9 o'clock", "Sat 9 in the morning", "saturday 10 a.m.", "Sat 9 pm", "Saturday 12 noon"]) {
       expect(findDay(words, today)?.iso, words).toBe("2026-12-12");
     }
     expect(findRange("Sat 9 o'clock", today)).toMatchObject({ from: "2026-12-12", to: "2026-12-12", label: "Sat 12 Dec" });
+  });
+
+  it("a weekday with a bare 1 to 12 could be a date or a time, so it's asked about", () => {
+    // "Sat 9" once read as the coming Saturday at 9 with the 9 dropped, so a
+    // span "from Sat 2 to Sat 9" became Sat 12 Dec alone, and replies were
+    // written there without a word.
+    expect(findDay("Sat 9", today)).toEqual({
+      error: "\"sat 9\" could be Saturday the 9th or 9 o'clock on Saturday. Which is it? Say \"Sat 9 Jan 2027\" or \"Sat 12 Dec 9 o'clock\".",
+      matched: "sat 9"
+    });
+    expect(findDay("Sun 3", today).error).toContain("Sunday the 3rd or 3 o'clock on Sunday");
+    expect(findDay("last Saturday 2", today).error).toContain(`Say "Sat 2 Jan 2027" or "Sat 5 Dec 2 o'clock"`);
+    expect(() => explicitRange("Sat 2", "Sat 9", today)).toThrow("could be Saturday the 2nd or 2 o'clock");
+    expect(() => findRange("Sat 9 to Sat 16", today)).toThrow("could be Saturday the 9th or 9 o'clock");
+    expect(() => findRange("Sat 2", today)).toThrow(ToolError);
+    // Both choices it offers read back as what they say.
+    expect(findDay("Sat 9 Jan 2027", today).iso).toBe("2027-01-09");
+    expect(explicitRange("Sat 12 Dec 9 o'clock", "Sat 12 Dec 9 o'clock", today)).toMatchObject({ from: "2026-12-12", to: "2026-12-12" });
+    expect(readEventRef("Sat 12 Dec 9 o'clock", today)).toMatchObject({ dayISO: "2026-12-12", times: ["09:00", "21:00"], words: [] });
+  });
+
+  it("a span's day never quietly drops a number left beside it", () => {
+    expect(() => explicitRange("2 Sat", "Sat 19 Dec", today)).toThrow('What is the "2" in "2 sat"?');
+    expect(() => findRange("Sat 12 Dec 2nd game", today)).toThrow('What is the "2"');
+    expect(() => findRange("9 to 16 Jan", today)).toThrow('What is the "9"');
+    // Two different days in one is a question too, not the first of them.
+    expect(() => findRange("Sat 12 Dec, Sun 13 Dec", today)).toThrow('"sun 13 dec" is Sun 13 Dec, but "sat 12 dec" is Sat 12 Dec. Which day is it?');
+    // A time beside the day is fine: a span is whole days.
+    expect(explicitRange("Saturday 9am", "Sun 20 Dec 8:30", today)).toMatchObject({ from: "2026-12-12", to: "2026-12-20" });
+    expect(findRange("Sat 12 Dec 12 noon", today)).toMatchObject({ from: "2026-12-12", to: "2026-12-12" });
   });
 
   it("a weekday with a day of the month needs \"the\", \"th\", or a number that can't be a time", () => {
@@ -89,12 +119,47 @@ describe("a day named twice, as an assistant fills in both event and date", () =
     expect(findOneDay("tomorrow's training 2026-12-11", today)).toMatchObject({ iso: "2026-12-11", rest: "'s training" });
     expect(findOneDay("Thursday training 17 Dec", today)).toMatchObject({ iso: "2026-12-17", rest: "training" });
     expect(findOneDay("game Sat 19 Dec 2026-12-19", today)).toMatchObject({ iso: "2026-12-19", rest: "game" });
-    // A weekday agrees with any date on that weekday: the date says which one,
-    // as when they're written together ("next Saturday 19 Dec").
+    // A weekday alone agrees with any date on that weekday: the date says
+    // which one.
     expect(findOneDay("Saturday's game 2027-01-09", today).iso).toBe("2027-01-09");
-    expect(findOneDay("next Saturday's game 2026-12-19", today).iso).toBe("2026-12-19");
+    expect(findOneDay("on Saturday's game 2026-12-19", today).iso).toBe("2026-12-19");
+    expect(findDay("on Saturday 19 Dec", today).iso).toBe("2026-12-19");
     expect(findOneDay("on Saturday", today)).toMatchObject({ iso: "2026-12-12", weekday: 6 });
     expect(findOneDay("Sat 12 Dec", today).weekday).toBeUndefined();
+    // "Next Saturday" is a day of its own, not "a Saturday".
+    expect(findOneDay("next Saturday", today).weekday).toBeUndefined();
+  });
+
+  it("\"this\", \"next\", \"last\" or \"coming Saturday\" is one day, and a different date beside it is asked about", () => {
+    // Each once only had to be a Saturday, so "last Saturday's game" with
+    // 2026-12-19 went to the 19th, a fortnight after last Saturday.
+    expect(findOneDay("last Saturday's game 2026-12-19", today).error).toBe('"last saturday" is Sat 5 Dec, but "2026-12-19" is Sat 19 Dec. Which day is it?');
+    expect(findOneDay("next Saturday's game 2026-12-19", today).error).toBe('"next saturday" is Sat 12 Dec, but "2026-12-19" is Sat 19 Dec. Which day is it?');
+    // Written together, as `event` "this Saturday" and `date` 2026-12-19 are joined.
+    expect(findOneDay("this Saturday 2026-12-19", today).error).toBe('"this saturday" is Sat 12 Dec, not Sat 19 Dec. Which day is it?');
+    expect(findDay("next Saturday 19 Dec", today).error).toBe('"next saturday" is Sat 12 Dec, not Sat 19 Dec. Which day is it?');
+    expect(findDay("coming Saturday the 19th", today).error).toBe('"coming saturday" is Sat 12 Dec, not Sat 19 Dec. Which day is it?');
+    expect(() => explicitRange("last Saturday 12 Dec", "Sun 13 Dec", today)).toThrow('"last saturday" is Sat 5 Dec, not Sat 12 Dec');
+    // When they name the same day, it's that day.
+    expect(findOneDay("this Saturday 2026-12-12", today).iso).toBe("2026-12-12");
+    expect(findOneDay("last Saturday's game 2026-12-05", today).iso).toBe("2026-12-05");
+    expect(findDay("next Saturday the 12th", today).iso).toBe("2026-12-12");
+  });
+
+  it("a weekday word that may be part of a name is kept as a word, with the question to ask if nothing matches", () => {
+    // "vs Sun Valley" beside Sat 19 Dec once asked "which day is it?".
+    expect(findOneDay("vs Sun Valley Sat 19 Dec", today)).toEqual({
+      error: "19 December 2026 is a Saturday, not a Sunday. Which day is it?",
+      matched: "sun",
+      retry: { iso: "2026-12-19", matched: "sat 19 dec", rest: "vs valley", asWords: ["sun"] }
+    });
+    // The firmer day is the day, whichever comes first.
+    expect(findOneDay("Sun Valley on Saturday", today).retry).toMatchObject({ iso: "2026-12-12", asWords: ["sun"], weekday: 6 });
+    // Only a weekday word alone: "on Sunday" or "next Sunday" is a day, so a clash is just a question.
+    expect(findOneDay("on Sunday 2026-12-19", today).retry).toBeUndefined();
+    expect(findOneDay("next Sunday's game 2026-12-19", today)).toEqual({ error: '"next sunday" is Sun 13 Dec, but "2026-12-19" is Sat 19 Dec. Which day is it?', matched: "next sunday" });
+    // A span has no words to match, so there it's the question.
+    expect(() => explicitRange("Sun Sat 19 Dec", "Sun 20 Dec", today)).toThrow("is a Saturday, not a Sunday");
   });
 
   it("asks when they name different days, and never picks one", () => {
@@ -120,10 +185,15 @@ describe("spans of days", () => {
     expect(() => explicitRange("the 20th", "Sun 20 Dec", today)).toThrow("isn't a day I can read");
     expect(() => explicitRange("Sat 19 Dec", "whenever", today)).toThrow("isn't a day I can read");
     expect(() => findRange("Fri 19 Dec", today)).toThrow(ToolError);
-    expect(() => findRange("Sun 20 Dec to Sat 19 Dec", today)).toThrow("ends (Sat 19 Dec) before it starts (Sun 20 Dec)");
-    // From and to given backwards, as a January date written with this year's number.
-    expect(() => explicitRange("2026-12-28", "2026-01-03", today)).toThrow("That span ends (Sat 3 Jan) before it starts (Mon 28 Dec). Which days?");
-    expect(() => explicitRange("Fri 25 Dec", "Thu 17 Dec", today)).toThrow("ends (Thu 17 Dec) before it starts (Fri 25 Dec)");
+    expect(() => findRange("Sun 20 Dec to Sat 19 Dec", today)).toThrow("ends (19 December 2026) before it starts (20 December 2026)");
+    // From and to given backwards, as a January date written with this year's
+    // number. The question shows the years, so the assistant sees which year
+    // it sent ("Sat 3 Jan" read as this year's, the same mistake again).
+    expect(() => explicitRange("2026-12-28", "2026-01-03", today)).toThrow("That span ends (3 January 2026) before it starts (28 December 2026). Which days?");
+    expect(() => explicitRange("Fri 25 Dec", "Thu 17 Dec", today)).toThrow("ends (17 December 2026) before it starts (25 December 2026)");
+    // Its dates read back as the days they are.
+    expect(findDay("3 January 2026", today).iso).toBe("2026-01-03");
+    expect(explicitRange("28 December 2026", "3 January 2027", today)).toMatchObject({ from: "2026-12-28", to: "2027-01-03" });
     expect(explicitRange(undefined, undefined, today)).toBeNull();
   });
 
