@@ -1278,13 +1278,14 @@ export default function App() {
   }, [followingLive]);
 
   // Resolves true once the server has kept this plan (or a newer one sent in
-  // its place), false when it has not. One save per game is out at a time and
+  // its place), false when it has not, and null when it cannot be saved at all
+  // (a super admin viewing as someone: read only). One save per game is out at a time and
   // the newest plan waits its turn (lib/saveQueue.js). When the last word is a
   // failure only this game's plan and keeper go back, to what the server last
   // kept; nothing else on the page is touched. While the planner is open it
   // says so itself and tries again, so the page only speaks once it is closed.
   const savePlan = useCallback(async (fixtureId, plan, gk) => {
-    if (me?.viewingAs) { setNotice(`Read only while viewing as ${me.viewingAs}.`); return false; }
+    if (me?.viewingAs) { setNotice(`Read only while viewing as ${me.viewingAs}.`); return null; }
     const setGame = (p, k) => setData((d) => d ? {
       ...d,
       fixtures: (d.fixtures || []).map((f) => f.id === fixtureId ? { ...f, plan: p, ...(k !== undefined ? { gk: k } : {}) } : f)

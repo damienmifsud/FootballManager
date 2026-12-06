@@ -342,6 +342,16 @@ describe("Planner: Saved only once a plan is kept", () => {
     expect(onSavePlan.mock.calls[2][1].opposition).toBe("hardest");
   });
 
+  it("read only (viewing as someone): said once, and nothing is sent again", async () => {
+    onSavePlan = vi.fn(() => Promise.resolve(null));
+    const view = open();
+    await firstSave();
+    expect((await screen.findByRole("alert")).textContent).toBe("Read only: not saved");
+    await new Promise((r) => setTimeout(r, 900));
+    view.unmount();
+    expect(onSavePlan).toHaveBeenCalledTimes(1);
+  });
+
   it("the answer to an older plan says nothing once a newer one has been sent", async () => {
     open();
     await firstSave();
