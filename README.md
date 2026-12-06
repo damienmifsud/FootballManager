@@ -289,8 +289,12 @@ in PowerShell as a Microsoft 365 admin:
 
 `-Owner` gets full access to the mailbox and can send as it, so it shows in their
 Outlook. If the address is an alias on the owner's own mailbox, the script moves it to
-the shared mailbox. Add `-DeviceCode` to sign in with a code from another device. It
-is safe to run again.
+the shared mailbox. If it's nobody's address yet but the owner has others on the same
+domain, the script stops before changing anything, in case one of those was meant: add
+`-NewAddress` to make it as a new address and leave those where they are. It signs in
+twice, to Exchange Online and to Microsoft Entra, each time with a code entered at
+microsoft.com/devicelogin on any device within 15 minutes, and changes nothing until
+both are done. It is safe to run again.
 
 The script makes no client secret. Make one in the Microsoft Entra admin center
 (Applications, App registrations, FootballMGR server, Certificates & secrets, New client
