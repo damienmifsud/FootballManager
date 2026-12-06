@@ -5,7 +5,7 @@ import { isDevSite } from "@/lib/siteEnv";
 import DevBanner from "@/components/DevBanner";
 
 // A development site (APP_ENV=development) says so on every page and never
-// emails; the real site is untouched by either.
+// emails about the schedule; the real site is untouched by either.
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete process.env.APP_ENV; });
 
 describe("isDevSite", () => {
@@ -18,7 +18,7 @@ describe("isDevSite", () => {
 describe("DevBanner", () => {
   it("says it's a development site, and is nothing on the real one", () => {
     const { container, rerender } = render(<DevBanner env={{ APP_ENV: "development" }} />);
-    expect(container.textContent).toBe("Development site, for testing. Changes here don't touch the real site, and it sends no emails.");
+    expect(container.textContent).toBe("Development site, for testing. Changes here don't touch the real site, and it sends no emails about the schedule.");
     expect(container.firstChild.getAttribute("role")).toBe("note");
     rerender(<DevBanner env={{}} />);
     expect(container.innerHTML).toBe("");
