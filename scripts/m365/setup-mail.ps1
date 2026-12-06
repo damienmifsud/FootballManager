@@ -111,6 +111,34 @@ function Graph([string]$method, [string]$path, $body) {
   if ($body) { $call.Body = ConvertTo-Json $body -Depth 5; $call.ContentType = "application/json" }
   Invoke-RestMethod @call
 }
+# Exchange Online answers some properties as text ("True", "False"), so this
+# script compares them as text: the text "False" would count as true.
+
+# Who has -Mailbox now: "shared" (it's the shared mailbox already), "alias" (an
+# alias on -Owner's mailbox, to move) or "new" (nobody's). Stops if it's anyone
+# else's, or if it's new while -Owner has another address on its domain, which
+# is most likely the one that was meant, unless -NewAddress says it's new.
+function Get-AddressState($ownerMailbox) {
+  $holders = @(Get-Recipient -Filter "EmailAddresses -eq '$Mailbox'" -ResultSize 2)
+  if ($holders.Count -gt 1) { throw "$Mailbox is on more than one recipient. Sort that out, then run this again." }
+  $holder = $holders | Select-Object -First 1
+  if ($holder) {
+    $primary = "$($holder.PrimarySmtpAddress)"
+    if ("$($holder.RecipientTypeDetails)" -eq "SharedMailbox" -and $primary -eq $Mailbox) { return "shared" }
+    if ("$($holder.ExternalDirectoryObjectId)" -eq "$($ownerMailbox.ExternalDirectoryObjectId)" -and $primary -ne $Mailbox) { return "alias" }
+    throw "$Mailbox belongs to $($holder.DisplayName) ($($holder.RecipientTypeDetails)). Free it or pick another address, then run this again."
+  }
+  $domain = $Mailbox.Split("@")[-1]
+  $ownerOnDomain = @($ownerMailbox.EmailAddresses | Where-Object { $_ -like "smtp:*@$domain" } | ForEach-Object { $_.Substring(5) })
+  if ($ownerOnDomain.Count -and -not $NewAddress) {
+    throw "$Mailbox isn't anyone's address yet, but $Owner has $($ownerOnDomain -join ', '). To make $Mailbox as a new address and leave those where they are, run this again with -NewAddress. To move one of those into the shared mailbox instead, run this again with -Mailbox set to it."
+  }
+  "new"
+}
+# The app's roles that reach a mailbox, as Exchange works them out.
+function Get-Reach([string]$appId, [string]$resource) {
+  @(Test-ServicePrincipalAuthorization -Identity $appId -Resource $resource | Where-Object { "$($_.InScope)" -eq "True" })
+}
 
 if (-not (Get-Module -ListAvailable -Name ExchangeOnlineManagement)) {
   Say "Installing the ExchangeOnlineManagement module (for you only)"
@@ -132,21 +160,8 @@ Say "Connected to Exchange Online"
 
 # Before anything changes: who has the address now, as their main address or an alias?
 $ownerMailbox = Get-Mailbox -Identity $Owner
-$holders = @(Get-Recipient -Filter "EmailAddresses -eq '$Mailbox'" -ResultSize 2)
-if ($holders.Count -gt 1) { throw "$Mailbox is on more than one recipient. Sort that out, then run this again." }
-$holder = $holders | Select-Object -First 1
-$isShared = $holder -and $holder.RecipientTypeDetails -eq "SharedMailbox" -and $holder.PrimarySmtpAddress -eq $Mailbox
-$aliasOnOwner = $holder -and $holder.ExternalDirectoryObjectId -eq $ownerMailbox.ExternalDirectoryObjectId -and $holder.PrimarySmtpAddress -ne $Mailbox
-if ($holder -and -not $isShared -and -not $aliasOnOwner) {
-  throw "$Mailbox belongs to $($holder.DisplayName) ($($holder.RecipientTypeDetails)). Free it or pick another address, then run this again."
-}
-# A new address while the owner has another on the same domain is most likely the wrong one.
-$domain = $Mailbox.Split("@")[-1]
-$ownerOnDomain = @($ownerMailbox.EmailAddresses | Where-Object { $_ -like "smtp:*@$domain" } | ForEach-Object { $_.Substring(5) })
-if (-not $holder -and $ownerOnDomain.Count -and -not $NewAddress) {
-  throw "$Mailbox isn't anyone's address yet, but $Owner has $($ownerOnDomain -join ', '). To make $Mailbox as a new address and leave those where they are, run this again with -NewAddress. To move one of those into the shared mailbox instead, run this again with -Mailbox set to it."
-}
-Say "Checked the address: $(if ($isShared) { 'it is the shared mailbox already' } elseif ($aliasOnOwner) { "an alias on $Owner's mailbox, to move" } else { 'new' })"
+$address = Get-AddressState $ownerMailbox
+Say "Checked the address: $(@{ shared = 'it is the shared mailbox already'; alias = "an alias on $Owner's mailbox, to move"; new = 'new' }[$address])"
 
 # 1. The app registration ------------------------------------------------------
 
@@ -177,10 +192,10 @@ if ($granted.Count -or @($app.requiredResourceAccess).Count) {
 
 # 2. The shared mailbox --------------------------------------------------------
 
-if ($isShared) {
+if ($address -eq "shared") {
   Say "The shared mailbox $Mailbox is there already"
 } else {
-  if ($aliasOnOwner) {
+  if ($address -eq "alias") {
     Say "Moving $Mailbox off $($ownerMailbox.PrimarySmtpAddress), where it's an alias"
     $stored = @($ownerMailbox.EmailAddresses | Where-Object { $_ -ieq "smtp:$Mailbox" })
     Set-Mailbox -Identity $Owner -EmailAddresses @{ remove = $stored }
@@ -191,7 +206,7 @@ if ($isShared) {
 }
 Retry "The shared mailbox" { Get-Mailbox -Identity $Mailbox | Out-Null }
 
-$full = @(Find { Get-MailboxPermission -Identity $Mailbox -User $Owner } | Where-Object { -not $_.Deny -and "$($_.AccessRights)" -match "FullAccess" })
+$full = @(Find { Get-MailboxPermission -Identity $Mailbox -User $Owner } | Where-Object { "$($_.Deny)" -ne "True" -and "$($_.AccessRights)" -match "FullAccess" })
 if (-not $full.Count) {
   Say "Giving $Owner full access to $Mailbox (it appears in their Outlook)"
   Add-MailboxPermission -Identity $Mailbox -User $Owner -AccessRights FullAccess -InheritanceType All -AutoMapping $true | Out-Null
@@ -209,8 +224,9 @@ if (-not (Find { Get-ServicePrincipal -Identity $app.AppId })) {
   # Exchange learns of an app registration from Entra, which can take a few minutes.
   Retry "'$AppName', for Exchange," { New-ServicePrincipal -AppId $app.AppId -ObjectId $sp.Id -DisplayName $AppName | Out-Null }
 }
-# The mailbox by its address, which only one recipient can have.
-$filter = "EmailAddresses -eq '$Mailbox'"
+# The mailbox by its address, which only one recipient can have. Written as
+# Exchange keeps it, so a second run finds it unchanged.
+$filter = "EmailAddresses -eq 'smtp:$Mailbox'"
 $scope = Find { Get-ManagementScope -Identity $ScopeName }
 if (-not $scope) {
   Say "Making the management scope '$ScopeName'"
@@ -224,8 +240,8 @@ if (-not (Find { Get-ManagementRoleAssignment -Identity $AssignmentName })) {
   New-ManagementRoleAssignment -Name $AssignmentName -Role "Application Mail.Send" -App $app.AppId -CustomResourceScope $ScopeName | Out-Null
 }
 
-$here = @(Test-ServicePrincipalAuthorization -Identity $app.AppId -Resource $Mailbox | Where-Object { $_.RoleName -eq "Application Mail.Send" -and $_.InScope })
-$there = @(Test-ServicePrincipalAuthorization -Identity $app.AppId -Resource $Owner | Where-Object { $_.InScope })
+$here = @(Get-Reach $app.AppId $Mailbox | Where-Object { $_.RoleName -eq "Application Mail.Send" })
+$there = @(Get-Reach $app.AppId $Owner)
 if (-not $here.Count) { throw "Exchange doesn't let '$AppName' send from $Mailbox. Run this again; if it says so again, look at Get-ManagementRoleAssignment -Identity '$AssignmentName'." }
 if ($there.Count) { throw "'$AppName' can reach $Owner's mailbox ($(($there.RoleName) -join ', ')). Remove that role assignment: it should reach $Mailbox only." }
 Say "Checked: '$AppName' can send from $Mailbox, and can't reach $Owner's mailbox"
