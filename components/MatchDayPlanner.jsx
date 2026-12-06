@@ -41,6 +41,10 @@ import {
    onSavePlan(fixtureId, plan, gk?) — the third arg is the block-1 keeper's
    id when it differs from fixture.gk (the in-goal duty), so saving a plan
    writes the keeper back to the fixture; it is undefined when unchanged.
+   onSavePlan resolves true once the server has kept the plan and false when
+   it has not: "Saved" shows only then, and a plan that was not kept is said
+   so in the header and sent again, a few seconds later, with the next edit
+   and on closing.
    The Format tab changes this game only; the team default lives in the
    dashboard's Settings tab. Coaches get the full Plan / Time / Game / Format
    tabs; parents get the read-only live Game view.
@@ -95,6 +99,7 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
   const [sheetAll, setSheetAll] = useState(false);
   const [hintSeen, setHintSeen] = useState(!!plan0?.hintSeen);
   const [savedTick, setSavedTick] = useState(0);
+  const [notSaved, setNotSaved] = useState(false); // the last plan sent was not kept: trying again
   // Persisted-friendly timer: elapsed is the base at anchorTs while running.
   const timerFrom = (t) => (t
     ? { running: !!t.running, elapsed: t.elapsed || 0, anchorTs: t.running ? (t.anchorTs || Date.now()) : null }
@@ -108,6 +113,12 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
   const [soundOn, setSoundOn] = useAlarmPref();
   // The last payload sent, as JSON (null until the first look at it).
   const lastSavedRef = useRef(null);
+  // The last payload the server kept, and the last one sent, as JSON.
+  const keptJsonRef = useRef(null);
+  const sentJsonRef = useRef(null);
+  // A plan that was not kept is sent again after a short wait.
+  const retryRef = useRef(null);
+  const mountedRef = useRef(false);
   // A save that is waiting out its debounce, so closing the planner sends it.
   const pendingSaveRef = useRef(null);
   // What the planner showed when it opened (as JSON), until something is
@@ -249,6 +260,7 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
         timer: plan0.timer, hintSeen: plan0.hintSeen, opposition: plan0.opposition, shapes: plan0.shapes,
         theirShapes: plan0.theirShapes, matchLog: plan0.matchLog, score: plan0.score
       }) : "";
+      keptJsonRef.current = lastSavedRef.current;
     }
     if (openJsonRef.current === undefined) openJsonRef.current = json;
     const stop = autoStopRef.current;
@@ -260,18 +272,45 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
     if (json === lastSavedRef.current) { pendingSaveRef.current = null; return; }
     const send = () => {
       pendingSaveRef.current = null;
+      clearTimeout(retryRef.current);
       openJsonRef.current = null; // from here on, any difference is an edit
       lastSavedRef.current = json;
+      sentJsonRef.current = json;
+      const gkBefore = gkBaseRef.current;
       const changed = gkFirst !== gkBaseRef.current;
       gkBaseRef.current = gkFirst;
       const writeBack = changed && !!gkFirst && !!format.hasGK && gkFirst !== (fixture.gk || "");
-      onSavePlan(fixture.id, { ...payload, updatedAt: Date.now() }, writeBack ? gkFirst : undefined);
+      const sent = onSavePlan(fixture.id, { ...payload, updatedAt: Date.now() }, writeBack ? gkFirst : undefined);
+      Promise.resolve(sent).then((kept) => {
+        // Gone, or a newer plan has been sent since: its own answer speaks.
+        if (!mountedRef.current || sentJsonRef.current !== json) return;
+        if (kept !== false) {
+          keptJsonRef.current = json;
+          setNotSaved(false);
+          setSavedTick((x) => x + 1);
+          return;
+        }
+        // Not kept: this plan is unsaved again. Say so, and send it again
+        // shortly, or with the next edit, or on closing, whichever is first.
+        lastSavedRef.current = keptJsonRef.current;
+        gkBaseRef.current = gkBefore;
+        setNotSaved(true);
+        if (!pendingSaveRef.current) pendingSaveRef.current = send;
+        retryRef.current = setTimeout(() => { if (pendingSaveRef.current === send) send(); }, 5000);
+      });
     };
     pendingSaveRef.current = json === openJsonRef.current ? null : send;
-    const t = setTimeout(() => { send(); setSavedTick((x) => x + 1); }, 700);
+    const t = setTimeout(send, 700);
     return () => clearTimeout(t);
   }, [format, subTimes, plan, overrides, timer, hintSeen, opposition, shapes, theirShapes, matchLog, score, isCoach, fixture.id, fixture.gk, onSavePlan]);
-  useEffect(() => () => { if (pendingSaveRef.current) pendingSaveRef.current(); }, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearTimeout(retryRef.current);
+      if (pendingSaveRef.current) pendingSaveRef.current();
+    };
+  }, []);
 
   /* settings updaters (regenerate sub times when the match shape changes) */
   const setGameLength = (v) => {
@@ -1391,8 +1430,10 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {savedTick > 0 && (
-              <span key={savedTick} className="inline-flex items-center gap-1 text-xs" style={{ color: P.on, fontWeight: 600, animation: "mdFadeAway 2.2s forwards" }}>
+            {notSaved ? (
+              <span className="text-xs" role="alert" style={{ color: P.off, fontWeight: 700 }}>Not saved yet. Trying again…</span>
+            ) : savedTick > 0 && (
+              <span key={savedTick} className="inline-flex items-center gap-1 text-xs" role="status" style={{ color: P.on, fontWeight: 600, animation: "mdFadeAway 2.2s forwards" }}>
                 <Check size={13} /> Saved
               </span>
             )}

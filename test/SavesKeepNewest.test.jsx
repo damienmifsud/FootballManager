@@ -1,0 +1,363 @@
+// @vitest-environment jsdom
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react";
+import App from "@/components/Dashboard";
+import MatchDayPlanner from "@/components/MatchDayPlanner";
+import { isoLocal } from "@/lib/dashboardData";
+
+// Saves made on every tap, on a slow connection: a coach's ratings, the
+// Parents can see switches and the game plan. One save per thing is out at a
+// time and the newest choice waits its turn (lib/saveQueue.js), so an answer
+// to an older save never puts back a choice made since; only the last answer
+// or failure reaches the screen; a failure puts back what the server last
+// kept, and the planner says "Saved" only once a plan has been kept. Every
+// save here is held open until the test answers or fails it. Everyone and
+// everything is made up.
+vi.mock("next-auth/react", () => ({ signOut: vi.fn().mockResolvedValue(undefined) }));
+
+const daysFromNow = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return isoLocal(d); };
+const makeData = (over = {}) => ({
+  team: { name: "Test FC", division: "Div 1", ageGroup: "U8", coachPin: "", headCoach: "Byron", assistantCoach: "Dee" },
+  players: [{ id: "p1", name: "Sam Smith", number: 7, position: "FWD" }, { id: "p2", name: "Milo Park", number: 8, position: "MID" }],
+  fixtures: [{ id: "f1", round: 3, status: "upcoming", dateISO: daysFromNow(5), time: "09:00", opponent: "Wests", homeAway: "H", venue: "Perry Park", availability: {} }],
+  sessions: [],
+  isSample: false,
+  ...over
+});
+
+// The narrow save routes, each save held until the test answers or fails it.
+// The stand-in server keeps what it is sent (a ratings save merged over the
+// player's block, as the real route does). `read` counts the answers the page
+// has read.
+let storage, gates, server, read;
+const held = (path) => gates.filter((g) => g.path === path);
+beforeEach(() => {
+  gates = []; read = 0;
+  server = { parentsSee: undefined, coach: {} };
+  storage = { get: vi.fn(), set: vi.fn().mockResolvedValue({ ok: true }) };
+  window.storage = storage;
+  vi.stubGlobal("fetch", vi.fn((url, init) => {
+    const u = String(url);
+    const path = ["/api/team-settings", "/api/player-coach", "/api/plan"].find((p) => u.includes(p));
+    if (!path || init?.method !== "POST") return Promise.resolve({ ok: false, json: async () => ({}) });
+    const body = JSON.parse(init.body);
+    return new Promise((resolve) => gates.push({
+      path, body,
+      answer: () => {
+        let json = { ok: true };
+        if (path === "/api/team-settings") { server.parentsSee = body.parentsSee; json = { ok: true, team: { parentsSee: body.parentsSee } }; }
+        if (path === "/api/player-coach") {
+          const was = server.coach[body.playerId] || {};
+          server.coach[body.playerId] = { ...was, ...(body.ratings ? { ratings: body.ratings } : {}), ...(body.note !== undefined ? { note: body.note } : {}) };
+          json = { ok: true, playerId: body.playerId, coach: server.coach[body.playerId] };
+        }
+        resolve({ ok: true, status: 200, json: async () => { read += 1; return json; } });
+      },
+      fail: () => resolve({ ok: false, status: 500, json: async () => { read += 1; return {}; } })
+    }));
+  }));
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete window.storage; });
+
+const answered = async (n) => { await waitFor(() => expect(read).toBe(n)); await act(async () => {}); };
+const chip = () => screen.getByRole("button", { name: "Viewing as" });
+const openChip = async () => { fireEvent.click(await screen.findByRole("button", { name: "Viewing as" })); return screen.findByText("Viewing as", { selector: ".hs-title" }); };
+const enterCoachMode = async () => {
+  await openChip();
+  fireEvent.click(await screen.findByText("Coach mode"));
+  await waitFor(() => expect(chip().textContent).toBe("Coach"));
+};
+const openSettings = async () => {
+  await openChip();
+  fireEvent.click(await screen.findByText("Team settings"));
+  await screen.findByText("Team details");
+};
+const back = () => fireEvent.click(screen.getByRole("button", { name: "Back" }));
+const load = async (data = makeData()) => { storage.get.mockResolvedValue({ value: JSON.stringify(data) }); render(<App />); await enterCoachMode(); };
+
+describe("Parents can see: a switch flipped while a save is out", () => {
+  const sw = (name) => screen.getByRole("switch", { name });
+  const isOn = (name) => sw(name).getAttribute("aria-checked") === "true";
+  const PLAN = "Lineup and sub plan before kick-off";
+  const LIVE = "Live score and clock";
+  const open = async () => { await load(); await openSettings(); await screen.findByText("Parents can see"); };
+  const sent = () => held("/api/team-settings").map((g) => g.body.parentsSee);
+
+  it("the answer to the first leaves the second where it is, and the second goes next with both", async () => {
+    await open();
+    const live0 = isOn(LIVE);
+    fireEvent.click(sw(PLAN));
+    fireEvent.click(sw(LIVE));
+    expect([isOn(PLAN), isOn(LIVE)]).toEqual([true, !live0]);
+    // One save out: the second waits.
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toMatchObject({ planBeforeKickoff: true, liveScore: live0 });
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    // The first answer says the live score as it was: the screen keeps the newer place.
+    expect([isOn(PLAN), isOn(LIVE)]).toEqual([true, !live0]);
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toMatchObject({ planBeforeKickoff: true, liveScore: !live0 });
+    // A third switch, made after the first answer, is built on the newer place too.
+    fireEvent.click(sw("Everyone's minutes after the game"));
+    await act(async () => { gates[1].answer(); });
+    await answered(2);
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2]).toMatchObject({ planBeforeKickoff: true, liveScore: !live0 });
+    await act(async () => { gates[2].answer(); });
+    await answered(3);
+    expect(server.parentsSee).toMatchObject({ planBeforeKickoff: true, liveScore: !live0 });
+    expect(isOn(LIVE)).toBe(!live0);
+    expect(screen.queryByText("Couldn't save — try again.")).toBeNull();
+  });
+
+  it("a failure with a newer switch waiting says nothing and puts nothing back; the newer one is tried", async () => {
+    await open();
+    const live0 = isOn(LIVE);
+    fireEvent.click(sw(PLAN));
+    fireEvent.click(sw(LIVE));
+    await act(async () => { gates[0].fail(); });
+    await answered(1);
+    expect([isOn(PLAN), isOn(LIVE)]).toEqual([true, !live0]);
+    expect(screen.queryByText("Couldn't save — try again.")).toBeNull();
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    await act(async () => { gates[1].answer(); });
+    await answered(2);
+    expect([isOn(PLAN), isOn(LIVE)]).toEqual([true, !live0]);
+  });
+
+  it("the last word a failure: back to what the server last kept, not to before the first tap, and said", async () => {
+    await open();
+    const live0 = isOn(LIVE);
+    fireEvent.click(sw(PLAN));
+    await act(async () => { gates[0].answer(); }); // kept: plan on
+    await answered(1);
+    fireEvent.click(sw(LIVE));
+    await act(async () => { gates[1].fail(); }); // not kept
+    await answered(2);
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    expect([isOn(PLAN), isOn(LIVE)]).toEqual([true, live0]);
+  });
+
+  it("Team settings left and opened again with a save out joins the same queue", async () => {
+    await open();
+    fireEvent.click(sw(PLAN));
+    back();
+    await waitFor(() => expect(screen.queryByText("Parents can see")).toBeNull());
+    await openSettings();
+    fireEvent.click(sw(LIVE));
+    expect(sent()).toHaveLength(1);
+    await act(async () => { gates[0].answer(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toMatchObject({ planBeforeKickoff: true });
+  });
+});
+
+describe("Ratings: a rating tapped while a save is out", () => {
+  const openPlayer = async () => {
+    fireEvent.click(within(screen.getByRole("navigation")).getByText("Squad"));
+    fireEvent.click(await screen.findByText("Sam Smith"));
+    await screen.findByText("Ratings");
+  };
+  const shown = (line) => screen.getByRole("button", { name: `${line} 1` }).closest(".swrow").querySelector(".note").textContent;
+  const sent = () => held("/api/player-coach").map((g) => g.body);
+
+  it("the first answer leaves later ratings on the screen, and the next save carries them all", async () => {
+    await load();
+    await openPlayer();
+    fireEvent.click(screen.getByRole("button", { name: "GK 3" }));
+    fireEvent.click(screen.getByRole("button", { name: "DEF 4" }));
+    expect([shown("GK"), shown("DEF")]).toEqual(["3", "4"]);
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toEqual({ playerId: "p1", ratings: { GK: 3, DEF: null, MID: null, FWD: null } });
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    // The GK answer knows nothing of DEF: DEF stays 4 on the screen.
+    expect([shown("GK"), shown("DEF")]).toEqual(["3", "4"]);
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ playerId: "p1", ratings: { GK: 3, DEF: 4, MID: null, FWD: null } });
+    fireEvent.click(screen.getByRole("button", { name: "MID 2" }));
+    await act(async () => { gates[1].answer(); });
+    await answered(2);
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2].ratings).toEqual({ GK: 3, DEF: 4, MID: 2, FWD: null });
+    await act(async () => { gates[2].answer(); });
+    await answered(3);
+    expect(server.coach.p1.ratings).toEqual({ GK: 3, DEF: 4, MID: 2, FWD: null });
+    expect([shown("GK"), shown("DEF"), shown("MID")]).toEqual(["3", "4", "2"]);
+  });
+
+  it("a note left while a rating is out goes with the next save, and the box is never rewritten while being typed in", async () => {
+    await load();
+    await openPlayer();
+    fireEvent.click(screen.getByRole("button", { name: "GK 3" }));
+    const box = screen.getByLabelText("Coach note");
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "Strong left foot" } });
+    fireEvent.blur(box);
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "Strong left foot, quick" } });
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    // Still what the coach is typing.
+    expect(box.value).toBe("Strong left foot, quick");
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ playerId: "p1", note: "Strong left foot" });
+    await act(async () => { gates[1].answer(); });
+    await answered(2);
+    expect(box.value).toBe("Strong left foot, quick");
+    fireEvent.blur(box);
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2]).toEqual({ playerId: "p1", note: "Strong left foot, quick" });
+  });
+
+  it("the last word a failure: back to the ratings the server last kept, and said", async () => {
+    await load();
+    await openPlayer();
+    fireEvent.click(screen.getByRole("button", { name: "GK 3" }));
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    fireEvent.click(screen.getByRole("button", { name: "DEF 4" }));
+    fireEvent.click(screen.getByRole("button", { name: "MID 2" }));
+    await act(async () => { gates[1].fail(); });
+    await answered(2);
+    // A newer rating was waiting: nothing said, nothing put back.
+    expect([shown("DEF"), shown("MID")]).toEqual(["4", "2"]);
+    expect(screen.queryByText("Couldn't save — try again.")).toBeNull();
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2].ratings).toEqual({ GK: 3, DEF: 4, MID: 2, FWD: null });
+    await act(async () => { gates[2].fail(); });
+    await answered(3);
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    expect([shown("GK"), shown("DEF"), shown("MID")]).toEqual(["3", "Not rated", "Not rated"]);
+  });
+
+  it("each player has a queue of their own", async () => {
+    await load();
+    await openPlayer();
+    fireEvent.click(screen.getByRole("button", { name: "GK 3" }));
+    back();
+    fireEvent.click(await screen.findByText("Milo Park"));
+    await screen.findByText("Ratings");
+    fireEvent.click(screen.getByRole("button", { name: "FWD 5" }));
+    expect(sent().map((b) => b.playerId)).toEqual(["p1", "p2"]);
+  });
+});
+
+describe("Planner: Saved only once a plan is kept", () => {
+  // The planner on its own, its save a stand-in the test answers.
+  const team = { team: { name: "Test FC", ageGroup: "U8" }, players: [{ id: "p1", name: "Sam Smith", number: 1 }, { id: "p2", name: "Ben Brown", number: 2 }, { id: "p3", name: "Cy Cole", number: 3 }], fixtures: [] };
+  const game = { id: "f1", round: 5, dateISO: "2026-09-01", time: "09:00", opponent: "Wests", homeAway: "H", venue: "Perry Park", status: "upcoming", gk: "p1", availability: { p1: { status: "in" }, p2: { status: "in" }, p3: { status: "in" } } };
+  let answers, onSavePlan;
+  beforeEach(() => {
+    answers = [];
+    onSavePlan = vi.fn(() => new Promise((resolve) => answers.push(resolve)));
+  });
+  const open = () => render(<MatchDayPlanner data={team} fixture={game} isCoach onSavePlan={onSavePlan} close={vi.fn()} />);
+  const firstSave = () => waitFor(() => expect(onSavePlan).toHaveBeenCalledTimes(1), { timeout: 2500 });
+  const NOT_SAVED = "Not saved yet. Trying again…";
+
+  it("says Saved when the plan is kept, not when it is sent", async () => {
+    open();
+    await firstSave();
+    expect(screen.queryByText("Saved")).toBeNull();
+    await act(async () => { answers[0](true); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(screen.queryByText(NOT_SAVED)).toBeNull();
+  });
+
+  it("a plan not kept is said in the header, and sent again on closing", async () => {
+    const view = open();
+    await firstSave();
+    await act(async () => { answers[0](false); });
+    expect((await screen.findByRole("alert")).textContent).toBe(NOT_SAVED);
+    expect(screen.queryByText("Saved")).toBeNull();
+    view.unmount();
+    expect(onSavePlan).toHaveBeenCalledTimes(2);
+    expect(onSavePlan.mock.calls[1][1].assignments).toEqual(onSavePlan.mock.calls[0][1].assignments);
+  });
+
+  it("a plan not kept is sent again a few seconds later, and Saved once it is kept", async () => {
+    open();
+    await firstSave();
+    await act(async () => { answers[0](false); });
+    await screen.findByText(NOT_SAVED);
+    await waitFor(() => expect(onSavePlan).toHaveBeenCalledTimes(2), { timeout: 7000 });
+    await act(async () => { answers[1](true); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(screen.queryByText(NOT_SAVED)).toBeNull();
+  }, 12000);
+
+  it("a plan not kept goes again with the next edit, the keeper change included", async () => {
+    open();
+    await firstSave();
+    await act(async () => { answers[0](true); });
+    // The coach puts Cy in goal: block 1's keeper changes, and the duty with it.
+    fireEvent.click(screen.getByText("Sam").closest("button"));
+    await screen.findByText(/From the bench/i);
+    fireEvent.click(screen.getAllByText(/^Cy/).at(-1));
+    await waitFor(() => expect(onSavePlan).toHaveBeenCalledTimes(2), { timeout: 2500 });
+    expect(onSavePlan.mock.calls[1][2]).toBe("p3");
+    await act(async () => { answers[1](false); });
+    await screen.findByText(NOT_SAVED);
+    fireEvent.click(screen.getByText("Much stronger"));
+    await waitFor(() => expect(onSavePlan).toHaveBeenCalledTimes(3), { timeout: 2500 });
+    // Still carries the keeper change that was not kept.
+    expect(onSavePlan.mock.calls[2][1].assignments[0].GK).toBe("p3");
+    expect(onSavePlan.mock.calls[2][2]).toBe("p3");
+    expect(onSavePlan.mock.calls[2][1].opposition).toBe("hardest");
+  });
+
+  it("the answer to an older plan says nothing once a newer one has been sent", async () => {
+    open();
+    await firstSave();
+    fireEvent.click(screen.getByText("Much stronger"));
+    await waitFor(() => expect(onSavePlan).toHaveBeenCalledTimes(2), { timeout: 2500 });
+    await act(async () => { answers[0](false); });
+    expect(screen.queryByText(NOT_SAVED)).toBeNull();
+    expect(screen.queryByText("Saved")).toBeNull();
+    await act(async () => { answers[1](true); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+  });
+});
+
+describe("The game plan saved from the page", () => {
+  const openPlanner = async () => {
+    fireEvent.click(within(screen.getByRole("navigation")).getByText("Results"));
+    fireEvent.click(document.querySelector(".mrow"));
+    fireEvent.click(await screen.findByRole("button", { name: "Match day" }));
+    await screen.findByRole("button", { name: "Close" });
+  };
+  const sent = () => held("/api/plan").map((g) => g.body);
+  const NOT_SAVED = "Not saved yet. Trying again…";
+
+  it("one plan save per game is out at a time, and a failure while the planner is open is said there, not on the page", async () => {
+    await load();
+    await openPlanner();
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByText("Much stronger"));
+    await new Promise((r) => setTimeout(r, 900));
+    // The newer plan waits for the first answer.
+    expect(sent()).toHaveLength(1);
+    await act(async () => { gates[0].answer(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1].plan.opposition).toBe("hardest");
+    await act(async () => { gates[1].fail(); });
+    expect(await screen.findByText(NOT_SAVED)).toBeTruthy();
+    expect(document.querySelector(".toast")).toBeNull();
+  });
+
+  it("closing with a plan not kept sends it again; if that fails too the page says so and the game's plan goes back to what was kept", async () => {
+    await load();
+    await openPlanner();
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    await act(async () => { gates[0].fail(); });
+    await screen.findByText(NOT_SAVED);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    await act(async () => { gates[1].fail(); });
+    expect((await waitFor(() => { const t = document.querySelector(".toast"); expect(t).toBeTruthy(); return t; })).textContent).toMatch(/^Couldn't save/);
+    // Nothing was ever kept for this game: its card says the plan is not started.
+    expect(screen.getByRole("button", { name: "Match day" }).querySelector(".dc-val").textContent).toBe("Plan not started");
+  });
+});
