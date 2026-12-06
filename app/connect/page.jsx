@@ -3,6 +3,7 @@ import { redirect, notFound } from "next/navigation";
 import { mcpEnabled, issuerFor, MCP_PATH } from "@/lib/mcp/oauth";
 import { pageVisitor } from "@/lib/mcp/people";
 import ConnectAI from "@/components/ConnectAI";
+import { clubChatUrl } from "@/lib/clubChat";
 import { AuthPage, AuthHeader } from "@/components/AuthShell";
 
 // Connect an AI assistant (components/ConnectAI.jsx): the address to give an
@@ -29,5 +30,5 @@ export default async function ConnectPage() {
   }
   // One address for everyone: the one sign-in happens at (AUTH_URL's).
   const mcpUrl = issuerFor(req) + MCP_PATH;
-  return <ConnectAI mcpUrl={mcpUrl} who={`Signed in as ${v.identity.email}`} />;
+  return <ConnectAI mcpUrl={mcpUrl} who={`Signed in as ${v.identity.email}`} clubChat={!!clubChatUrl()} />;
 }

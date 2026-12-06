@@ -81,6 +81,7 @@ beforeEach(async () => {
     prMeta: await import("@/app/.well-known/oauth-protected-resource/route"),
     prMetaMcp: await import("@/app/.well-known/oauth-protected-resource/api/mcp/route"),
     tokens: await import("@/app/api/mcp-tokens/route"),
+    apps: await import("@/app/api/mcp-apps/route"),
     authorize: await import("@/lib/mcp/authorize"),
     grants: await import("@/lib/mcp/grants"),
     oauth: await import("@/lib/mcp/oauth"),
@@ -1070,5 +1071,149 @@ describe("/api/mcp-tokens", () => {
     expect((await list()).body.superAdmin).toBe(true);
     expect((await drop({ all: true })).status).toBe(200);
     expect(await m.grants.verifyToken(dads.token)).toBeNull();
+  });
+});
+
+describe("club apps (/api/mcp-apps, lib/mcp/clubApps.js)", () => {
+  const page = { "sec-fetch-site": "same-origin", origin: ORIGIN };
+  const TEAMS = "https://teams.microsoft.com/api/platform/v1.0/oAuthRedirect";
+  const BOT = "https://token.botframework.com/.auth/web/redirect";
+  const call = async (method, body, headers = page) => {
+    const res = method === "GET" ? await m.apps.GET(new Request(ORIGIN + "/api/mcp-apps", { headers })) : await m.apps[method](jsonReq("/api/mcp-apps", body, { method, headers }));
+    return { status: res.status, body: await bodyOf(res) };
+  };
+  const asOwner = () => { directory.admins.add("owner@example.com"); signedIn("owner@example.com"); };
+  async function clubApp(form) {
+    asOwner();
+    const r = await call("POST", form);
+    expect(r.status).toBe(201);
+    return { clientId: r.body.app.clientId, secret: r.body.secret };
+  }
+  // A sign-in as the consent page sees it, with or without PKCE.
+  async function signIn(clientId, { redirectUri, pkce = true, email = "mum@example.com" } = {}) {
+    const sp = { response_type: "code", client_id: clientId, redirect_uri: redirectUri, state: "st-1", scope: "read write", ...(pkce ? { code_challenge: CHALLENGE, code_challenge_method: "S256" } : {}) };
+    return m.authorize.checkAuthorizeRequest(sp, { url: ORIGIN + "/oauth/authorize", headers: new Headers() }, { sender: "test" });
+  }
+  async function codeFor(clientId, opts) {
+    const checked = await signIn(clientId, opts);
+    if (!checked.ok) throw new Error("authorize refused: " + JSON.stringify(checked));
+    const id = await m.authorize.startConsent(MUM, checked.ok);
+    signedIn("mum@example.com");
+    const res = await m.decide.POST(decideReq({ id, decision: "allow", write: "1" }));
+    return new URL(res.headers.get("location")).searchParams.get("code");
+  }
+  const swap = async (fields) => {
+    const res = await m.token.POST(formReq("/oauth/token", { grant_type: "authorization_code", ...fields }));
+    return { status: res.status, body: await bodyOf(res) };
+  };
+
+  it("are the super admin's only, and changed only from /connect itself", async () => {
+    expect((await call("GET")).status).toBe(401);
+    signedIn("mum@example.com");
+    expect((await call("GET")).status).toBe(403);
+    expect((await call("POST", { name: "x", redirectUris: TEAMS })).status).toBe(403);
+    asOwner();
+    const list = await call("GET");
+    expect(list.status).toBe(200);
+    expect(list.body).toEqual({ apps: [], endpoints: { authorize: ORIGIN + "/oauth/authorize", token: ORIGIN + "/oauth/token", refresh: ORIGIN + "/oauth/token", scopes: "read write" } });
+    expect((await call("POST", { name: "x", redirectUris: TEAMS }, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect((await call("POST", { name: "x", redirectUris: TEAMS }, { origin: "https://evil.example" })).status).toBe(403);
+  });
+
+  it("are made with a secret shown once, kept only as its hash, and listed", async () => {
+    asOwner();
+    const made = await call("POST", { name: "Microsoft Copilot", redirectUris: `${TEAMS}\n${TEAMS}`, pkceOptional: false });
+    expect(made.status).toBe(201);
+    expect(made.body.secret).toMatch(/^fmgr_cs_/);
+    expect(made.body.app).toMatchObject({ clientId: expect.stringMatching(/^fmgr_c_/), name: "Microsoft Copilot", redirectUris: [TEAMS], pkceOptional: false, createdBy: "owner@example.com" });
+    expect(everything()).not.toContain(made.body.secret);
+    expect((await call("GET")).body.apps.map((a) => a.clientId)).toEqual([made.body.app.clientId]);
+  });
+
+  it("take only https return addresses, five at most, and need a name", async () => {
+    asOwner();
+    expect((await call("POST", { name: "x", redirectUris: "http://localhost:3000/cb" })).body.error).toMatch(/must start with https/);
+    expect((await call("POST", { name: "x", redirectUris: "https://a.example/cb#x" })).body.error).toMatch(/fragment/);
+    expect((await call("POST", { name: "x", redirectUris: ["1", "2", "3", "4", "5", "6"].map((n) => `https://a.example/${n}`) })).status).toBe(400);
+    expect((await call("POST", { name: "  ", redirectUris: TEAMS })).body.error).toBe("Give the app a name.");
+    const none = await call("POST", { name: "Copilot Studio", redirectUris: "" });
+    expect(none.status).toBe(201);
+    expect(none.body.app.redirectUris).toEqual([]);
+  });
+
+  it("never run out, however long they go unused, and sign people in with PKCE as usual", async () => {
+    const { clientId, secret } = await clubApp({ name: "Microsoft Copilot", redirectUris: TEAMS });
+    later(400 * DAY);
+    const code = await codeFor(clientId, { redirectUri: TEAMS });
+    expect((await swap({ code, client_id: clientId, code_verifier: VERIFIER, redirect_uri: TEAMS })).status).toBe(401);
+    const code2 = await codeFor(clientId, { redirectUri: TEAMS });
+    const t = await swap({ code: code2, client_id: clientId, client_secret: secret, code_verifier: VERIFIER, redirect_uri: TEAMS });
+    expect(t.status).toBe(200);
+    expect((await m.store.mcpGet("client", clientId)).exp).toBeUndefined();
+    later(400 * DAY);
+    const r = await refresh({ client_id: clientId, refresh_token: t.body.refresh_token }, { authorization: basic(clientId, secret) });
+    expect(r.status).toBe(400);
+    expect(await m.oauth.findClient(clientId, { fetch: false })).toMatchObject({ clientId, club: true, trusted: true });
+  });
+
+  it("a club app set up for it may sign in without PKCE, only with its secret, and never with a verifier for no challenge", async () => {
+    const { clientId, secret } = await clubApp({ name: "Copilot Studio chat", redirectUris: BOT, pkceOptional: true });
+    const checked = await signIn(clientId, { redirectUri: BOT, pkce: false });
+    expect(checked.ok.codeChallenge).toBe(null);
+    let code = await codeFor(clientId, { redirectUri: BOT, pkce: false });
+    expect((await swap({ code, client_id: clientId, redirect_uri: BOT })).status).toBe(401);
+    code = await codeFor(clientId, { redirectUri: BOT, pkce: false });
+    expect((await swap({ code, client_id: clientId, client_secret: secret, redirect_uri: BOT, code_verifier: VERIFIER })).body.error).toBe("invalid_grant");
+    code = await codeFor(clientId, { redirectUri: BOT, pkce: false });
+    const ok = await swap({ code, client_id: clientId, client_secret: secret, redirect_uri: BOT });
+    expect(ok.status).toBe(200);
+    expect(ok.body.scope).toBe("read write");
+    // Sent anyway, PKCE is checked.
+    code = await codeFor(clientId, { redirectUri: BOT });
+    expect((await swap({ code, client_id: clientId, client_secret: secret, redirect_uri: BOT })).body.error).toBe("invalid_grant");
+  });
+
+  it("without that, PKCE stays required: a club app's error goes back to it, any other app's is shown", async () => {
+    const { clientId } = await clubApp({ name: "Microsoft Copilot", redirectUris: TEAMS });
+    const club = await signIn(clientId, { redirectUri: TEAMS, pkce: false });
+    expect(new URL(club.redirectError).searchParams.get("error")).toBe("invalid_request");
+    const other = (await registerApp()).body.client_id;
+    expect((await signIn(other, { redirectUri: REDIRECT, pkce: false })).fatal).toMatch(/PKCE/);
+    // A self-registered app can't make itself a club app.
+    const sneaky = (await registerApp({ club: true, pkceOptional: true })).body.client_id;
+    expect((await signIn(sneaky, { redirectUri: REDIRECT, pkce: false })).fatal).toMatch(/PKCE/);
+  });
+
+  it("can have their return addresses changed, and a new secret that ends the old one", async () => {
+    const { clientId, secret } = await clubApp({ name: "Copilot Studio", redirectUris: "", pkceOptional: true });
+    const callback = "https://global.consent.azure-apim.net/redirect/fmgr-123";
+    expect((await signIn(clientId, { redirectUri: callback })).fatal).toBeTruthy();
+    const changed = await call("PATCH", { clientId, name: "Copilot Studio", redirectUris: callback, pkceOptional: true });
+    expect(changed.body.app.redirectUris).toEqual([callback]);
+    expect((await signIn(clientId, { redirectUri: callback })).ok).toBeTruthy();
+    asOwner();
+    const fresh = await call("POST", { clientId, newSecret: true });
+    expect(fresh.body.secret).toMatch(/^fmgr_cs_/);
+    const code = await codeFor(clientId, { redirectUri: callback });
+    expect((await swap({ code, client_id: clientId, client_secret: secret, code_verifier: VERIFIER, redirect_uri: callback })).status).toBe(401);
+    const code2 = await codeFor(clientId, { redirectUri: callback });
+    expect((await swap({ code: code2, client_id: clientId, client_secret: fresh.body.secret, code_verifier: VERIFIER, redirect_uri: callback })).status).toBe(200);
+  });
+
+  it("taken away, sign no one in and refresh nothing; only club apps can be changed here", async () => {
+    const { clientId, secret } = await clubApp({ name: "Microsoft Copilot", redirectUris: TEAMS });
+    const code = await codeFor(clientId, { redirectUri: TEAMS });
+    const t = await swap({ code, client_id: clientId, client_secret: secret, code_verifier: VERIFIER, redirect_uri: TEAMS });
+    asOwner();
+    expect((await call("DELETE", { clientId })).body).toEqual({ ok: true });
+    expect((await call("GET")).body.apps).toEqual([]);
+    expect((await signIn(clientId, { redirectUri: TEAMS })).fatal).toBeTruthy();
+    expect((await refresh({ client_id: clientId, client_secret: secret, refresh_token: t.body.refresh_token })).status).toBe(401);
+    const other = (await registerApp()).body.client_id;
+    asOwner();
+    expect((await call("DELETE", { clientId: other })).status).toBe(400);
+    expect((await call("PATCH", { clientId: other, name: "x", redirectUris: TEAMS })).status).toBe(400);
+    expect((await call("POST", { clientId: other, newSecret: true })).status).toBe(400);
+    expect(await m.oauth.findClient(other, { fetch: false })).toMatchObject({ clientId: other });
   });
 });

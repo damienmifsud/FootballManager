@@ -23,7 +23,7 @@ const req = (url, headers = {}) => ({ url, headers: new Headers(headers) });
 let saved;
 beforeEach(() => {
   saved = { ...process.env };
-  for (const k of ["AUTH_URL", "NEXTAUTH_URL", "MCP_HOSTS", "RENDER_EXTERNAL_HOSTNAME", "MCP_ENABLED", "APP_ENV"]) delete process.env[k];
+  for (const k of ["AUTH_URL", "NEXTAUTH_URL", "MCP_HOSTS", "RENDER_EXTERNAL_HOSTNAME", "WEBSITE_HOSTNAME", "MCP_ENABLED", "APP_ENV"]) delete process.env[k];
   Object.assign(process.env, { AUTH_SECRET: "test-secret", AUTH_URL: ORIGIN });
 });
 afterEach(() => { process.env = saved; });
@@ -67,9 +67,9 @@ describe("isKnownHost", () => {
     expect(isKnownHost("footballmgr.au.evil.example", env)).toBe(false);
   });
 
-  it("knows AUTH_URL's, NEXTAUTH_URL's, Render's and MCP_HOSTS' addresses", () => {
-    const env = { AUTH_URL: "https://club.example.test/api/auth", NEXTAUTH_URL: "https://other.example.test", RENDER_EXTERNAL_HOSTNAME: " fm-dev.onrender.com ", MCP_HOSTS: "Our-Club.example.org, , second.example.org" };
-    for (const h of ["club.example.test", "other.example.test", "fm-dev.onrender.com", "our-club.example.org", "second.example.org"]) expect(isKnownHost(h, env)).toBe(true);
+  it("knows AUTH_URL's, NEXTAUTH_URL's, Render's, Azure's and MCP_HOSTS' addresses", () => {
+    const env = { AUTH_URL: "https://club.example.test/api/auth", NEXTAUTH_URL: "https://other.example.test", RENDER_EXTERNAL_HOSTNAME: " fm-dev.onrender.com ", WEBSITE_HOSTNAME: "FM-Dev.azurewebsites.net", MCP_HOSTS: "Our-Club.example.org, , second.example.org" };
+    for (const h of ["club.example.test", "other.example.test", "fm-dev.onrender.com", "fm-dev.azurewebsites.net", "our-club.example.org", "second.example.org"]) expect(isKnownHost(h, env)).toBe(true);
     expect(isKnownHost("third.example.org", env)).toBe(false);
     expect(isKnownHost("", env)).toBe(false);
     expect(isKnownHost(undefined, env)).toBe(false);
@@ -549,5 +549,14 @@ describe("small helpers", () => {
     expect(a).not.toBe(c);
     expect(a).toMatch(/^[0-9a-f]{24}$/);
     expect(a).not.toContain("203.0.113.9");
+  });
+
+  it("senderOf ignores the port Azure App Service writes after the address", () => {
+    const of = (ip) => senderOf({ headers: new Headers({ "x-forwarded-for": ip }) });
+    expect(of("203.0.113.9:51234")).toBe(of("203.0.113.9"));
+    expect(of("1.1.1.1, 203.0.113.9:6000")).toBe(of("203.0.113.9:7000"));
+    expect(of("[2001:db8:1:2::1]:51234")).toBe(of("2001:db8:1:2::9"));
+    expect(addressGroup("[2001:db8:1:2::1]:443")).toBe("2001:db8:1:2::/64");
+    expect(addressGroup("203.0.113.9:443")).toBe("203.0.113.9");
   });
 });

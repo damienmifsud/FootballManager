@@ -95,6 +95,9 @@ can't message families. Sign-in links are the only emails it sends, and, if you 
 them up, the register interest emails from its copy of the public site (see
 "FootballMGR's own address"): their subjects start "[Development site]".
 
+It can run on Render, as below, or on Azure App Service (next section), with the real
+site staying on Render either way.
+
 Setting it up, once:
 
 1. **A `dev` branch** on GitHub, made from `main`.
@@ -129,6 +132,97 @@ Setting it up, once:
 Then every change goes to `dev` first, and the development site updates by itself. When
 it's right there, a pull request from `dev` to `main` puts it on the real site, and `dev`
 is then brought level with `main` again. `CLAUDE.md` has the steps Claude sessions follow.
+
+---
+
+## The development site on Azure
+
+The development site can run on Azure App Service in Australia East instead of Render.
+GitHub Actions tests, builds and deploys it on every push to `dev`
+(`.github/workflows/azure-dev.yml`), signing in to Azure with no stored password, and
+the site sends its emails with no client secret (see "Email from Microsoft 365"). The
+real site stays on Render. It costs a Basic (B1) App Service plan, billed by the hour
+whether it is busy or not; the Azure pricing calculator gives the current price for
+Australia East.
+
+### 1. An Azure subscription, and who pays for it
+
+Decide this first: a grant arrives as a subscription of its own, and anything built in
+another would have to be moved into it.
+
+- **Microsoft for Nonprofits.** A club registered as a charity or not-for-profit (in
+  Australia, with the ACNC) can claim an Azure grant of US$2,000 a year. Check the club
+  qualifies (learn.microsoft.com, "Microsoft for Nonprofits eligibility"), then sign in
+  at nonprofit.microsoft.com with the Microsoft 365 admin account, register the club and
+  wait for it to be verified. In the Nonprofit portal, activate the Azure grant offer
+  with the same account: it becomes an "Azure Sponsorship" subscription in the club's
+  Microsoft 365 organisation, renewed each year. Use it below.
+- **Microsoft for Startups** isn't for clubs: it takes privately held, for-profit
+  companies that make software of their own.
+- **Pay as you go**, otherwise:
+  1. Sign in at portal.azure.com with the Microsoft 365 admin **work** account, not a
+     personal Microsoft account. The subscription then belongs to the club's Microsoft
+     365 organisation, which email with no secret needs.
+  2. Subscriptions, **+ Add**. If the organisation already has a billing account (it
+     buys Microsoft 365 straight from Microsoft), choose it, plan **Microsoft Azure
+     Plan**, name `FootballMGR Dev`. If not, the portal takes you to pay-as-you-go
+     sign-up: country **Australia** (it bills in Australian dollars, and the country
+     can't be changed later), the club's legal address and a card.
+  3. **A budget**, since pay as you go has no limit: Cost Management, Budgets, **+ Add**,
+     the subscription, monthly, about A$40, with emails at 50%, 80% and 100% (and 100%
+     forecast) to the club's admin mailbox. A budget warns; it doesn't stop anything.
+
+### 2. Set it up (Azure Cloud Shell, about 15 minutes)
+
+Open shell.azure.com and choose **Bash** ("No storage account required" is fine, as
+nothing needs keeping there), then:
+
+    git clone https://github.com/damienmifsud/FootballManager.git
+    bash FootballManager/scripts/azure/setup-dev.sh --subscription "FootballMGR Dev"
+
+`scripts/azure/setup-dev.sh` makes:
+
+- A resource group, a B1 Linux plan and a Node 24 web app: HTTPS only, TLS 1.2 or
+  later, no FTP and no publishing passwords, always on (free on B1, so no waking up),
+  logs kept. Its address is like
+  `footballmgr-dev-<letters>.australiaeast-01.azurewebsites.net`, and comes back the
+  same if the app is ever made again.
+- Its settings: `APP_ENV=development` and `AUTH_URL` (its own address). Then it asks
+  for the ones to copy from the Render development service: the development database's
+  Upstash URL and token (never the real site's), `ADMIN_EMAILS`, sign-in, Ask. Secret
+  ones are typed unseen; Enter leaves one out, or for `AUTH_SECRET`, `CALENDAR_KEY` and
+  `CRON_SECRET` makes a new one.
+- The identity GitHub Actions deploys as: a managed identity that trusts a job on this
+  repository's `dev` branch, and may deploy to this one web app and nothing else.
+- Email with no secret, if `scripts/m365/setup-mail.ps1` has made "FootballMGR server"
+  (see "Email from Microsoft 365"). It asks for the mailbox address.
+- The five GitHub Actions variables the workflow reads (`AZURE_CLIENT_ID`,
+  `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_WEBAPP_NAME`,
+  `AZURE_RESOURCE_GROUP`), none of them secret: set for you if `gh auth login` was run
+  first, or printed to add under the repository's Settings, Secrets and variables,
+  Actions, Variables. Until they're there, the workflow does nothing.
+
+It asks before making anything that costs money, and is safe to run again: each step
+looks first. Cloud Shell closes after 20 minutes without typing; just run it again.
+
+### 3. Deploy it and move over
+
+1. GitHub, **Actions**, "Development site on Azure", **Run workflow** on `dev`. From
+   then on every push to `dev` deploys it, after the tests pass, and checks it answers.
+2. Google or Microsoft sign-in: add the two callback addresses the script printed to
+   the same apps as the Render development site's.
+3. Open the address and sign in. Try a team page, `/connect`, and an assistant
+   connected to the address plus `/api/mcp`.
+4. When it all works, turn off **Auto-Deploy** on the Render development service, so
+   `dev` goes only to Azure. Assistants connected to the Render address must be
+   connected again at the new one.
+
+**Good to know.** A request gets 230 seconds at most. Logs:
+`az webapp log tail -g rg-footballmgr-dev -n footballmgr-dev`, or the portal's Log
+stream. For a domain of its own, add it under the web app's Custom domains, then set
+`AUTH_URL` to it. To take it all down: `az group delete -n rg-footballmgr-dev`, and
+remove the federated credential `footballmgr-dev-appservice-mail` from "FootballMGR
+server" (Microsoft Entra admin center, App registrations, Certificates & secrets).
 
 ---
 
@@ -338,6 +432,17 @@ or the site's emails stop. A failed send is logged with Microsoft's reason, like
 permission. After the permission is first given, Exchange can take up to two hours to
 let the app send.
 
+**On Azure, with no secret.** On the development site on Azure, the site needs no client
+secret: `scripts/azure/setup-dev.sh` gives the web app a managed identity and has
+"FootballMGR server" trust it (a federated credential). The site asks Azure for the
+identity's token and signs in as "FootballMGR server" with it, so Exchange still lets it
+send from its one mailbox and no other. Its settings are `M365_TENANT_ID`,
+`M365_CLIENT_ID`, `M365_MAILBOX` and `M365_MANAGED_IDENTITY_CLIENT_ID` (the identity's
+client ID) in place of `M365_CLIENT_SECRET`; the script takes the secret off if it was
+there. There's nothing to renew. A failed send is logged with Microsoft's code, like
+`AADSTS70021` if the trust is missing. It works only on Azure: the real site on Render
+keeps its secret.
+
 ---
 
 ## Team-code mode vs. account mode
@@ -510,7 +615,7 @@ turning it on for the real site.
 **On the development site.** The free Render plan sleeps after 15 minutes idle and takes
 about a minute to wake, which can be longer than an assistant waits when it connects.
 Open the site in a browser first, or keep it awake with a free scheduled ping (e.g.
-cron-job.org, every 10 minutes, to `/robots.txt`).
+cron-job.org, every 10 minutes, to `/robots.txt`). On Azure it is always on.
 
 **Checking a site from outside:**
 
@@ -519,8 +624,135 @@ node scripts/mcp-smoke.mjs https://YOUR-SITE/api/mcp
 MCP_TOKEN=fmgr_pat_... node scripts/mcp-smoke.mjs https://YOUR-SITE/api/mcp   # also lists the tools
 ```
 
+### Apps for the club
+
+Most assistants register themselves when they connect. Microsoft's don't: Copilot and
+Copilot Studio want an app ID and secret made beforehand, and that app mustn't run out
+(one that registered itself goes if it isn't used within a day, or for 180 days). A
+super admin makes these on `/connect`, under **Apps for the club**: choose what it's for
+(the return address is filled in), **Make**, and copy the ID and secret into Microsoft's
+form. The secret is shown once; **New secret** makes another, and the old one stops at
+once. The card lists the sign-in, token and refresh addresses Microsoft asks for too.
+
+A club app never runs out, and the consent page says the club set it up. Each person
+still signs in as themselves and chooses Allow, so it can do only what they can. One
+ticked "may sign in without PKCE" (Copilot Studio's sign-in can't do PKCE) must send
+its secret every time. Removing an app stops it signing anyone in or renewing a
+connection; what it holds already runs out within a day.
+
+### Microsoft Copilot and Copilot Studio
+
+#### Microsoft Copilot for coaches
+
+An agent in Microsoft 365 Copilot Chat, Teams and Outlook, for coaches and the committee
+with accounts in the club's Microsoft 365. It needs no Copilot licence and no
+pay-as-you-go: Copilot Chat comes with Microsoft 365, and an agent that only calls the
+site is included. Each person signs in to Football MGR once, with their own account, so
+the email on their Microsoft account must be the one they have here.
+
+1. **The club app.** On `/connect`, Apps for the club, choose "Microsoft Copilot (Teams,
+   Copilot Chat)" and Make. Keep the ID and secret to hand.
+2. **Register it with Microsoft.** In the Teams Developer Portal (dev.teams.microsoft.com,
+   Tools, OAuth client registration, Register client), signed in as a Microsoft 365
+   admin:
+   - Registration name: `FootballMGR Copilot` (`FootballMGR Copilot Dev` for the
+     development site)
+   - Base URL: the site's address plus `/api/mcp`, exactly
+   - Restrict usage by org: **My organization only**; by app: **Any Teams app**
+   - Client ID and secret: the club app's
+   - Authorization endpoint `…/oauth/authorize`; token and refresh endpoint
+     `…/oauth/token` (the site's address in front of each, as the card shows)
+   - Scope `read write`; PKCE on
+   Save, and copy the **OAuth client registration ID**.
+3. **Build the agent's package:**
+
+       node scripts/microsoft/copilot-agent.mjs --site https://SITE --reference-id ID
+
+   (`--name "FootballMGR Dev"` for the development site; `--privacy` and `--terms` for
+   the club's pages, which Microsoft shows.) It writes a zip from the templates in
+   `microsoft/copilot-agent`, with an app ID worked out from the site's address, so the
+   development site's agent never replaces the real one's.
+4. **Upload it.** Microsoft 365 admin center, Agents, Settings: allow agents built by
+   your organisation. Then Agents, All agents, **Add agent**, choose the zip; publish
+   and deploy it to yourself first. Open Copilot Chat (m365.cloud.microsoft/chat),
+   choose FootballMGR, ask "What's on for my teams this week?", Allow, sign in, Allow on
+   the site. Then publish it to a coaches group or everyone.
+5. **Changing it.** New or changed tools on the site need nothing done: Copilot asks the
+   site for them. A changed package needs a higher `--version` and the new zip uploaded
+   to the same agent.
+
+Copilot asks before every change ("Mark Sam out for Saturday"), but not before reading.
+
+#### Copilot Studio for coaches
+
+Copilot Studio builds agents of its own, published to Teams and Copilot. It needs a
+Power Platform environment linked to pay-as-you-go billing on the Azure subscription
+(Copilot Credits, US$0.01 each; a call to the site uses about 5, an answer about 2).
+Coaches with a Microsoft 365 Copilot licence use it without credits.
+
+1. In copilotstudio.microsoft.com, a new agent (generative orchestration; turn off web
+   knowledge). Tools, Add a tool, New tool, **Model Context Protocol**: the site's
+   address plus `/api/mcp`, authentication OAuth 2.0.
+2. Try **Dynamic discovery** first: it registers itself. If that fails, choose
+   **Manual**: make a club app on `/connect` ("Copilot Studio tool") and give Copilot
+   Studio its ID, secret, the authorization and token addresses (the refresh address is
+   the token one) and scope `read write`. Create; Copilot Studio then shows a callback
+   address (`https://global.consent.azure-apim.net/redirect/…`). Add that to the club
+   app (Change, Return addresses) and save.
+3. Open the tool and set **Credentials to use** to **End user credentials**, so each
+   coach signs in as themselves; never the maker's.
+4. New tools on the site take 12 to 24 hours to show in Copilot Studio.
+
+#### Copilot Studio for parents
+
+Parents have no account in the club's Microsoft 365, so their agent signs them in to
+Football MGR itself:
+
+1. A second agent, with **Settings, Security, Authentication, Authenticate manually**,
+   service provider **Generic OAuth 2**, and a club app made on `/connect` with "Copilot
+   Studio chat sign-in" (its return address is
+   `https://token.botframework.com/.auth/web/redirect`; it signs in without PKCE):
+   - Client ID and secret: the club app's
+   - Authorization URL template `https://SITE/oauth/authorize`, query string
+     `?client_id={ClientId}&response_type=code&redirect_uri={RedirectUrl}&scope={Scopes}&state={State}`
+   - Token URL template and refresh URL template `https://SITE/oauth/token`, query
+     string `?`
+   - Token body
+     `code={Code}&grant_type=authorization_code&redirect_uri={RedirectUrl}&client_id={ClientId}&client_secret={ClientSecret}`
+   - Refresh body
+     `refresh_token={RefreshToken}&redirect_uri={RedirectUrl}&grant_type=refresh_token&client_id={ClientId}&client_secret={ClientSecret}`
+   - Scope list delimiter `,`; scopes `read write`; require users to sign in
+2. Topics that call the site: for each ("Next games", "My duties", "Mark my child
+   in or out"), a Send HTTP request node, POST to `https://SITE/api/mcp`, headers
+   `Authorization` = `"Bearer " & System.User.AccessToken`, `Content-Type` =
+   `application/json`, `Accept` = `application/json, text/event-stream`, body like
+   `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_schedule","arguments":{}}}`.
+3. **On the site.** Channels, Web app (or Custom website): copy the address in the
+   embed code's `src`, and set `COPILOT_STUDIO_CHAT_URL` to it. Signed-in families then
+   find the chat at `/assistant`, and `/connect` links to it. Only an https address at
+   microsoft.com is taken.
+
+WhatsApp isn't possible for now: Copilot Studio's WhatsApp channel goes through Azure
+Communication Services, which takes no new WhatsApp connections since 23 October 2026.
+Send families the `/assistant` link instead.
+
+### VS Code and GitHub Copilot
+
+GitHub Copilot's agent mode in VS Code (and Visual Studio) uses MCP servers too. Add the
+site to `.vscode/mcp.json` in a project, or to the user settings (MCP: Open User
+Configuration):
+
+```json
+{ "servers": { "footballmgr": { "type": "http", "url": "https://SITE/api/mcp" } } }
+```
+
+Start it from the file's Start link; VS Code registers itself and opens the site to sign
+in and Allow. Claude Code: `claude mcp add --transport http footballmgr https://SITE/api/mcp`.
+
 The code is in `app/api/mcp` (the endpoint), `lib/mcp/tools` (what an assistant can do),
-`lib/mcp/oauth.js` and `app/oauth` (signing in), and `app/connect` (the page).
+`lib/mcp/oauth.js` and `app/oauth` (signing in), `app/connect` (the page),
+`lib/mcp/clubApps.js` (apps for the club), `microsoft/copilot-agent` and
+`scripts/microsoft` (the Copilot agent), and `app/assistant` (the club's chat).
 
 ---
 

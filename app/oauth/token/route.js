@@ -45,7 +45,14 @@ export async function POST(req) {
     if (!code) return fail("invalid_grant", "The code is wrong, used or out of date. Sign in again.");
     if (code.clientId !== clientId) return fail("invalid_grant", "The code was made for another app.");
     if (form.has("redirect_uri") && form.get("redirect_uri") !== code.redirectUri) return fail("invalid_grant", "redirect_uri doesn't match the sign-in.");
-    if (!pkceMatches(form.get("code_verifier") || "", code.codeChallenge)) return fail("invalid_grant", "code_verifier doesn't match.");
+    if (code.codeChallenge) {
+      if (!pkceMatches(form.get("code_verifier") || "", code.codeChallenge)) return fail("invalid_grant", "code_verifier doesn't match.");
+    } else if (!(client.club && client.pkceOptional && secret) || form.get("code_verifier")) {
+      // A sign-in without PKCE is only a club app's that may leave it out,
+      // with its secret; a verifier for a sign-in that had no challenge is
+      // someone else's (RFC 9700 §2.1.1).
+      return fail("invalid_grant", "code_verifier doesn't match.");
+    }
     if (form.get("resource") && ourResource(form.get("resource"), req) !== code.resource) return fail("invalid_target", "resource doesn't match the sign-in.");
     if (!(await identityStillValid(code.identity))) return fail("invalid_grant", "That sign-in is no longer valid. Sign in again.");
     const grant = await createGrant({ identity: code.identity, kind: "oauth", clientId, clientName: code.clientName || client.clientName, scopes: code.scopes, resource: code.resource });

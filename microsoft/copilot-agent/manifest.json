@@ -1,0 +1,24 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.30/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.30",
+  "version": "{{VERSION}}",
+  "id": "{{APP_ID}}",
+  "developer": {
+    "name": "FootballMGR",
+    "websiteUrl": "https://{{SITE_HOST}}",
+    "privacyUrl": "{{PRIVACY_URL}}",
+    "termsOfUseUrl": "{{TERMS_URL}}"
+  },
+  "icons": { "color": "color.png", "outline": "outline.png" },
+  "name": { "short": "{{NAME}}", "full": "{{NAME}} team assistant" },
+  "description": {
+    "short": "Games, training, squads, duties and replies for your club's teams.",
+    "full": "Ask about your teams' games and training, squads, results, duty rosters and team documents in FootballMGR, and record who's in or out or take a duty. It signs in as you, so it sees only the teams you see on the site and can change only what you can."
+  },
+  "accentColor": "#15171A",
+  "copilotAgents": {
+    "declarativeAgents": [{ "id": "footballmgrAgent", "file": "declarativeAgent.json" }]
+  },
+  "permissions": ["identity"],
+  "validDomains": ["{{SITE_HOST}}"]
+}

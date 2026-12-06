@@ -154,6 +154,87 @@ describe("sendEmail through Microsoft 365", () => {
   });
 });
 
+describe("sendEmail through Microsoft 365 on Azure, with no secret", () => {
+  // App Service sets IDENTITY_ENDPOINT and IDENTITY_HEADER; the web app's
+  // managed identity is the app registration's credential instead of a secret.
+  const AZURE = {
+    M365_TENANT_ID: "tenant-1111",
+    M365_CLIENT_ID: "client-2222",
+    M365_MAILBOX: "hello@example.com",
+    M365_MANAGED_IDENTITY_CLIENT_ID: "identity-4444",
+    IDENTITY_ENDPOINT: "http://169.254.129.3:8081/msi/token",
+    IDENTITY_HEADER: "header-5555"
+  };
+  const ENDPOINT = "http://169.254.129.3:8081/msi/token";
+  function azure({ identity = (n) => ({ ok: true, status: 200, body: { access_token: `mi-token-${n}`, expires_on: String(Math.floor(Date.now() / 1000) + 86400), resource: "api://AzureADTokenExchange", token_type: "Bearer" } }), token = { ok: true, status: 200, body: { access_token: "token-1", expires_in: 3599 } } } = {}) {
+    let i = 0, t = 0;
+    return vi.fn(async (url) => {
+      const u = String(url);
+      if (u.startsWith(ENDPOINT)) { i += 1; const r = identity(i); return { ok: r.ok, status: r.status, json: async () => r.body }; }
+      if (u.startsWith("https://login.microsoftonline.com/")) { t += 1; const r = typeof token === "function" ? token(t) : token; return { ok: r.ok, status: r.status, json: async () => r.body }; }
+      return { ok: true, status: 202, json: async () => ({}) };
+    });
+  }
+
+  it("is on with the identity in place of the secret, and only on Azure", () => {
+    expect(microsoftSetting(AZURE)).toEqual({ on: true, tenant: "tenant-1111", client: "client-2222", mailbox: "hello@example.com", identity: "identity-4444", endpoint: ENDPOINT, header: "header-5555" });
+    expect(mailVia(AZURE)).toBe("microsoft365");
+    const offAzure = { ...AZURE, IDENTITY_ENDPOINT: "", IDENTITY_HEADER: "" };
+    expect(microsoftSetting(offAzure)).toEqual({ on: false, why: "M365_CLIENT_SECRET not set (M365_MANAGED_IDENTITY_CLIENT_ID works only on Azure App Service)" });
+    expect(microsoftSetting({ ...offAzure, M365_CLIENT_SECRET: "secret-value-3333" }).secret).toBe("secret-value-3333");
+    expect(microsoftSetting({ ...AZURE, M365_CLIENT_SECRET: "secret-value-3333" }).identity).toBe("identity-4444");
+  });
+
+  it("asks Azure for the identity's token, then gives it to Microsoft's sign-in in place of a secret", async () => {
+    const f = azure();
+    expect(await sendEmail(MSG, AZURE, f)).toEqual({ ok: true });
+    const [[miUrl, miInit]] = calls(f, ENDPOINT);
+    const q = new URL(miUrl).searchParams;
+    expect(Object.fromEntries(q)).toEqual({ "api-version": "2019-08-01", resource: "api://AzureADTokenExchange", client_id: "identity-4444" });
+    expect(miInit.headers).toEqual({ "X-IDENTITY-HEADER": "header-5555" });
+    const [[url, init]] = calls(f, "https://login");
+    expect(url).toBe(TOKEN_URL);
+    expect(Object.fromEntries(new URLSearchParams(init.body))).toEqual({
+      client_id: "client-2222",
+      scope: "https://graph.microsoft.com/.default",
+      grant_type: "client_credentials",
+      client_assertion_type: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+      client_assertion: "mi-token-1"
+    });
+    expect(calls(f, "https://graph")[0][1].headers.Authorization).toBe("Bearer token-1");
+  });
+
+  it("keeps the identity's token through Graph token renewals, and signs in once for emails at the same moment", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-06T00:00:00Z") });
+    const f = azure({ token: (n) => ({ ok: true, status: 200, body: { access_token: `token-${n}`, expires_in: 3600 } }) });
+    await Promise.all([sendEmail(MSG, AZURE, f), sendEmail(MSG, AZURE, f)]);
+    vi.setSystemTime(new Date("2026-12-06T01:00:00Z"));
+    await sendEmail(MSG, AZURE, f);
+    expect(calls(f, "https://login")).toHaveLength(2);
+    expect(calls(f, ENDPOINT)).toHaveLength(1);
+    vi.setSystemTime(new Date("2026-12-06T23:56:00Z"));
+    await sendEmail(MSG, AZURE, f);
+    expect(calls(f, ENDPOINT)).toHaveLength(2);
+  });
+
+  it("says why when the trust isn't set up, logs Microsoft's number and no token, and asks Azure afresh next time", async () => {
+    const f = azure({ token: { ok: false, status: 401, body: { error: "invalid_client", error_codes: [70021], error_description: "AADSTS70021: No matching federated identity record found." } } });
+    expect(await sendEmail(MSG, AZURE, f)).toEqual({ ok: false, status: "sign-in 401" });
+    expect(warn).toHaveBeenCalledWith("[mail] Microsoft 365 didn't send the email: sign-in 401 invalid_client AADSTS70021");
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/mi-token|header-5555/);
+    await sendEmail(MSG, AZURE, f);
+    expect(calls(f, ENDPOINT)).toHaveLength(2);
+    expect(calls(f, "https://graph")).toHaveLength(0);
+  });
+
+  it("says so when Azure won't give the identity's token (not attached to the web app)", async () => {
+    const f = azure({ identity: () => ({ ok: false, status: 400, body: { error: "invalid_request" } }) });
+    expect(await sendEmail(MSG, AZURE, f)).toEqual({ ok: false, status: "managed identity 400" });
+    expect(warn).toHaveBeenCalledWith("[mail] Microsoft 365 didn't send the email: managed identity 400 invalid_request");
+    expect(calls(f, "https://login")).toHaveLength(0);
+  });
+});
+
 describe("sendEmail through Resend", () => {
   it("posts the email as before, from `from`", async () => {
     const f = vi.fn(async () => ({ ok: true, status: 200 }));

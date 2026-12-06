@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { AuthPage, AuthHeader, AuthFooter } from "@/components/AuthShell";
+import ClubApps from "@/components/ClubApps";
 
 // Connect an AI assistant (/connect): the one address to give an assistant,
 // how to add it to each, personal tokens for the ones that take a header
@@ -32,7 +33,7 @@ function Copy({ text, label = "Copy" }) {
 const send = (url, method, body) => fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
   .then(async (r) => ({ ok: r.ok, data: await r.json().catch(() => ({})) }));
 
-export default function ConnectAI({ mcpUrl, who }) {
+export default function ConnectAI({ mcpUrl, who, clubChat = false }) {
   const [info, setInfo] = useState(null);
   const [error, setError] = useState("");
   const [made, setMade] = useState(null);
@@ -91,9 +92,19 @@ export default function ConnectAI({ mcpUrl, who }) {
           <p><b>Claude</b> (web, desktop or phone): Settings, then Connectors, then Add custom connector. Paste the address, choose Connect, then sign in here and choose Allow. Claude&apos;s voice mode can use it too.</p>
           <p><b>ChatGPT</b>: on chatgpt.com, Settings, then Apps &amp; Connectors (turn on Developer mode under Advanced), then Create. Paste the address and choose OAuth, then sign in here and Allow.</p>
           <p><b>Grok</b>: on grok.com, Connectors, then New Connector, then Custom. Paste the address, then sign in here and Allow.</p>
+          <p><b>Microsoft Copilot</b> (Teams and Copilot Chat, with a club Microsoft account): open Copilot, then Agents, then FootballMGR, once the club has added it. Choose Sign in when it asks, then Allow here.</p>
+          <p><b>VS Code</b> (GitHub Copilot): the Command Palette, then MCP: Add Server, then HTTP. Paste the address, then sign in here and Allow.</p>
           <p style={{ marginBottom: 0 }}><b>Others</b> that add a server by its address (Gemini, Perplexity, Le Chat, Claude Code, Cursor): paste the address, then sign in here and Allow.</p>
         </div>
       </div>
+
+      {clubChat && (
+        <div className="auth-card">
+          <div className="auth-card-title">No assistant of your own?</div>
+          <p className="auth-body">Ask the club&apos;s: it knows your teams once you sign in to it.</p>
+          <a className="auth-btn soft" href="/assistant">Ask the club&apos;s assistant</a>
+        </div>
+      )}
 
       <div className="auth-card">
         <div className="auth-card-title">Voice agents, bots and scripts</div>
@@ -146,6 +157,8 @@ export default function ConnectAI({ mcpUrl, who }) {
           </div>
         ))}
       </div>
+
+      {info?.superAdmin && <ClubApps />}
 
       {info?.superAdmin && (
         <div className="auth-card">

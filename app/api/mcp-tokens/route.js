@@ -1,23 +1,12 @@
 import { NextResponse } from "next/server";
 import { mcpEnabled, publicOrigin, MCP_PATH } from "@/lib/mcp/oauth";
 import { listGrants, createPersonalToken, revokeGrant, revokeAll, TOKEN_DAYS } from "@/lib/mcp/grants";
-import { pageVisitor, grantView } from "@/lib/mcp/people";
+import { pageVisitor, grantView, fromOurPage } from "@/lib/mcp/people";
 
 export const dynamic = "force-dynamic";
 
 const MAX_TOKENS = 10;
 const json = (body, status = 200) => NextResponse.json(body, { status, headers: { "cache-control": "no-store" } });
-
-// Only this site's own /connect page may change anything here: a fetch from
-// it says so (Sec-Fetch-Site, Origin), and the body is JSON, which a form on
-// another site can't send.
-function fromOurPage(req) {
-  const site = req.headers.get("sec-fetch-site");
-  if (site && site !== "same-origin") return false;
-  const origin = req.headers.get("origin");
-  if (origin && origin !== publicOrigin(req)) return false;
-  return (req.headers.get("content-type") || "").toLowerCase().includes("application/json");
-}
 
 async function visitor(req) {
   if (!mcpEnabled()) return { res: new NextResponse("Not found", { status: 404 }) };
