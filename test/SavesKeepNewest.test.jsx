@@ -604,6 +604,57 @@ describe("Planner: Saved only once a plan is kept", () => {
     expect(onSavePlan.mock.calls[3][1].opposition).toBe("even");
   }, 12000);
 
+  it("the undo is sent again even if the page draws the planner again while it waits", async () => {
+    // As above; then the page redraws the planner (any change on the page does) before the retry.
+    const view = open();
+    await firstSave();
+    await act(async () => { answers[0](true); });
+    fireEvent.click(screen.getByText("Much stronger"));
+    await waitFor(() => expect(onSavePlan).toHaveBeenCalledTimes(2), { timeout: 2500 });
+    fireEvent.click(screen.getByText("About even"));
+    await waitFor(() => expect(onSavePlan).toHaveBeenCalledTimes(3), { timeout: 2500 });
+    await act(async () => { answers[1](true); });
+    await act(async () => { answers[2](false); });
+    await screen.findByText(NOT_SAVED);
+    const same = (...a) => onSavePlan(...a);
+    view.rerender(<MatchDayPlanner data={team} fixture={game} isCoach onSavePlan={same} close={vi.fn()} />);
+    expect(screen.getByText(NOT_SAVED)).toBeTruthy();
+    // The redraw is no edit: the plan still waits for its retry, not sent again at once.
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(onSavePlan).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(onSavePlan).toHaveBeenCalledTimes(4), { timeout: 7000 });
+    expect(onSavePlan.mock.calls[3][1].opposition).toBe("even");
+  }, 12000);
+
+  it("waits longer each time a plan is not kept: 5 seconds, then 10", async () => {
+    vi.useFakeTimers();
+    try {
+      open();
+      const wait = (ms) => act(() => vi.advanceTimersByTimeAsync(ms));
+      await wait(800);
+      expect(onSavePlan).toHaveBeenCalledTimes(1);
+      await act(async () => { answers[0](true); });
+      fireEvent.click(screen.getByText("Much stronger"));
+      await wait(800);
+      expect(onSavePlan).toHaveBeenCalledTimes(2);
+      await act(async () => { answers[1](false); });
+      await wait(4800);
+      expect(onSavePlan).toHaveBeenCalledTimes(2);
+      await wait(400);
+      expect(onSavePlan).toHaveBeenCalledTimes(3);
+      await act(async () => { answers[2](false); });
+      await wait(9600);
+      expect(onSavePlan).toHaveBeenCalledTimes(3);
+      await wait(600);
+      expect(onSavePlan).toHaveBeenCalledTimes(4);
+      // Kept at last: the next failure waits 5 seconds again.
+      await act(async () => { answers[3](true); });
+      expect(screen.getByText("Saved")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("a plan not kept goes again with the next edit, the keeper change included", async () => {
     open();
     await firstSave();
