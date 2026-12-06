@@ -130,6 +130,19 @@ describe("Parents can see: a switch flipped while a save is out", () => {
     expect([isOn(PLAN), isOn(LIVE)]).toEqual([true, !live0]);
   });
 
+  it("both not kept: back to how it was before either tap, not to the first tap", async () => {
+    await open();
+    const live0 = isOn(LIVE);
+    const plan0 = isOn(PLAN);
+    fireEvent.click(sw(PLAN));
+    fireEvent.click(sw(LIVE)); // flipped while the first is out
+    await act(async () => { gates[0].fail(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    await act(async () => { gates[1].fail(); });
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    expect([isOn(PLAN), isOn(LIVE)]).toEqual([plan0, live0]);
+  });
+
   it("the last word a failure: back to what the server last kept, not to before the first tap, and said", async () => {
     await open();
     const live0 = isOn(LIVE);
@@ -239,6 +252,23 @@ describe("Ratings: a rating tapped while a save is out", () => {
     expect(sent()[2]).toEqual({ playerId: "p1", note: "Strong left foot, quick" });
   });
 
+  it("an answer bringing a note written elsewhere does not overwrite the box while the coach is typing", async () => {
+    server.coach.p1 = { note: "Set on another phone" };
+    await load();
+    await openPlayer();
+    fireEvent.click(screen.getByRole("button", { name: "GK 3" }));
+    const box = screen.getByLabelText("Coach note");
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "Mine" } });
+    await act(async () => { gates[0].answer(); }); // the answer carries the other phone's note
+    await answered(1);
+    expect(box.value).toBe("Mine");
+    // Leaving the box sends what the coach typed.
+    fireEvent.blur(box);
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ playerId: "p1", note: "Mine" });
+  });
+
   it("a rating and a note both made while a save is out go together in the next save", async () => {
     await load();
     await openPlayer();
@@ -317,6 +347,24 @@ describe("Ratings: a rating tapped while a save is out", () => {
     fireEvent.blur(box);
     await waitFor(() => expect(sent()).toHaveLength(2));
     expect(sent()[1]).toEqual({ playerId: "p1", note: "Calm on the ball" });
+  });
+
+  it("a note not kept, then emptied by the coach: nothing is left to save, and the next rating goes alone", async () => {
+    await load();
+    await openPlayer();
+    const box = screen.getByLabelText("Coach note");
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "Calm on the ball" } });
+    fireEvent.blur(box);
+    await act(async () => { gates[0].fail(); });
+    await screen.findByText("Couldn't save — try again.");
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "" } });
+    fireEvent.blur(box);
+    expect(sent()).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "GK 3" }));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ playerId: "p1", ratings: { GK: 3, DEF: null, MID: null, FWD: null } });
   });
 
   it("the note is saved when the player screen is left with the coach still in the box", async () => {

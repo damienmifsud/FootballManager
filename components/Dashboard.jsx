@@ -4691,7 +4691,8 @@ function RatingsCard({ player, patchLocal, queueFor }) {
   };
   const saveNote = () => {
     const t = note.trim().slice(0, 400);
-    if (t === (coach.note || "") && !noteUnsaved.current) return;
+    // Back to the note the server has: nothing is unsaved any more.
+    if (t === (coach.note || "")) { noteUnsaved.current = false; return; }
     save({ note: t }, { ...coach, note: t });
   };
   // Leaving the player while still in the box (some phones do not take focus

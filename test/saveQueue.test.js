@@ -118,10 +118,17 @@ describe("saveQueue", () => {
     expect(await second).toMatchObject({ ok: true, value: 2, newer: false });
   });
 
-  it("a send that throws at once is a failure, not a stuck queue", async () => {
-    const q = saveQueue(() => { throw new Error("no network"); });
+  it("a send that throws at once is a failure, not a stuck queue, and leaves no timer behind", async () => {
+    const q = saveQueue(() => { throw new Error("no network"); }, { timeoutMs: 20 });
     expect(await q.save(1)).toMatchObject({ ok: false, value: 1, newer: false });
     expect(q.pending()).toBe(false);
+    // A timer left running would give up on the save later, with nobody listening.
+    const loose = [];
+    const hear = (e) => loose.push(e);
+    process.on("unhandledRejection", hear);
+    await new Promise((r) => setTimeout(r, 60));
+    process.off("unhandledRejection", hear);
+    expect(loose).toEqual([]);
   });
 
   it("leaves kept to its caller", () => {
