@@ -83,6 +83,18 @@ describe("a weekday written with a date is part of the date", () => {
     expect(findRange("Sat 12 Dec 12 noon", today)).toMatchObject({ from: "2026-12-12", to: "2026-12-12" });
   });
 
+  it("a span's day never quietly drops a word left beside it either", () => {
+    // Each of these once read as the coming Saturday or Sunday, so "today to
+    // Sunday week" stopped on Sunday 13th and "first Saturday in January"
+    // began this Saturday.
+    expect(() => explicitRange("today", "Sunday week", today)).toThrow('What is the "week" in "sunday week"? Give the day as a date, like 19 Dec or 2026-12-19.');
+    expect(() => explicitRange("Saturday", "the Saturday after next", today)).toThrow('What is the "after" in "the saturday after next"?');
+    expect(() => explicitRange("first Saturday in January", "2027-01-31", today)).toThrow('What is the "first" in "first saturday in january"?');
+    // Words that only sit beside a day are fine.
+    expect(explicitRange("from Saturday", "until Sunday", today)).toMatchObject({ from: "2026-12-12", to: "2026-12-13" });
+    expect(explicitRange("Saturday morning", "Sunday arvo", today)).toMatchObject({ from: "2026-12-12", to: "2026-12-13" });
+  });
+
   it("a weekday with a day of the month needs \"the\", \"th\", or a number that can't be a time", () => {
     expect(findDay("Sat 9th", today).iso).toBe("2027-01-09");
     expect(findDay("Saturday the 9th", today).iso).toBe("2027-01-09");
@@ -162,6 +174,18 @@ describe("a day named twice, as an assistant fills in both event and date", () =
     expect(() => explicitRange("Sun Sat 19 Dec", "Sun 20 Dec", today)).toThrow("is a Saturday, not a Sunday");
   });
 
+  it("when every day word is a weekday alone, each is tried as the day with the others as words", () => {
+    // "Sun Valley" beside "Saturday": once only "sun" was tried as the day.
+    expect(findOneDay("vs Sun Valley Saturday", today).retries).toEqual([
+      { iso: "2026-12-13", matched: "sun", rest: "vs valley", weekday: 0, asWords: ["saturday"] },
+      { iso: "2026-12-12", matched: "saturday", rest: "vs valley", weekday: 6, asWords: ["sun"] }
+    ]);
+    // A weekday alone is also kept as a word to try, in case it's part of a name.
+    const ref = readEventRef("the Sun Valley game", today);
+    expect(ref).toMatchObject({ dayISO: "2026-12-13", words: ["valley"] });
+    expect(ref.alts).toMatchObject([{ dayISO: null, weekday: null, whole: ["sun"], words: ["valley"] }]);
+  });
+
   it("asks when they name different days, and never picks one", () => {
     expect(findOneDay("Saturday's game 2026-12-17", today).error).toBe("17 December 2026 is a Thursday, not a Saturday. Which day is it?");
     expect(findOneDay("tomorrow's training 2026-12-12", today).error).toBe('"tomorrow" is Fri 11 Dec, but "2026-12-12" is Sat 12 Dec. Which day is it?');
@@ -195,6 +219,16 @@ describe("spans of days", () => {
     expect(findDay("3 January 2026", today).iso).toBe("2026-01-03");
     expect(explicitRange("28 December 2026", "3 January 2027", today)).toMatchObject({ from: "2026-12-28", to: "2027-01-03" });
     expect(explicitRange(undefined, undefined, today)).toBeNull();
+  });
+
+  it("weeks other than this one are those weeks, or a question, never this week", () => {
+    // "Saturday week" and "the week after next" once listed this week.
+    expect(() => findRange("Saturday week", today)).toThrow('What is the "week" in "saturday week"?');
+    expect(findRange("the week after next", today)).toEqual({ from: "2026-12-21", to: "2026-12-27", label: "the week after next (Mon 21 Dec to Sun 27 Dec)" });
+    expect(findRange("next 3 weeks", today)).toMatchObject({ from: "2026-12-10", to: "2026-12-30" });
+    expect(findRange("next fortnight", today)).toMatchObject({ from: "2026-12-10", to: "2026-12-23" });
+    expect(() => findRange("rest of the week", today)).toThrow('Which days are "rest of the week"? Say "this week", "next week" or "the week after next", or give the first and last dates.');
+    expect(findRange("the week", today)).toMatchObject({ from: "2026-12-07", to: "2026-12-13", label: "this week" });
   });
 
   it("last weekend is the one before this one, whatever day it is", () => {

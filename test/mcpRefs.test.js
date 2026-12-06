@@ -639,16 +639,16 @@ describe("set_availability: one reply record, said once and said right", () => {
       expect(posts).toEqual([]);
     }
     const { reply } = replyAs(doc);
-    await expect(reply([{ player: "Sam S.", event: "game:z1", status: "out" }, { player: "Sam S.", event: "game:z2", status: "in" }])).rejects.toThrow("The site keeps one reply for Sam for both games of Round 30");
+    await expect(reply([{ player: "Sam S.", event: "game:z1", status: "out" }, { player: "Sam S.", event: "game:z2", status: "in" }])).rejects.toThrow("The site keeps one reply for Sam Smith for both games of Round 30");
   });
 
   it("two reasons for one reply record are a question; the same reason, or one left out, is sent once", async () => {
     const { posts, reply } = replyAs(DOC());
     await expect(reply([{ player: "Sam S.", event: "game:a", status: "out", reason: "Sick" }, { player: "Sam S.", event: "game:b", status: "out", reason: "Grandma's 80th" }]))
-      .rejects.toThrow("The site keeps one reply for Sam for both games of Round 9, so it holds one reason: \"Sick\" or \"Grandma's 80th\"?");
+      .rejects.toThrow("The site keeps one reply for Sam Smith for both games of Round 9, so it holds one reason: \"Sick\" or \"Grandma's 80th\"?");
     expect(posts).toEqual([]);
     const same = replyAs(DOC());
-    expect(await same.reply([{ player: "Sam S.", event: "game:a", status: "out", reason: "Sick" }, { player: "Sam S.", event: "game:b", status: "out", reason: "sick" }])).toContain("Sam: out (Sick) for Round 9");
+    expect(await same.reply([{ player: "Sam S.", event: "game:a", status: "out", reason: "Sick" }, { player: "Sam S.", event: "game:b", status: "out", reason: "sick" }])).toContain("Sam Smith: out (Sick) for Round 9");
     expect(same.posts).toEqual([{ kind: "game", id: "a", playerId: "p1", status: "out", reason: "Sick", teamSlug: "u9" }]);
     const one = replyAs(DOC());
     await one.reply([{ player: "Sam S.", event: "game:a", status: "out" }, { player: "Sam S.", event: "game:b", status: "out", reason: "Sick" }]);
@@ -661,11 +661,11 @@ describe("set_availability: one reply record, said once and said right", () => {
     // no other line says Saturday's reply wasn't changed.
     const { posts, reply } = replyAs(SPLIT(), { todayISO: "2026-12-13", nowHHMM: "07:00" });
     const text = await reply([{ player: "Sam S.", what: "game", from: "Sat 12 Dec", to: "Sun 13 Dec", status: "out", reason: "Sick" }]);
-    expect(text).toBe("Sam: out (Sick) for Round 9, McKain vs Lions, Sun 13 Dec 9:30am (one reply covers this and McKay vs Rovers, Sat 12 Dec 8:30am, which has already kicked off, so the reply on that game changes too).");
+    expect(text).toBe("Sam Smith: out (Sick) for Round 9, McKain vs Lions, Sun 13 Dec 9:30am (one reply covers this and McKay vs Rovers, Sat 12 Dec 8:30am, which has already kicked off, so the reply on that game changes too).");
     expect(posts).toEqual([{ kind: "game", id: "b", playerId: "p1", status: "out", reason: "Sick", teamSlug: "u9" }]);
     // Saturday's alone is still turned away, and said.
     const sat = replyAs(SPLIT(), { todayISO: "2026-12-13", nowHHMM: "07:00" });
-    await expect(sat.reply([{ player: "Sam S.", what: "game", from: "Sat 12 Dec", to: "Sat 12 Dec", status: "out" }])).rejects.toThrow("has already happened, so Sam's reply wasn't changed.");
+    await expect(sat.reply([{ player: "Sam S.", what: "game", from: "Sat 12 Dec", to: "Sat 12 Dec", status: "out" }])).rejects.toThrow("has already happened, so Sam Smith's reply wasn't changed.");
     expect(sat.posts).toEqual([]);
   });
 
@@ -673,12 +673,12 @@ describe("set_availability: one reply record, said once and said right", () => {
     // Saturday 10am: McKay kicked off at 8:30; the reply is for Sunday.
     const { reply } = replyAs(SPLIT(), { todayISO: "2026-12-12", nowHHMM: "10:00" });
     const text = await reply([{ player: "Sam S.", what: "game", from: "Sun 13 Dec", to: "Sun 13 Dec", status: "out" }]);
-    expect(text).toBe("Sam: out (Away) for Round 9, McKain vs Lions, Sun 13 Dec 9:30am (one reply covers this and McKay vs Rovers, Sat 12 Dec 8:30am, which has already kicked off, so the reply on that game changes too).");
+    expect(text).toBe("Sam Smith: out (Away) for Round 9, McKain vs Lions, Sun 13 Dec 9:30am (one reply covers this and McKay vs Rovers, Sat 12 Dec 8:30am, which has already kicked off, so the reply on that game changes too).");
   });
 
   it("doesn't ask which day's game of a split round, as both are one reply", async () => {
     const { posts, reply } = replyAs(SPLIT());
-    expect(await reply([{ player: "Sam S.", event: "Round 9", status: "in" }])).toContain("Sam: in for Round 9, McKay vs Rovers, Sat 12 Dec 8:30am (one reply covers this and McKain vs Lions, Sun 13 Dec 9:30am).");
+    expect(await reply([{ player: "Sam S.", event: "Round 9", status: "in" }])).toContain("Sam Smith: in for Round 9, McKay vs Rovers, Sat 12 Dec 8:30am (one reply covers this and McKain vs Lions, Sun 13 Dec 9:30am).");
     expect(posts).toEqual([{ kind: "game", id: "a", playerId: "p1", status: "in", teamSlug: "u9" }]);
     // On Sunday morning, the one still to come.
     const sun = replyAs(SPLIT(), { todayISO: "2026-12-13", nowHHMM: "07:00" });
@@ -719,6 +719,12 @@ describe("set_availability: one reply record, said once and said right", () => {
     const text = await one.reply([{ player: "my kids", event: "game:a", status: "out" }]);
     expect(text).toContain("Mia R. isn't playing then: their guest dates start Mon 14 Dec.");
     expect(one.posts.map((p) => [p.id, p.playerId])).toEqual([["a", "p1"]]);
+    // Two children with one first name are told apart by their full names
+    // (Sam S. is in Winterfest's squad, Sam T. isn't).
+    const twins = DOC();
+    twins.fixtures.push({ id: "x", round: 10, dateISO: "2026-12-26", time: "08:00", opponent: "Hawks", status: "upcoming" });
+    await expect(replyAs(twins, { todayISO: "2026-12-14", own: ["p1", "p2"] }).reply([{ player: "my kids", event: "next game", status: "in" }]))
+      .rejects.toThrow("for Sam S. it's Winterfest · Round 2 vs Bulls, Sun 20 Dec 8am (ref game:w); for Sam T. it's Round 10 vs Hawks, Sat 26 Dec 8am (ref game:x).");
     // The same next game for both is one reply each, as before.
     const same = replyAs(DOC(), { own: ["p1", "p3"] });
     await same.reply([{ player: "my kids", event: "next game", status: "in" }]);
@@ -735,5 +741,155 @@ describe("a side, as an assistant may send it", () => {
       expect(pickGame(doc, pair, side, "2026-12-10").game?.id, side).toBe(id);
     }
     for (const side of ["McKain 8:30", "Oxley", "11am"]) expect(pickGame(doc, pair, side, "2026-12-10").error, side).toContain("Which one?");
+  });
+});
+
+describe("words that name a game: grounds, sides and opponents", () => {
+  const T = at("2026-12-10");
+  // Round 9 at Field 4C this Saturday, Round 10 at Field 1, Round 12 at Field 9.
+  const GROUNDS = () => ({
+    ...DOC(),
+    fixtures: [
+      { id: "f1", round: 9, dateISO: "2026-12-12", time: "08:30", opponent: "Rovers", venue: "Perry Park – Field 4C", homeAway: "H", status: "upcoming" },
+      { id: "f2", round: 10, dateISO: "2026-12-19", time: "08:30", opponent: "Lions", venue: "Oxley – Field 1", homeAway: "A", status: "upcoming" },
+      { id: "f6", round: 12, dateISO: "2027-01-16", time: "08:30", opponent: "Eagles", venue: "Perry Park – Field 9", status: "upcoming" }
+    ]
+  });
+  it("a number is a ground's number, not a round's", () => {
+    // "Field 9" once matched "Round 9", so the reply went to this Saturday's
+    // game at Field 4C; "Field 1" matched Rounds 1 and 10 to 19 and asked.
+    expect(findEvent(GROUNDS(), { event: "the Field 9 game" }, T).group.games[0].id).toBe("f6");
+    expect(findEvent(GROUNDS(), { event: "Perry Park Field 9" }, T).group.games[0].id).toBe("f6");
+    expect(findEvent(GROUNDS(), { event: "Field 1" }, T).group.games[0].id).toBe("f2");
+    // A round is still read as a round.
+    expect(findEvent(GROUNDS(), { event: "Round 9" }, T).group.games[0].id).toBe("f1");
+  });
+  it("\"(home)\" or \"(away)\" as the schedule prints it, and a possessive side, read back", () => {
+    expect(findEvent(GROUNDS(), { event: "Round 9 vs Rovers (home)", date: "Sat 12 Dec" }, T).group.games[0].id).toBe("f1");
+    expect(findEvent(GROUNDS(), { event: "Round 10 vs Lions (away)" }, T).group.games[0].id).toBe("f2");
+    expect(findEvent(DOC(), { event: "McKay's game", date: "Sat 12 Dec" }, T).game.id).toBe("a");
+  });
+  it("an opponent or side in the words picks that game of a pair or a carnival", () => {
+    // These once asked to "say the opponent", which had been said.
+    const pair = findEvent(DOC(), { event: "the Lions game on Saturday" }, T);
+    expect(pair.group.games.map((f) => f.id)).toEqual(["a", "b"]);
+    expect(pair.game.id).toBe("b");
+    const carnival = findEvent(DOC(), { event: "Souths game Sunday" }, T);
+    expect(carnival.group.s.id).toBe("carn");
+    expect(carnival.game.id).toBe("k2");
+    // Words that fit both games leave the choice to the side or a question.
+    expect(findEvent(DOC(), { event: "Saturday game" }, T).game).toBeUndefined();
+  });
+  it("a weekday inside an opponent's name is a word, with the day said or not", () => {
+    // "Sun Valley" with "Saturday" once asked whether it was Saturday or
+    // Sunday, and "the Sun Valley game" looked for a game on Sunday.
+    const doc = DOC();
+    doc.fixtures = doc.fixtures.map((f) => (f.id === "a" ? { ...f, opponent: "Sun Valley" } : f));
+    for (const ref of [{ event: "vs Sun Valley", date: "Saturday" }, { event: "vs Sun Valley", date: "Sat" }, { event: "Sun Valley Saturday" }, { event: "the Sun Valley game" }]) {
+      expect(findEvent(doc, ref, T).game?.id, JSON.stringify(ref)).toBe("a");
+    }
+  });
+  it("\"date to be confirmed\" names a game with no date, never a dated one against the same team", () => {
+    // A friendly vs Rovers with no date yet, beside Saturday's Round 9 vs Rovers.
+    const doc = DOC();
+    doc.fixtures = doc.fixtures.map((f) => (f.id === "a" ? { ...f, venue: "Perry Park" } : f));
+    doc.fixtures.push({ id: "u9", opponent: "Rovers", venue: "Logan Fields", status: "upcoming" });
+    const name = groupName(doc, findEvent(doc, { event: "game:u9" }, T).group, T.todayISO);
+    expect(name).toBe("vs Rovers, date to be confirmed");
+    expect(groupRef(findEvent(doc, { event: name }, T).group)).toBe("game:u9");
+    expect(groupRef(findEvent(doc, { event: "the Rovers game at Logan" }, T).group)).toBe("game:u9");
+    expect(findEvent(doc, { event: name, date: "Sat 12 Dec" }, T).error).toBe("That names a game whose date is to be confirmed, and Sat 12 Dec too. Which is it?");
+  });
+});
+
+describe("a side, by letter or number", () => {
+  const T = at("2026-12-10");
+  it("a bare number could be a kick-off hour, so it's asked about, not matched to a ground", () => {
+    const doc = DOC();
+    doc.fixtures = doc.fixtures.map((f) => (f.id === "a" ? { ...f, venue: "Perry Park – Field 9" } : f.id === "b" ? { ...f, venue: "Perry Park – Field 2" } : f));
+    const pair = findEvent(doc, { event: "Saturday game" }, T).group;
+    // "9" once picked McKay's game at Field 9, though McKain kick off at 9:30.
+    for (const side of ["9", "2"]) expect(pickGame(doc, pair, side, T.todayISO).error, side).toContain("Which one?");
+    expect(pickGame(doc, pair, "Field 9", T.todayISO).game.id).toBe("a");
+    expect(pickGame(doc, pair, "9:30", T.todayISO).game.id).toBe("b");
+  });
+  it("sides called A and B are named by their letter", () => {
+    // "A" was dropped as a little word, and "B" fitted the start of "Bulls".
+    const doc = DOC();
+    doc.team.sides = ["A", "B"];
+    doc.fixtures = doc.fixtures.map((f) => (f.id === "a" ? { ...f, side: "A", opponent: "Bulls" } : f.id === "b" ? { ...f, side: "B", opponent: "Hawks" } : f));
+    const pair = findEvent(doc, { event: "Saturday game" }, T).group;
+    for (const [side, id] of [["A", "a"], ["B", "b"], ["the A side", "a"], ["B side", "b"], ["Bulls", "a"]]) {
+      expect(pickGame(doc, pair, side, T.todayISO).game?.id, side).toBe(id);
+    }
+  });
+});
+
+describe("\"my kids\" for a parent who plays too", () => {
+  const players = [{ id: "p1", name: "Sam S." }, { id: "p3", name: "Mia R." }, { id: "m1", name: "Kim K." }];
+  const family = { own: ["p1", "m1"], selfIds: ["m1"] };
+  it("are the children, not the parent; \"us\" and \"my family\" include the parent", () => {
+    // "my kids" once marked the parent out of their own game too.
+    for (const words of ["my kids", "the kids", "both kids", "my children", "all my kids"]) {
+      expect(findPlayers(players, words, family).players.map((p) => p.id), words).toEqual(["p1"]);
+    }
+    for (const words of ["us", "my family", "all of us"]) {
+      expect(findPlayers(players, words, family).players.map((p) => p.id), words).toEqual(["p1", "m1"]);
+    }
+    expect(findPlayers(players, "my kids", { own: ["m1"], selfIds: ["m1"] }).error).toBe("This login has no children on that team. Say the player's name.");
+  });
+});
+
+describe("set_availability: what has already started, and what a reply changes", () => {
+  // McKain's Round 9 game moved to Sunday; no carnival that weekend.
+  const SPLIT = () => {
+    const doc = DOC();
+    doc.fixtures = doc.fixtures.filter((f) => !f.carnivalId).map((f) => (f.id === "b" ? { ...f, dateISO: "2026-12-13" } : f));
+    doc.sessions = doc.sessions.filter((s) => s.id !== "carn");
+    return doc;
+  };
+  it("two answers for a split round are a question even once one day has passed", async () => {
+    // Sunday 7am. Saturday's "out" was once dropped as past, and "in" sent
+    // for both games with nothing said about Saturday.
+    const sun = { todayISO: "2026-12-13", nowHHMM: "07:00" };
+    const { posts, reply } = replyAs(SPLIT(), sun);
+    await expect(reply([{ player: "Sam S.", event: "Sat 12th game", status: "out", reason: "Sick" }, { player: "Sam S.", event: "Sun 13th game", status: "in" }]))
+      .rejects.toThrow("The site keeps one reply for Sam Smith for both games of Round 9, so it can't be out for one and in for the other. Which should it be?");
+    expect(posts).toEqual([]);
+    // The same answer for both is sent once, on Sunday's game.
+    const same = replyAs(SPLIT(), sun);
+    expect(await same.reply([{ player: "Sam S.", event: "Sat 12th game", status: "out", reason: "Sick" }, { player: "Sam S.", event: "Sun 13th game", status: "out", reason: "Sick" }]))
+      .toBe("Sam Smith: out (Sick) for Round 9, McKain vs Lions, Sun 13 Dec 9:30am (one reply covers this and McKay vs Rovers, Sat 12 Dec 8:30am, which has already kicked off, so the reply on that game changes too).");
+    expect(same.posts).toEqual([{ kind: "game", id: "b", playerId: "p1", status: "out", reason: "Sick", teamSlug: "u9" }]);
+  });
+  it("a span from today leaves alone what has already finished today, and says so", async () => {
+    // Thursday 7:30pm: training finished at 6:30. Once marked out of the
+    // session he'd been at.
+    const { posts, reply } = replyAs(DOC(), { todayISO: "2026-12-10", nowHHMM: "19:30" });
+    const text = await reply([{ player: "Sam S.", what: "training", from: "today", to: "2026-12-17", status: "out", reason: "Broke his arm at training" }]);
+    expect(text).toContain("Training, Thu 10 Dec 5:30pm has already finished today, so Sam Smith's reply for it wasn't changed. To change it too, name it on its own (ref session:t@2026-12-10).");
+    expect(posts.map((p) => p.occ)).toEqual(["2026-12-17"]);
+    // Named on its own, it's changed.
+    const own = replyAs(DOC(), { todayISO: "2026-12-10", nowHHMM: "19:30" });
+    await own.reply([{ player: "Sam S.", event: "session:t@2026-12-10", status: "out" }]);
+    expect(own.posts.map((p) => p.occ)).toEqual(["2026-12-10"]);
+  });
+  it("a span from today leaves alone a game under way", async () => {
+    const doc = DOC();
+    doc.fixtures = doc.fixtures.filter((f) => f.id !== "b");
+    const { posts, reply } = replyAs(doc, { todayISO: "2026-12-12", nowHHMM: "09:00" });
+    const text = await reply([{ player: "Sam S.", what: "game", from: "today", to: "2026-12-20", status: "out", reason: "Injured" }]);
+    expect(text).toContain("Round 9 vs Rovers, Sat 12 Dec 8:30am has already started today, so Sam Smith's reply for it wasn't changed. To change it too, name it on its own (ref game:a).");
+    expect(posts.map((p) => p.id)).not.toContain("a");
+  });
+  it("a reply for one day of a split round says when it changes the answer given for the other day", async () => {
+    // Saturday's "in" was replaced by Sunday's "out" with nothing said.
+    const doc = SPLIT();
+    doc.fixtures = doc.fixtures.map((f) => (f.round === 9 ? { ...f, availability: { p1: { status: "in" } } } : f));
+    const { reply } = replyAs(doc);
+    expect(await reply([{ player: "Sam S.", event: "Sun 13th", status: "out", reason: "Party" }]))
+      .toBe("Sam Smith: out (Party) for Round 9, McKain vs Lions, Sun 13 Dec 9:30am (one reply covers this and McKay vs Rovers, Sat 12 Dec 8:30am). Sam Smith's reply was In; it's now Out (Party) for both games of Round 9.");
+    // The same answer again has nothing more to say.
+    expect(await replyAs(doc).reply([{ player: "Sam S.", event: "Sun 13th", status: "in" }])).not.toContain("reply was");
   });
 });

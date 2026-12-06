@@ -767,3 +767,93 @@ describe("a schedule for some players", () => {
     expect(nobody.text).toBe('There\'s no player called "Zed" on the team.');
   });
 });
+
+describe("two teams, when one team's game has already started", () => {
+  it("asks which team, passing on the started team's choices, and writes nothing", async () => {
+    // Saturday 9am: U8 kicked off at 8:30, U10 plays at 10. The fruit once
+    // went to U10's game with no question.
+    vi.setSystemTime(Date.parse("2026-12-11T23:00:00Z"));
+    memberships.set("mum@example.com", [
+      { teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p1", playerName: "Sam S." },
+      { teamSlug: "u10", teamName: "U10 Red", role: "parent", playerId: "q2", playerName: "Ava K." }
+    ]);
+    const { call, store } = await setup({ docs: { u8: U8(), u10: U10() } });
+    const r = await call("set_duty", { event: "Saturday", duty: "fruit", action: "take" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toBe("That matches on more than one team: U8 White: Round 9 vs Rovers, Sat 12 Dec 8:30am (ref game:f1) or Round 10, Sat 19 Dec: McKay vs Lions 8:30am and McKain vs Tigers 9:30am (ref game:f2); U10 Red: Round 3 vs Bulls, Sat 12 Dec 10am (ref game:g1). Which team? Name it, with the event's ref.");
+    expect((await store.getData("u10")).fixtures[0].fruit).toBe("");
+    expect((await store.getData("u8")).fixtures.filter((f) => f.fruit)).toEqual([]);
+  });
+});
+
+describe("duties by the words people use", () => {
+  const duties = async (store) => (await store.getData("u8")).fixtures.flatMap((f) => [f.fruit && `${f.id}.fruit=${f.fruit}`, f.gk && `${f.id}.gk=${f.gk}`].filter(Boolean));
+
+  it("an opponent in the event's words picks that game of a pair", async () => {
+    // It once asked to "say the opponent", which had been said.
+    const { call, store } = await setup({ email: "coach@example.com" });
+    const r = await call("set_duty", { event: "the Tigers game on Sat 19 Dec", duty: "gk", action: "assign", player: "Levi" });
+    expect(r.isError).toBe(false);
+    // One full stop after a name that ends in one.
+    expect(r.text).toBe("In goal for Sat 19 Dec vs Tigers (McKain) 9:30am is now Levi H. The planner's first keeper is set to match.");
+    expect(await duties(store)).toEqual(["f3.gk=p3"]);
+  });
+
+  it("sides called A and B are named by their letter, with a ref too", async () => {
+    const doc = U8();
+    doc.team.sides = ["A", "B"];
+    doc.fixtures = doc.fixtures.map((f) => (f.id === "f2" ? { ...f, side: "A", opponent: "Bulls" } : f.id === "f3" ? { ...f, side: "B", opponent: "Hawks" } : f));
+    const { call, store } = await setup({ email: "coach@example.com", docs: { u8: doc } });
+    expect((await call("set_duty", { event: "Sat 19 Dec", side: "A", duty: "fruit", action: "assign", player: "Mia" })).isError).toBe(false);
+    expect((await call("set_duty", { event: "game:f2", side: "B", duty: "gk", action: "assign", player: "Levi" })).text).toContain("Which one?");
+    expect((await call("set_duty", { event: "game:f3", side: "B", duty: "gk", action: "assign", player: "Levi" })).isError).toBe(false);
+    expect(await duties(store)).toEqual(["f2.fruit=p2", "f3.gk=p3"]);
+  });
+
+  it("players who share a display name are told apart by their full names", async () => {
+    memberships.set("cp@example.com", [U8_COACH, { teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p6", playerName: "Tom N." }]);
+    const doc = withPlayers(U8(), { id: "p6", name: "Tom N.", surname: "Nguyen", number: 11, parentEmails: ["cp@example.com"] }, { id: "p7", name: "Tom N.", surname: "Ng", number: 12, parentEmails: [] });
+    const { call, store } = await setup({ email: "cp@example.com", docs: { u8: doc } });
+    expect((await call("set_availability", { replies: [{ player: "Tom Ng", event: "Saturday", status: "out", reason: "Sick" }] })).text).toBe("Tom Ng: out (Sick) for Round 9 vs Rovers, Sat 12 Dec 8:30am.");
+    expect((await call("set_duty", { action: "assign", duty: "fruit", event: "Saturday", player: "Tom Ng" })).text).toBe("Fruit for Sat 12 Dec vs Rovers 8:30am is now Tom Ng's family.");
+    expect((await call("set_duty", { action: "hand_back", duty: "fruit", event: "Saturday" })).text).toBe("Fruit for Sat 12 Dec vs Rovers 8:30am is Tom Ng's family's, not yours. To empty it anyway, a coach uses action clear.");
+    expect((await call("set_duty", { action: "assign", duty: "gk", event: "Saturday", player: "Tom Nguyen" })).text).toBe("In goal for Sat 12 Dec vs Rovers 8:30am is now Tom Nguyen. The planner's first keeper is set to match.");
+    expect(await duties(store)).toEqual(["f1.fruit=p7", "f1.gk=p6"]);
+  });
+
+  it("asks which child with \"or\", and reads \"me\" from a parent who doesn't play as the family", async () => {
+    memberships.set("mum@example.com", [
+      { teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p1", playerName: "Sam S." },
+      { teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p3", playerName: "Levi H." }
+    ]);
+    const mum = await setup();
+    expect((await mum.call("set_duty", { action: "take", duty: "fruit", event: "Saturday" })).text).toBe("For which child: Sam or Levi?");
+    // "Put me down for fruit" from Mia's dad was once refused: he isn't a player.
+    memberships.set("dad@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p2", playerName: "Mia T." }]);
+    const dad = await setup({ email: "dad@example.com" });
+    const r = await dad.call("set_duty", { action: "take", duty: "fruit", event: "Saturday", player: "me" });
+    expect(r.text).toBe("Fruit for Sat 12 Dec vs Rovers 8:30am is now Mia T.'s family.");
+    expect(await duties(dad.store)).toEqual(["f1.fruit=p2"]);
+  });
+});
+
+describe("a parent who plays too", () => {
+  it("isn't one of \"my kids\", in a reply or a duty", async () => {
+    memberships.set("mum@example.com", [
+      { teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p1", playerName: "Sam S." },
+      { teamSlug: "u10", teamName: "U10 Red", role: "parent", playerId: "q2", playerName: "Ava K." },
+      { teamSlug: "u10", teamName: "U10 Red", role: "player", playerId: "q5", playerName: "Kim K." }
+    ]);
+    const u10 = withPlayers(U10(), { id: "q5", name: "Kim K.", number: 1, parentEmails: [] });
+    const { call, store } = await setup({ docs: { u8: U8(), u10 } });
+    // Kim was once marked out of her own game too.
+    const r = await call("set_availability", { replies: [{ player: "my kids", event: "Saturday", status: "out", reason: "Wedding" }] });
+    expect(r.isError).toBe(false);
+    expect(Object.keys((await store.getData("u10")).fixtures[0].availability)).toEqual(["q2"]);
+    expect((await store.getData("u8")).fixtures.find((f) => f.id === "f1").availability.p1.status).toBe("out");
+    // "Which child: Ava and Kim?" once; Ava is the only child there.
+    const take = await call("set_duty", { action: "take", duty: "fruit", event: "Saturday", team: "U10" });
+    expect(take.text).toBe("Fruit for Sat 12 Dec vs Bulls 10am is now Ava K.'s family.");
+    expect((await store.getData("u10")).fixtures[0].fruit).toBe("q2");
+  });
+});
