@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, act } from "@testing-library/react";
 import TeamWizard from "@/components/TeamWizard";
+import { COMP as MJ_COMP } from "./helpers/majestriPage";
 
 // Leaving the team form in Club admin with changes in it. Edit on another team
 // (or on the same team, which starts the form again) and Open (which leaves the
@@ -19,7 +20,9 @@ const ROVERS = { slug: "u10-rovers", name: "Riverside U10 Rovers", ageGroup: "U1
 // A team whose season's draw is on Squadi, saved from its link (the list gives the team's id as a number).
 const SQ = "https://registration.squadi.com/liveScoreSeasonFixture?organisationKey=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee&yearId=8&competitionUniqueKey=11111111-2222-4333-8444-555555555555&divisionId=20001&teamId=300001";
 const HERONS = { slug: "u11-herons", name: "Riverside U11 Herons", ageGroup: "U11", password: "heron-code-3", calendarKey: "k3", coachEmails: [], source: "stored",
-  squadi: { competitionId: "777", divisionId: "20001", teamId: 300001, link: SQ } };
+  squadi: { competitionId: "777", divisionId: "20001", teamId: 300001, link: SQ },
+  // And a competition on Majestri, whose read brings back the competition's teams.
+  competitions: [{ id: "cmaj001", name: "Winter Fives", majestri: { url: MJ_COMP, team: "Riverside Rockets", teamId: "7001" }, link: MJ_COMP }] };
 
 let saves, teams, logoAnswer;
 beforeEach(() => {
@@ -30,6 +33,10 @@ beforeEach(() => {
   fitLogo.mockImplementation(async () => FITTED);
   global.fetch = vi.fn((url, opts = {}) => {
     const method = opts.method || "GET";
+    if (String(url).includes("/api/feed-link") && JSON.parse(opts.body).link.startsWith(MJ_COMP)) {
+      return Promise.resolve({ ok: true, json: async () => ({ ok: true, provider: "majestri", link: MJ_COMP, majestri: { url: MJ_COMP, team: "Riverside Rockets", teamId: "7001" },
+        found: { competition: "Winter Fives 2031", division: "Under 9 Mixed", season: "2031", teams: ["Riverside Rockets", "Valley Vipers"], games: 9, ours: "Riverside Rockets", ourGames: 5 } }) });
+    }
     if (String(url).includes("/api/feed-link")) {
       return Promise.resolve({ ok: true, json: async () => ({ ok: true, provider: "squadi", link: SQ, squadi: { competitionId: "777", divisionId: "20001", teamId: 300001 },
         found: { competition: "Metro Winter League", division: "Under 11", team: "Riverside FC U11 Herons", games: 3 } }) });
@@ -218,6 +225,15 @@ describe("TeamWizard — leaving a form with changes in it", () => {
     fireEvent.click(button(`Edit ${HERONS.name}`));
     fireEvent.click(button("Read link for Squadi"));
     await screen.findByText(/3 games found/);
+    fireEvent.click(button(`Edit ${ROVERS.name}`));
+    expect(asked()).toEqual([]);
+  });
+
+  it("reading a saved competition's link again, which brings back its teams, is not a change", async () => {
+    await open();
+    fireEvent.click(button(`Edit ${HERONS.name}`));
+    fireEvent.click(button("Read link for Winter Fives"));
+    await screen.findByText(/5 games found/);
     fireEvent.click(button(`Edit ${ROVERS.name}`));
     expect(asked()).toEqual([]);
   });
