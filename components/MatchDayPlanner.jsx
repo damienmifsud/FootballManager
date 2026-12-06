@@ -148,9 +148,6 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, pl
   // What the planner showed when it opened (as JSON), until something is
   // sent: closing straight away must not send a save no edit caused.
   const openJsonRef = useRef(undefined);
-  // The plan as opened while its save is out, moved on if the clock stops
-  // itself meanwhile: what counts as unchanged if that save is not kept.
-  const openingOutRef = useRef(null);
   // The clock stopping itself at full time: { from, to } timer objects.
   const autoStopRef = useRef(null);
   // Block-1 keeper as of the last save (seeded from the plan the planner opened
@@ -301,7 +298,6 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, pl
       const before = JSON.stringify({ ...payload, timer: stop.from });
       if (before === lastSavedRef.current) lastSavedRef.current = json;
       if (before === openJsonRef.current) openJsonRef.current = json;
-      if (before === openingOutRef.current) openingOutRef.current = json;
     }
     if (json === lastSavedRef.current) {
       pendingSaveRef.current = null;
@@ -317,7 +313,6 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, pl
       retryRef.current = null;
       const opening = openJsonRef.current === json; // the save made on opening, with no edit
       openJsonRef.current = null; // from here on, any difference is an edit
-      openingOutRef.current = opening ? json : null;
       lastSavedRef.current = json;
       sentJsonRef.current = json;
       const changed = gkFirst !== gkBaseRef.current;
@@ -342,20 +337,17 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, pl
           setSavedTick((x) => x + 1);
           return;
         }
-        // Not kept. A keeper change in it is still to be sent.
+        // Not kept. What is shown, unless edited since: this plan, or this plan
+        // with the clock stopped (nothing else moves lastSavedRef meanwhile).
+        const shown = lastSavedRef.current;
+        // A keeper change in it is still to be sent.
         lastSavedRef.current = keptJsonRef.current;
         gkBaseRef.current = keptGkRef.current;
         if (gkFirst !== keptGkRef.current && format.hasGK) pendingGkRef.current = gkFirst;
         if (kept === null) { lastSavedRef.current = json; setNotSaved({ why: "read only" }); return; }
         // The opening save, with no edit: put back quietly, never sent again,
         // and what is shown counts as saved (a clock that stops itself sends nothing).
-        if (opening) {
-          const shown = openingOutRef.current ?? json;
-          openingOutRef.current = null;
-          openJsonRef.current = shown;
-          lastSavedRef.current = shown;
-          return;
-        }
+        if (opening) { openJsonRef.current = shown; lastSavedRef.current = shown; return; }
         if (typeof kept === "string") { lastSavedRef.current = json; setNotSaved({ why: "refused", reason: kept }); return; }
         // Send it again after a wait, or with the next edit, or on closing,
         // whichever comes first; and say so meanwhile.
