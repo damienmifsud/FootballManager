@@ -1,12 +1,21 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vitest";
+import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react";
 import App from "@/components/Dashboard";
 import { isoLocal, fmtDate } from "@/lib/dashboardData";
 import { signOut } from "next-auth/react";
 
 // The Viewing-as sheet's Sign out calls Auth.js's signOut; under test it just records the call.
 vi.mock("next-auth/react", () => ({ signOut: vi.fn().mockResolvedValue(undefined) }));
+
+// "Today" is pinned for the whole file, before any date below is worked out:
+// 17 June 2026, mid-season. Left to the real clock, the trainings and
+// carnivals placed a few days ahead fell outside the calendar-year season
+// from 22 December to 2 January, and a run that crossed midnight compared
+// dates worked out on two different days. Only Date is pinned: waitFor, the save delays and every timer
+// still run in real time.
+vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 5, 17, 12, 0, 0)); });
+afterAll(() => { vi.useRealTimers(); });
 
 // Component-level tests for the Dashboard App: data loading via window.storage,
 // the sample-data fallback, tab navigation, and the coach-mode PIN gate. These
@@ -103,6 +112,8 @@ describe("App — coach-mode PIN gate", () => {
     render(<App />);
     await expectChip("Parent");
     await openChip();
+    // The sheet's rows wait for /api/me's answer.
+    await screen.findByText("Sign in to respond");
     expect(screen.getByText("Coach mode, and who replies from this device.")).toBeTruthy();
     expect(screen.queryByText("Team settings")).toBeNull(); // coach-only row hidden in the parent view
     expect(document.querySelectorAll(".hs-label").length).toBe(0); // no "This team" / "You" sections without their rows
@@ -123,7 +134,7 @@ describe("App — coach-mode PIN gate", () => {
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team: { name: "Test FC", division: "Div 1", ageGroup: "U8", coachPin: "1234" } })) });
     render(<App />);
     await openChip();
-    fireEvent.click(screen.getByText("Coach mode"));
+    fireEvent.click(await screen.findByText("Coach mode"));
     expect(await screen.findByText("Coach PIN")).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "0000" } });
     fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
@@ -371,6 +382,7 @@ describe("App — account-mode roles (/api/me)", () => {
     meFetch(account({ email: "club@club.com", clubAdmin: true }));
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
+    await expectChip("Coach");
     await openChip();
     expect(screen.queryByText(/Create a team/)).toBeNull();
     expect(screen.getByRole("link", { name: /^Club admin/ }).getAttribute("href")).toBe("/admin");
@@ -427,7 +439,7 @@ describe("App — account-mode roles (/api/me)", () => {
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
     await openChip();
-    fireEvent.click(screen.getByText("Sign in to respond"));
+    fireEvent.click(await screen.findByText("Sign in to respond"));
     expect(await screen.findByText("Who's responding?")).toBeTruthy();
     fireEvent.click(screen.getByText("Sam Smith"));
     await waitFor(() => expect(document.querySelector(".ov")).toBeNull());
@@ -878,6 +890,54 @@ describe("Match day card (D2)", () => {
     expect(await screen.findByRole("button", { name: "Close" })).toBeTruthy(); // the read-only planner view
   });
 
+  // A parent with the live lineup open follows the game: the dashboard
+  // re-fetches the plan while it is open (lib/liveGame followPlans).
+  describe("following a live game", () => {
+    const plan = { subTimes: [], assignments: [{ r0c0: "p1" }, {}], timer: { running: false, elapsed: 300, anchorTs: null }, score: { us: 0, them: 0 }, updatedAt: 1 };
+    const dataCalls = () => fetch.mock.calls.filter((c) => String(c[0]).includes("/api/data")).length;
+    const serve = (doc, score) => {
+      const fresh = { ...doc, team: { ...doc.team, name: "RENAMED" }, fixtures: [{ ...doc.fixtures[0], plan: { ...plan, score, updatedAt: 2 } }] };
+      fetch.mockImplementation(async (url) => (String(url).includes("/api/data") ? { ok: true, json: async () => fresh } : { ok: false, json: async () => ({}) }));
+    };
+
+    it("re-fetches the plan when the view opens and when they come back to the page, and stops when it closes", async () => {
+      const doc = makeData({ players, fixtures: [fixture({ plan })] });
+      storage.get.mockResolvedValue({ value: JSON.stringify(doc) });
+      serve(doc, { us: 2, them: 1 });
+      const { container } = render(<App />);
+      await waitForLoaded();
+      fireEvent.click(screen.getByText("Results"));
+      fireEvent.click(container.querySelector(".mrow"));
+      expect(dataCalls()).toBe(0); // nothing while the live lineup is closed
+      fireEvent.click(await screen.findByText("Live lineup"));
+      // The score they loaded with was 0-0; the coach has logged three goals since.
+      expect(await screen.findByLabelText(/^Score: .* 2, .* 1$/)).toBeTruthy();
+      expect(dataCalls()).toBe(1);
+      expect(fetch.mock.calls.find((c) => String(c[0]).includes("/api/data"))[1]).toEqual({ cache: "no-store" });
+      // Only the plan is taken: the rest of their screen is left alone.
+      expect(screen.queryByText(/RENAMED/i)).toBeNull();
+      document.dispatchEvent(new Event("visibilitychange"));
+      await waitFor(() => expect(dataCalls()).toBe(2));
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      document.dispatchEvent(new Event("visibilitychange"));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(dataCalls()).toBe(2);
+    });
+
+    it("never refreshes a coach's planner from the server", async () => {
+      const doc = makeData({ players, fixtures: [fixture({ plan })] });
+      storage.get.mockResolvedValue({ value: JSON.stringify(doc) });
+      serve(doc, { us: 2, them: 1 });
+      const { container } = render(<App />);
+      const card = await openCard(container);
+      fireEvent.click(card);
+      expect(await screen.findByRole("button", { name: "Close" })).toBeTruthy();
+      document.dispatchEvent(new Event("visibilitychange"));
+      await new Promise((r) => setTimeout(r, 50));
+      expect(dataCalls()).toBe(0);
+    });
+  });
+
   it("parents get no link at all when there is no plan yet", async () => {
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ players, fixtures: [fixture()] })) });
     const { container } = render(<App />);
@@ -1107,6 +1167,210 @@ describe("Settings — match format autosave", () => {
     await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy(), { timeout: 2500 });
     expect(bodyOf("/api/team-settings").matchFormat.formation).toBe("3-2-1");
     await waitFor(() => expect(screen.getByRole("button", { name: "3-2-1" }).className).toContain("act"));
+  });
+});
+
+// One save is out at a time, and its answer never undoes a choice made since.
+// Every save here is held open until the test lets it go (or fails it).
+describe("Settings — match format, a choice made while a save is out", () => {
+  // gates: one per save, to answer or fail it. kept: what the stand-in server
+  // keeps, in the order the saves are answered. read: answers the page has read.
+  let gates, kept, read;
+  const holdSaves = () => {
+    gates = []; kept = []; read = 0;
+    fetch.mockImplementation((url, init) => {
+      if (!String(url).includes("/api/team-settings")) return Promise.resolve({ ok: false, json: async () => ({}) });
+      const body = JSON.parse(init.body);
+      return new Promise((resolve) => gates.push({
+        answer: (team = body) => { kept.push(team.matchFormat); resolve({ ok: true, json: async () => { read += 1; return { ok: true, team }; } }); },
+        fail: () => resolve({ ok: false, status: 500, json: async () => { read += 1; return {}; } })
+      }));
+    });
+  };
+  // Waits until the page has read n answers, then lets it draw.
+  const answered = async (n) => { await waitFor(() => expect(read).toBe(n)); await act(async () => {}); };
+  const back = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(screen.queryByText("Match format")).toBeNull());
+  };
+  const reopen = async () => { await openSettings(); await screen.findByText("Match format"); };
+  const sent = () => fetch.mock.calls.filter((c) => String(c[0]).includes("/api/team-settings")).map((c) => JSON.parse(c[1].body).matchFormat);
+  const lit = (name) => screen.getByRole("button", { name }).className.split(" ").some((c) => c === "act" || c === "sel");
+  const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+  const openFormat = async () => {
+    holdSaves();
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) }); // U8: 7v7, 2 halves
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    await screen.findByText("Match format");
+  };
+  // 9v9 is tapped and its save is out; then 4 quarters is tapped.
+  const twoChoices = async () => {
+    await openFormat();
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
+  };
+
+  it("the answer leaves the newer choice on the screen, says nothing yet, and the newer choice goes next with both in it", async () => {
+    await twoChoices();
+    // Not sent while the first is out, even once its own half second is up.
+    await pause(700);
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toMatchObject({ playersOnField: 9, periods: 2 });
+    await act(async () => { gates[0].answer(); });
+    // The 9v9 answer still says 2 halves: the screen keeps 4 quarters, and "Saved" waits for it.
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect([lit("9v9"), lit("4 quarters"), lit("2 halves")]).toEqual([true, true, false]);
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 4 });
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
+    expect(sent()).toHaveLength(2);
+    expect(storage.set).not.toHaveBeenCalled();
+  });
+
+  it("an answer does not send a newer choice before its own half second is up", async () => {
+    await twoChoices();
+    await act(async () => { gates[0].answer(); });
+    await pause(150);
+    expect(sent()).toHaveLength(1);
+    expect(screen.queryByText("Saved")).toBeNull();
+    await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
+    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 4 });
+  });
+
+  it("a save that fails with a newer choice waiting says nothing and undoes nothing: the newer choice is tried", async () => {
+    await twoChoices();
+    await pause(700);
+    await act(async () => { gates[0].fail(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
+    expect(screen.queryByText("Couldn't save — try again.")).toBeNull();
+    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 4 });
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
+  });
+
+  it("a save that fails with nothing waiting puts back the last format the server kept, and says so", async () => {
+    await twoChoices();
+    await pause(700);
+    await act(async () => { gates[0].answer(); }); // 9v9 with 2 halves is kept
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    await act(async () => { gates[1].fail(); }); // 4 quarters is not
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    expect([lit("9v9"), lit("2 halves"), lit("4 quarters")]).toEqual([true, true, false]);
+    expect(screen.queryByText("Saved")).toBeNull();
+  });
+
+  it("leaving Team settings with a save out and a newer choice waiting still saves the newer choice", async () => {
+    await twoChoices();
+    await back();
+    expect(sent()).toHaveLength(1);
+    await act(async () => { gates[0].answer(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 4 });
+    await act(async () => { gates[1].answer(); });
+    await answered(2);
+    // Back in Team settings, the card shows what was saved: the page's own copy, not the card's.
+    await reopen();
+    expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
+  });
+
+  it("leaving inside the half second after a change sends it at once", async () => {
+    await openFormat();
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await back();
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toMatchObject({ playersOnField: 9 });
+    await pause(700);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("opened again with a save out, the card shows the newest choice, joins the same queue and hears its answers", async () => {
+    await twoChoices(); // 9v9 out, 4 quarters waiting
+    await back();
+    await reopen();
+    // Not the format the page held when the card was drawn (7v7, 2 halves): the newest choice.
+    expect([lit("9v9"), lit("4 quarters"), lit("7v7")]).toEqual([true, true, false]);
+    fireEvent.click(screen.getByRole("button", { name: "3 thirds" }));
+    await pause(700);
+    // Still one save out at a time, across both cards.
+    expect(sent()).toHaveLength(1);
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    expect(screen.queryByText("Saved")).toBeNull();
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    // 4 quarters was overtaken by 3 thirds before it went: only the newest goes, carrying 9v9.
+    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 3 });
+    await act(async () => { gates[1].answer(); });
+    await answered(2);
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect([lit("9v9"), lit("3 thirds")]).toEqual([true, true]);
+    // The server's last word is what the screen shows.
+    expect(kept.at(-1)).toMatchObject({ playersOnField: 9, periods: 3 });
+    expect(sent()).toHaveLength(2);
+  });
+
+  it("an answer that lands while Team settings is closed is shown when it is opened again", async () => {
+    await openFormat();
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    await back();
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    await reopen();
+    expect([lit("9v9"), lit("7v7")]).toEqual([true, false]);
+    expect(screen.queryByText("Saved")).toBeNull();
+  });
+
+  it("a kept answer reaches the page even when a failure follows: opened again, the card shows what the server kept", async () => {
+    await twoChoices();
+    await pause(700);
+    await act(async () => { gates[0].answer(); }); // 9v9 with 2 halves is kept
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    await act(async () => { gates[1].fail(); }); // 4 quarters is not
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    await back();
+    await reopen();
+    expect([lit("9v9"), lit("2 halves"), lit("4 quarters")]).toEqual([true, true, false]);
+    expect(screen.queryByText("Couldn't save — try again.")).toBeNull();
+  });
+
+  it("shows the format the server kept when it differs from the one sent", async () => {
+    await openFormat();
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    await act(async () => { gates[0].answer({ matchFormat: { ...sent()[0], periods: 4 } }); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect([lit("9v9"), lit("4 quarters"), lit("2 halves")]).toEqual([true, true, false]);
+  });
+
+  it("with three choices made while a save is out, only the newest goes next", async () => {
+    await twoChoices();
+    fireEvent.click(screen.getByRole("button", { name: "3 thirds" }));
+    await pause(700);
+    await act(async () => { gates[0].answer(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 3 });
+    await act(async () => { gates[1].answer(); });
+    await answered(2);
+    await pause(700);
+    expect(sent()).toHaveLength(2);
+    expect([lit("9v9"), lit("3 thirds")]).toEqual([true, true]);
+  });
+
+  it("one choice whose save fails goes back to the format the card opened with, and says so", async () => {
+    await openFormat();
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    await act(async () => { gates[0].fail(); });
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    expect([lit("7v7"), lit("9v9")]).toEqual([true, false]);
   });
 });
 
@@ -1829,6 +2093,7 @@ describe("S3 Results + Match detail", () => {
   it("who's in: counts line, a parent's reply row opens the reply sheet and the In lands on the row; See everyone's replies pushes Who's in", async () => {
     meFetch(parentOf(["p1"], ["Sam Smith"]));
     await load(makeData({ players: kids, fixtures: [game({ availability: { p2: { status: "in" }, p3: { status: "out", reason: "Sick" } } })] }));
+    await expectChip("Parent of Sam");
     toResults();
     fireEvent.click(rows()[0]);
     const who = (await screen.findByText("Who's in", { selector: ".label" })).closest(".card");
@@ -2089,6 +2354,7 @@ describe("S4 Calendar — Direction C", () => {
     meFetch(parentOf(["p1"], ["Sam Smith"]));
     // The session ends today so the list has exactly one training occurrence.
     await load(makeData({ players: kids, fixtures: [game({ availability: { p1: { status: "in" } } })], sessions: [training({ untilISO: todayISO, availability: { [todayISO]: { p1: { status: "out", reason: "Sick" } } } })] }));
+    await expectChip("Parent of Sam");
     toCalendar();
     const rows = await waitFor(() => { const r = document.querySelectorAll(".callist .wk-row"); expect(r.length).toBe(2); return r; });
     expect(within(rows[0]).getByText("vs Wests")).toBeTruthy();
@@ -2272,6 +2538,7 @@ describe("S5 Squad + Player — Direction C", () => {
   it("parent: the pill sits on their own child's row only and there is no replies meta; a view-only account gets no pills; no upcoming game means no pills for anyone", async () => {
     meFetch(account("parent", ["p1"], ["Sam Smith"]));
     await load(makeData({ team: team(), players: kids, fixtures: [game({ availability: { p1: { status: "out" } } })] }));
+    await expectChip("Parent of Sam");
     nav("Squad");
     await screen.findByText("Players", { selector: ".label" });
     let r = rows();
@@ -2427,6 +2694,7 @@ describe("S5 Squad + Player — Direction C", () => {
     cleanup();
     meFetch(account("parent", ["p1"], ["Sam Smith"]));
     await load(makeData({ team: team(), players: kids, fixtures: [g] }));
+    await expectChip("Parent of Sam");
     nav("Squad");
     await screen.findByText("Players", { selector: ".label" });
     await openPlayerRow(0);
@@ -3828,7 +4096,8 @@ describe("Season window — calendar, training and stats", () => {
   const load = (data) => { storage.get.mockResolvedValue({ value: JSON.stringify(data) }); render(<App />); return waitForLoaded(); };
   const toCalendar = () => fireEvent.click(within(screen.getByRole("navigation")).getByText("Calendar"));
   const prevBtn = () => screen.getByRole("button", { name: "Previous month" });
-  const nextBtn = () => screen.getByRole("button", { name: "Next month" });
+  // A plain lookup: the accessible-name one, made once per month stepped, was most of these tests' time.
+  const nextBtn = () => document.querySelector('button.cg-nav[aria-label="Next month"]');
   const gridMonth = () => document.querySelector(".cg-month").textContent;
   const withSeason = (startISO, endISO, over = {}) => makeData({ team: { ...makeData().team, season: { startISO, endISO } }, ...over });
 
@@ -4601,7 +4870,8 @@ describe("Bulk import of training and games", () => {
     // The season never rides on the whole-document save.
     expect(saved().team.season).toBeUndefined();
     // And the calendar now reaches February of next year, where they are.
-    const nextBtn = () => screen.getByRole("button", { name: "Next month" });
+    const nextBtn = () => document.querySelector('button.cg-nav[aria-label="Next month"]');
+    expect(screen.getByRole("button", { name: "Next month" })).toBe(nextBtn());
     while (!nextBtn().disabled) fireEvent.click(nextBtn());
     expect(document.querySelector(".cg-month").textContent).toBe(`February ${Y}`);
     expect([...document.querySelectorAll(".cal-cell")].filter((c) => c.querySelector(".cal-dot.training")).map((c) => +c.querySelector(".n").textContent)).toEqual([10, 17]);

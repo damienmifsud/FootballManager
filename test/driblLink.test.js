@@ -1,7 +1,15 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from "vitest";
 import { matchCentreLookups, matchCentreId, driblRequestFromLink, readDriblDraw, readDriblLink, NOT_A_DRIBL_LINK, NO_MATCH_CENTRE } from "@/lib/driblLink";
 import { DRIBL_NEEDS_COMPETITION } from "@/lib/feedLinks";
 import { UNREACHABLE, NOT_READABLE, driblFixturesUrl, politeness } from "@/lib/dribl";
+
+// "Today" is pinned for the whole file, before any date below is worked out:
+// 17 June 2026. The made-up games are dated 7 June 2031, and
+// a game counts as played once its date has passed, so on the real clock these
+// tests would start failing on 8 June 2031. Only Date is pinned: waitFor, the save delays and every timer
+// still run in real time.
+vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 5, 17, 12, 0, 0)); });
+afterAll(() => { vi.useRealTimers(); });
 
 // Dribl asked again after a wait (lib/dribl.js): instant here.
 const realWait = politeness.wait;

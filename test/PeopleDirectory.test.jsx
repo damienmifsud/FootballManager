@@ -223,7 +223,10 @@ describe("People — changing what someone can do", () => {
     await waitFor(() => expect(posts).toEqual([{ action: "addClubAdmin", email: "sam@example.com" }]));
     open("Rita van Dyk");
     expect(within(cardOf("Rita van Dyk")).queryByRole("button", { name: "Make club admin" })).toBeNull();
-    fireEvent.click(within(cardOf("Rita van Dyk")).getByRole("button", { name: "Remove club admin" }));
+    // The buttons are off while a save is on its way: the next tap waits for them.
+    const remove = () => within(cardOf("Rita van Dyk")).getByRole("button", { name: "Remove club admin" });
+    await waitFor(() => expect(remove().disabled).toBe(false));
+    fireEvent.click(remove());
     await waitFor(() => expect(posts[1]).toEqual({ action: "removeClubAdmin", email: "rita@example.com" }));
     cleanup();
     doc.people[1].clubAdmin = "env";

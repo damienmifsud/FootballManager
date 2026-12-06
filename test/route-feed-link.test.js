@@ -73,6 +73,7 @@ describe("POST /api/feed-link", () => {
     expect(await post(POST, { link: "https://winterleague.dribl.com/fixtures?date_range=all" })).toEqual({ status: 400, body: { error: DRIBL_NEEDS_COMPETITION } });
     expect(lookupSquadiLink).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore(); // fetch goes back as it was, for the tests that put their own in its place
   });
 
   it("anything that is not a team's fixtures link is refused with what to do, and nothing is looked up", async () => {

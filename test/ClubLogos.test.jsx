@@ -86,10 +86,12 @@ describe("ClubLogos", () => {
   it("hides a club's logo on the club, and a team's own on the team", async () => {
     render(<ClubLogos />);
     await screen.findByRole("heading", { name: "Logos found" });
-    const [clubHide, teamHide] = within(card("Logos found")).getAllByRole("button", { name: "Hide" });
-    fireEvent.click(clubHide);
+    const hides = () => within(card("Logos found")).getAllByRole("button", { name: "Hide" });
+    fireEvent.click(hides()[0]);
     await waitFor(() => expect(posts).toHaveLength(1));
-    fireEvent.click(teamHide);
+    // The buttons are off while a save is on its way: the next tap waits for them.
+    await waitFor(() => expect(hides()[1].disabled).toBe(false));
+    fireEvent.click(hides()[1]);
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts).toEqual([
       { action: "hide", ref: "dribl:team:T1", club: "dribl:club:C1", kind: "club" },

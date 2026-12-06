@@ -131,6 +131,8 @@ describe("AccessManager — the shell", () => {
     fireEvent.click(screen.getByTestId("people"));
     await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(2));
     goTo("Access");
+    // The access cards show once the settings have loaded.
+    await screen.findByRole("heading", { name: "Club admins" });
     expect(await within(card("Club admins")).findByText("new@club.com")).toBeTruthy();
   });
 

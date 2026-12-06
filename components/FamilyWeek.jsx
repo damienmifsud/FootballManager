@@ -95,16 +95,22 @@ export default function FamilyWeek() {
   const [sheetErr, setSheetErr] = useState("");
   const [said, setSaid] = useState("");       // what just happened, said once
   const sheetRef = useRef(null);              // the open reply sheet
+  // Replies saved so far. The list is read again after each one, in the
+  // background; a read that began before a later reply was saved is not shown
+  // over it (that reply's own read follows).
+  const saved = useRef(0);
   const fromRef = useRef(null);               // the button it was opened from
 
   useEffect(() => { setChoice(readChoice()); }, []);
   const load = useCallback(async () => {
+    const at = saved.current;
     try {
       const r = await fetch("/api/family", { cache: "no-store" });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "Couldn't load what is coming up.");
+      if (saved.current !== at) return;
       setData(j); setErr("");
-    } catch (e) { setErr(String(e.message || e)); }
+    } catch (e) { if (saved.current === at) setErr(String(e.message || e)); }
   }, []);
   useEffect(() => { if (choice === "together") load(); }, [choice, load]);
   useEffect(() => {
@@ -174,10 +180,26 @@ export default function FamilyWeek() {
       const who = reply.isSelf ? "You're" : `${firstName(reply.name)}'s`;
       const day = DAYS[dateOf(item.dateISO).getDay()];
       setSaid(status === "in" ? `${who} in for ${day}` : status === "out" ? `${who} out for ${day}` : reply.isSelf ? "Your reply is cleared" : `${firstName(reply.name)}'s reply cleared`);
+      // The row shows the reply at once, and the next sheet can be used straight
+      // away: the list is read again from the server in the background.
+      saved.current += 1;
+      const reason = status === "out" ? note.trim().slice(0, 80) : "";
+      const same = (it) => it.teamSlug === item.teamSlug && it.kind === item.kind && it.id === item.id && (it.occ || "") === (item.occ || "");
+      setData((d) => d && {
+        ...d,
+        items: (d.items || []).map((it) => (!same(it) ? it : {
+          ...it,
+          replies: it.replies.map((r) => {
+            if (r.playerId !== reply.playerId) return r;
+            const { reason: _was, ...rest } = r;
+            return { ...rest, status, ...(reason ? { reason } : {}) };
+          })
+        }))
+      });
       setOpen(null);
-      await load();
-    } catch (e) { setSheetErr(String(e.message || e)); }
+    } catch (e) { setSheetErr(String(e.message || e)); setBusy(false); return; }
     setBusy(false);
+    load();
   };
 
   if (!choice) return null;

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
 import App from "@/components/Dashboard";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
@@ -17,6 +17,14 @@ import { isoLocal, fmtDate } from "@/lib/dashboardData";
 // Real component in jsdom; every club, ground and person here is made up or
 // from the bundled crest set.
 vi.mock("next-auth/react", () => ({ signOut: vi.fn().mockResolvedValue(undefined) }));
+
+// "Today" is pinned for the whole file, before any date below is worked out:
+// 17 June 2026, mid-season. Left to the real clock, the weekly
+// training placed a day or two ahead fell outside the calendar-year season on
+// 30 and 31 December. Only Date is pinned: waitFor, the save delays and every timer
+// still run in real time.
+vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 5, 17, 12, 0, 0)); });
+afterAll(() => { vi.useRealTimers(); });
 
 const daysFromNow = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return isoLocal(d); };
 const kids = [

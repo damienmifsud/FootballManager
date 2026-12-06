@@ -19,6 +19,22 @@ describe("isPublicPath", () => {
     expect(isPublicPath("/api/loginsomething")).toBe(false);
     expect(isPublicPath("/api/syncer")).toBe(false);
   });
+
+  // What a phone reads to put the site on its home screen. A browser asks for
+  // the manifest without the sign-in cookie, so both must be reachable signed out.
+  it("allows the manifest and the icons, signed out", () => {
+    for (const p of ["/manifest.webmanifest", "/icons", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/maskable-512.png", "/icons/apple-180.png"]) {
+      expect(isPublicPath(p), p).toBe(true);
+      expect(decideAccess({ pathname: p, authOn: true, authed: false, cookie: "", passwords: [] }), p).toBe("allow");
+      expect(decideAccess({ pathname: p, authOn: false, authed: false, cookie: "", passwords: ["team-code"] }), p).toBe("allow");
+    }
+  });
+
+  it("and nothing that only starts like them", () => {
+    for (const p of ["/iconsX", "/icons.png", "/manifest.webmanifestX", "/manifest.json", "/manifest", "/api/icons", "/api/manifest.webmanifest"]) {
+      expect(isPublicPath(p), p).toBe(false);
+    }
+  });
 });
 
 describe("legacyPasswords", () => {
