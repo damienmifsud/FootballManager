@@ -19,7 +19,7 @@ import {
 } from "@/lib/dashboardData";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
 import { saveQueue } from "@/lib/saveQueue";
-import { apiFetch } from "@/lib/pageView";
+import { apiFetch, answerTeam } from "@/lib/pageView";
 import { parsePlayerImport, mergeImportedPlayers, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
 import { parseScheduleImport, onlyGroups, mergeSchedule, scheduleTemplate, stampImport, importBatches, removeImport } from "@/lib/scheduleImport";
 import { planResults, applyResults } from "@/lib/resultsImport";
@@ -51,6 +51,8 @@ import { signOut } from "next-auth/react";
    sees the same dashboard. Coach edits behind a light PIN.
 ============================================================ */
 const KEY = "fqdash_data_v1";
+// The load answered for a team other than the page's (see the load effect).
+const OTHER_TEAM = "This page was opened for another team. Reload the page.";
 const POSITIONS = ["GK", "DEF", "MID", "FWD"];
 
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -1208,6 +1210,14 @@ export default function App({ view } = {}) {
         setLoading(false);
         return;
       }
+      // An answer for a team other than the page's own is never taken, and
+      // nothing is written in its place: the page names its team on every
+      // request, so this is only ever an answer that didn't.
+      if (view?.team && r?.team && r.team !== view.team) {
+        setLoadFailed(OTHER_TEAM);
+        setLoading(false);
+        return;
+      }
       try {
         if (r && r.value) { teamRef.current = r.team || teamRef.current; setData(JSON.parse(r.value)); }
         // A team with no document yet starts from the sample.
@@ -1310,7 +1320,7 @@ export default function App({ view } = {}) {
         // The answer's team comes from cookies, which another tab can change
         // (My teams, Viewing as). One for a team other than this page's is
         // not taken, or that team's players and squads would join this one.
-        const team = res.headers?.get?.("X-Team-Slug");
+        const team = answerTeam(res);
         if (team && teamRef.current && team !== teamRef.current) return;
         const fresh = await res.json();
         if (stopped || mine < taken) return;

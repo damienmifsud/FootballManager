@@ -46,6 +46,20 @@ describe("clientStorage get", () => {
     releaseSync();
   });
 
+  it("names the team decoded, and for a team with no document yet too, so the page can check it's its own", async () => {
+    const plain = global.fetch;
+    let body = { team: { name: "U9" } };
+    global.fetch = vi.fn(async (url, opts) => (String(url) === "/api/data"
+      ? { ...json(true, 200, body), headers: new Headers({ "X-Team-Slug": "u9%20blue" }) }
+      : plain(url, opts)));
+    expect((await storage.get("k", true)).team).toBe("u9 blue");
+    body = null;
+    expect(await storage.get("k", true)).toEqual({ value: null, team: "u9 blue" });
+    global.fetch = vi.fn(async (url, opts) => (String(url) === "/api/data" ? json(true, 200, null) : plain(url, opts)));
+    expect(await storage.get("k", true)).toBe(null); // no document, and no team named: as before
+    releaseSync();
+  });
+
   it("asks Squadi's sync first and starts the Dribl one only once it has answered", async () => {
     await storage.get("k", true);
     await tick();

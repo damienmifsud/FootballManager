@@ -51,13 +51,27 @@ describe("lib/pageView", () => {
     expect(pv.pageHeaders()).toEqual({ "X-Page-Team": "a" });
   });
 
-  it("leaving a page clears its view, but never a newer page's", () => {
-    const first = { team: "a", role: "coach" }, second = { team: "b", role: "coach" };
-    pv.setPageView(first);
-    pv.setPageView(second);
+  it("leaving a page clears its view, but never a newer page's, even for the same team in the same hat", () => {
+    const first = pv.setPageView({ team: "a", role: "coach" });
+    const second = pv.setPageView({ team: "b", role: "coach" });
     pv.clearPageView(first);
-    expect(pv.getPageView()).toEqual(second);
+    expect(pv.getPageView()).toEqual({ team: "b", role: "coach" });
+    // /league replaced by / for the same team and hat: the league page's leaving keeps the hub's view.
+    const hub = pv.setPageView({ team: "b", role: "coach" });
     pv.clearPageView(second);
+    expect(pv.getPageView()).toEqual({ team: "b", role: "coach" });
+    pv.clearPageView(hub);
     expect(pv.getPageView()).toBe(null);
+    pv.clearPageView(null); // no token: nothing happens
+    expect(pv.getPageView()).toBe(null);
+  });
+
+  it("names the team an answer from /api/data is for, decoded, or nothing", () => {
+    const answer = (h) => ({ headers: new Headers(h) });
+    expect(pv.answerTeam(answer({ "X-Team-Slug": "u9%20kangaroos%2Fwhite" }))).toBe("u9 kangaroos/white");
+    expect(pv.answerTeam(answer({ "X-Team-Slug": "a" }))).toBe("a");
+    expect(pv.answerTeam(answer({}))).toBe(null);
+    expect(pv.answerTeam(answer({ "X-Team-Slug": "%E0%A4%A" }))).toBe(null);
+    expect(pv.answerTeam({})).toBe(null);
   });
 });

@@ -106,6 +106,30 @@ describe("App — loading and data", () => {
     expect(await screen.findByText("This page is for a team or role you can't use now. Reload the page.")).toBeTruthy();
     expect(storage.set).not.toHaveBeenCalled();
   });
+
+  // The page names its team on every request, so this is only ever an answer
+  // that didn't; it must never be shown as, or saved over, the page's team.
+  it("a load that answers for a team other than the page's is not taken, and nothing is saved", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()), shared: true, team: "b" });
+    render(<App view={{ team: "a", role: "coach" }} />);
+    expect(await screen.findByText("This page was opened for another team. Reload the page.")).toBeTruthy();
+    expect(screen.queryByText("Sam Smith")).toBeNull();
+    expect(storage.set).not.toHaveBeenCalled();
+  });
+
+  it("an empty team answered for a team other than the page's isn't seeded with the sample either", async () => {
+    storage.get.mockResolvedValue({ value: null, team: "b" });
+    render(<App view={{ team: "a", role: "coach" }} />);
+    expect(await screen.findByText("This page was opened for another team. Reload the page.")).toBeTruthy();
+    expect(storage.set).not.toHaveBeenCalled();
+  });
+
+  it("an empty team answered for the page's own team still starts from the sample", async () => {
+    storage.get.mockResolvedValue({ value: null, team: "a" });
+    render(<App view={{ team: "a", role: "coach" }} />);
+    await waitFor(() => expect(storage.set).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(storage.set.mock.calls[0][1]).isSample).toBe(true);
+  });
 });
 
 describe("App — tab navigation", () => {

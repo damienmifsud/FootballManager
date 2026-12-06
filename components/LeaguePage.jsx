@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { AdminPage } from "@/components/AdminShell";
 import { syncDribl } from "@/lib/driblSync";
@@ -69,14 +69,13 @@ function whereOf(d) {
 // view is the team, hat and view-as the page was opened with (app/league/page.jsx),
 // named on every request it makes, so its save and its sync go to that team
 // in that hat, or are refused, whatever another tab has chosen since. It's
-// set before the page asks for anything (this renders before its effects
-// run), and again on mounting, for React's strict-mode remount and for the
-// page it replaces clearing its own as it leaves; leaving clears it.
+// set as the page commits (lib/pageView.js), in a layout effect, so before
+// any of the page's own effects ask for anything; leaving clears it, but
+// never the view of the page that replaces this one.
 export default function LeaguePage({ view } = {}) {
-  setPageView(view);
-  useEffect(() => {
-    setPageView(view);
-    return () => clearPageView(view);
+  useLayoutEffect(() => {
+    const mine = setPageView(view);
+    return () => clearPageView(mine);
   }, [view]);
   const [me, setMe] = useState(null); // /api/me: { mode, role, teamName, ... }
   const [meReady, setMeReady] = useState(false); // /api/me has answered, whatever it said

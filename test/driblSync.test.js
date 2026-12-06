@@ -139,4 +139,25 @@ describe("syncDribl on a team's page", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("a sync whose page is left while Dribl is read still posts back for the team it asked for", async () => {
+    vi.resetModules();
+    const pageView = await import("@/lib/pageView");
+    const { syncDribl: sync } = await import("@/lib/driblSync");
+    vi.stubGlobal("window", {});
+    pageView.setPageView({ team: "u9-white", role: "coach" });
+    const inner = fetchDribl.getMockImplementation();
+    // Reading Dribl takes seconds: meanwhile the page is left for another team's.
+    fetchDribl.mockImplementationOnce(async (...args) => { pageView.setPageView({ team: "u10-blue", role: "parent" }); return inner(...args); });
+    try {
+      await sync({ fetchImpl });
+      const own = fetchImpl.mock.calls.filter((c) => String(c[0]) === "/api/dribl");
+      expect(own.map(([, o]) => [o.method || "GET", o.headers["X-Page-Team"], o.headers["X-Page-Role"]])).toEqual([
+        ["GET", "u9-white", "coach"], ["POST", "u9-white", "coach"]
+      ]);
+    } finally {
+      pageView.setPageView(null);
+      vi.unstubAllGlobals();
+    }
+  });
 });
