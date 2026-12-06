@@ -14,7 +14,7 @@ vi.mock("@/lib/directory", () => ({ isAdminEmail }));
 vi.mock("@/lib/store", () => ({ addInterest, getInterest, countHit }));
 
 const FORM = { name: "Sam Walker", email: "sam@example.com", club: "Southbank United", role: "Coach", teams: "1", page: "overview" };
-const KEYS = ["AUTH_SECRET", "RESEND_API_KEY", "REGISTER_INTEREST_EMAILS", "NOTIFY_FROM", "APP_ENV"];
+const KEYS = ["AUTH_SECRET", "RESEND_API_KEY", "REGISTER_INTEREST_EMAILS", "NOTIFY_FROM", "APP_ENV", "REGISTER_INTEREST_FROM", "REGISTER_INTEREST_REPLY_TO"];
 let saved, counts, resend;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -109,6 +109,67 @@ describe("POST /api/register-interest: an entry from the public site's form", ()
     expect((await post(FORM)).status).toBe(200);
     expect(addInterest).toHaveBeenCalledTimes(1);
     expect(resend).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("POST /api/register-interest: the confirmation to the person who registered", () => {
+  beforeEach(() => { process.env.REGISTER_INTEREST_FROM = "FootballMGR <hello@example.com>"; });
+  // Resend's stand-in records each email; `to` says which one it is.
+  const sentTo = () => resend.mock.calls.map(([, init]) => JSON.parse(init.body).to.join(","));
+  const confirmations = () => resend.mock.calls.map(([, init]) => JSON.parse(init.body)).filter((m) => m.subject.includes("You're on the list"));
+
+  it("goes with the copy once the entry is kept, to the address they gave", async () => {
+    expect((await post(FORM)).status).toBe(200);
+    expect(sentTo().sort()).toEqual(["owner@example.com", "sam@example.com"]);
+    expect(confirmations()).toEqual([expect.objectContaining({ from: "FootballMGR <hello@example.com>", to: ["sam@example.com"] })]);
+  });
+
+  it("goes once a day to an address, however often it registers or however it's typed", async () => {
+    await post(FORM);
+    await post({ ...FORM, email: "SAM@Example.com", club: "Another club" }, { ...JSON_TYPE, "x-forwarded-for": "198.51.100.4" });
+    expect(confirmations()).toHaveLength(1);
+    expect(sentTo().filter((t) => t === "owner@example.com")).toHaveLength(2); // a copy of each entry still comes to you
+    await post({ ...FORM, email: "kim@example.com" });
+    expect(confirmations().map((m) => m.to[0])).toEqual(["sam@example.com", "kim@example.com"]);
+    const keys = [...counts.keys()].filter((k) => k.startsWith("interest:confirmed:"));
+    expect(keys).toHaveLength(2);
+    for (const k of keys) expect(k).toMatch(/^interest:confirmed:[0-9a-f]{24}$/);
+    expect(countHit).toHaveBeenCalledWith(keys[0], 86400);
+  });
+
+  it("isn't sent for an entry that didn't go through, so no one is told they're on the list when they aren't", async () => {
+    addInterest.mockRejectedValue(new Error("store down"));
+    resend.mockImplementation(async () => ({ ok: false, status: 500 }));
+    expect((await post(FORM)).status).toBe(503);
+    expect(sentTo()).toEqual(["owner@example.com"]); // the copy was tried; no confirmation
+  });
+
+  it("is sent for an entry not kept but emailed to you, once the copy has gone", async () => {
+    addInterest.mockRejectedValue(new Error("store down"));
+    expect((await post(FORM)).status).toBe(200);
+    expect(sentTo()).toEqual(["owner@example.com", "sam@example.com"]);
+  });
+
+  it("never changes the answer: one that fails, or can't be counted, still leaves the visitor on the list", async () => {
+    resend.mockImplementation(async (url, init) => (JSON.parse(init.body).to.includes("sam@example.com") ? { ok: false, status: 403 } : { ok: true, status: 200 }));
+    expect(await answer(await post(FORM))).toEqual([200, { ok: true }]);
+    resend.mockClear();
+    countHit.mockImplementation(async (key) => { if (key.startsWith("interest:confirmed:")) throw new Error("store down"); return 1; });
+    expect((await post({ ...FORM, email: "kim@example.com" })).status).toBe(200);
+    expect(sentTo()).toEqual(["owner@example.com"]);
+  });
+
+  it("stops for the day past the day's cap, the entries still kept and copied", async () => {
+    countHit.mockImplementation(async (key) => (key.startsWith("interest:confirmations:") ? 101 : 1));
+    expect((await post(FORM)).status).toBe(200);
+    expect(addInterest).toHaveBeenCalledTimes(1);
+    expect(sentTo()).toEqual(["owner@example.com"]);
+  });
+
+  it("isn't sent without a sender of our own", async () => {
+    delete process.env.REGISTER_INTEREST_FROM;
+    expect((await post(FORM)).status).toBe(200);
+    expect(sentTo()).toEqual(["owner@example.com"]);
   });
 });
 

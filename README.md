@@ -91,9 +91,9 @@ its own database: a change goes there first and is tried out, and only then reac
 real site. Set with `APP_ENV=development`, it shows a strip across the top of every page
 ("Development site, for testing…") and **sends no emails about the schedule**, whatever
 email settings it has (`lib/siteEnv.js`), so settings copied over from the real site
-can't message families. Sign-in links are the only emails it sends, and a copy of a
-public-site register interest entry to you if you set that up (see "FootballMGR's own
-address"); that copy's subject starts "[Development site]".
+can't message families. Sign-in links are the only emails it sends, and, if you set
+them up, the register interest emails from its copy of the public site (see
+"FootballMGR's own address"): their subjects start "[Development site]".
 
 Setting it up, once:
 
@@ -209,17 +209,28 @@ The **register interest** form sends each entry to `/api/register-interest`
 (`lib/registerInterest.js`). The site keeps it (in the app's own database, the newest
 5,000) and emails a copy, and only then tells the visitor "You're on the list". If it can
 be neither kept nor emailed, the form says it didn't go through and keeps what was
-typed. To get the copies, set:
-- `REGISTER_INTEREST_EMAILS`: who gets them (comma-separated). A reply goes straight to
-  the person who registered.
-- `RESEND_API_KEY`, and `NOTIFY_FROM` for the sender (an address on a domain verified
-  in Resend, like `FootballMGR <hello@footballmgr.au>`), as for the change emails.
+typed. Once it has gone through, the person who registered is emailed to say so, and
+that there's no need to register again. Settings:
+- `REGISTER_INTEREST_EMAILS`: who gets a copy of each entry (comma-separated). A reply
+  goes straight to the person who registered.
+- `RESEND_API_KEY`, as for the change emails.
+- `REGISTER_INTEREST_FROM`: who the confirmation comes from, an address on a domain
+  verified in Resend, like `FootballMGR <hello@footballmgr.au>`. Without it, the change
+  emails' `NOTIFY_FROM` is used; with neither, no confirmation goes. (Resend's test
+  sender can only write to its own account, so it can't send confirmations.)
+- `REGISTER_INTEREST_REPLY_TO` (optional): where replies to a confirmation go, else to
+  its sender. Make sure one of the two is read: the confirmation says to reply to be
+  taken off the list.
 
-Without them, entries are still kept. The super admin downloads every entry as a
-spreadsheet at `/api/register-interest` on the address they sign in at. One address can
-send 5 entries in 10 minutes, and at most 100 copies are emailed a day; entries past that
-are still kept. There's no Privacy Policy page yet: the form's fine print says what an
-entry is used for.
+The confirmation holds none of the words typed into the form, only the role and number
+of teams picked, since anyone can type anyone's address there. It goes to an address at
+most once a day, however often it registers.
+
+Without these settings, entries are still kept. The super admin downloads every entry as
+a spreadsheet at `/api/register-interest` on the address they sign in at. One address
+can send 5 entries in 10 minutes. At most 100 copies and 100 confirmations are emailed a
+day; entries past that are still kept. There's no Privacy Policy page yet: the form's
+fine print says what an entry is used for.
 
 **Prices stay off** until the server has `SHOW_PRICING=1`. Without it, every page shows
 its "coming soon" copy, and the priced copy isn't in the page at all. Set it and restart

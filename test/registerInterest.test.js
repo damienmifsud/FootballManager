@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
-  interestEntry, emailSetting, interestEmail, emailInterest, interestCsv, whenRegistered
+  interestEntry, emailSetting, interestEmail, emailInterest, interestCsv, whenRegistered,
+  confirmSetting, confirmationEmail, confirmInterest
 } from "@/lib/registerInterest";
 
 // Register interest on the public site (lib/registerInterest.js): what the form
@@ -70,6 +71,61 @@ describe("the emailed copy", () => {
     expect(await emailInterest(ENTRY, ON, async () => ({ ok: false, status: 422 }))).toBe("email failed (422)");
     const never = vi.fn();
     expect(await emailInterest(ENTRY, {}, never)).toBe("email not configured");
+    expect(never).not.toHaveBeenCalled();
+  });
+});
+
+describe("the confirmation to the person who registered", () => {
+  const ON = { RESEND_API_KEY: "re_test", REGISTER_INTEREST_FROM: "FootballMGR <hello@example.com>" };
+
+  it("needs the key and a sender of our own: REGISTER_INTEREST_FROM, else the change emails' NOTIFY_FROM", () => {
+    expect(confirmSetting(ON)).toEqual({ on: true, from: "FootballMGR <hello@example.com>", replyTo: "" });
+    expect(confirmSetting({ RESEND_API_KEY: "re_test", NOTIFY_FROM: "Team <team@example.com>" }).from).toBe("Team <team@example.com>");
+    expect(confirmSetting({ ...ON, NOTIFY_FROM: "Team <team@example.com>" }).from).toBe("FootballMGR <hello@example.com>");
+    expect(confirmSetting({ ...ON, REGISTER_INTEREST_REPLY_TO: " owner@example.com " }).replyTo).toBe("owner@example.com");
+    expect(confirmSetting({ RESEND_API_KEY: "re_test" }).on).toBe(false);
+    expect(confirmSetting({ REGISTER_INTEREST_FROM: "FootballMGR <hello@example.com>" }).on).toBe(false);
+  });
+
+  it("says it went through, there's no need to register again, and what they picked", () => {
+    const { subject, text } = confirmationEmail(ENTRY, ON);
+    expect(subject).toBe("You're on the list for FootballMGR");
+    expect(text).toBe([
+      "Thanks for registering your interest in FootballMGR. You're on the list, so there's no need to register again.",
+      "",
+      "We'll be in touch when FootballMGR opens to new teams, and we'll only use your email for that.",
+      "",
+      "You registered as: Coach, 2–3 teams.",
+      "",
+      "Didn't register? Someone may have typed your address by mistake. Reply to this email and we'll take it off the list.",
+      "",
+      "FootballMGR",
+      "https://www.footballmgr.au"
+    ].join("\n"));
+    expect(confirmationEmail({ ...ENTRY, page: "clubs", role: "Club admin", teams: "1" }, ON).text).toContain("opens to new clubs, and");
+    expect(confirmationEmail({ ...ENTRY, page: "clubs", role: "Club admin", teams: "1" }, ON).text).toContain("You registered as: Club admin, 1 team.");
+  });
+
+  it("never carries anything typed into the form, as anyone can type anyone's address there", () => {
+    const typed = { ...ENTRY, name: "Win a prize at spam.example", club: "Click http://spam.example now" };
+    const { subject, text } = confirmationEmail(typed, ON);
+    for (const words of ["spam.example", "Win a prize", "Click", "Sam Walker", "Southbank"]) expect(subject + text, words).not.toContain(words);
+  });
+
+  it("from a development site, says so", () => {
+    expect(confirmationEmail(ENTRY, { ...ON, APP_ENV: "development" }).subject).toBe("[Development site] You're on the list for FootballMGR");
+  });
+
+  it("goes through Resend to the person who registered alone, with replies to REGISTER_INTEREST_REPLY_TO when it's set", async () => {
+    const fetchImpl = vi.fn(async () => ({ ok: true }));
+    expect(await confirmInterest(ENTRY, ON, fetchImpl)).toBe("confirmed");
+    const sent = JSON.parse(fetchImpl.mock.calls[0][1].body);
+    expect(sent).toEqual({ from: "FootballMGR <hello@example.com>", to: ["sam@example.com"], subject: "You're on the list for FootballMGR", text: expect.any(String) });
+    await confirmInterest(ENTRY, { ...ON, REGISTER_INTEREST_REPLY_TO: "owner@example.com" }, fetchImpl);
+    expect(JSON.parse(fetchImpl.mock.calls[1][1].body).reply_to).toBe("owner@example.com");
+    expect(await confirmInterest(ENTRY, ON, async () => ({ ok: false, status: 403 }))).toBe("confirmation failed (403)");
+    const never = vi.fn();
+    expect(await confirmInterest(ENTRY, { RESEND_API_KEY: "re_test" }, never)).toBe("confirmation not configured");
     expect(never).not.toHaveBeenCalled();
   });
 });
