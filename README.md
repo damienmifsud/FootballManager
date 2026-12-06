@@ -186,6 +186,25 @@ shows: the site's name and crest. The full name is also the page title.
 
 ---
 
+## FootballMGR's own address (www.footballmgr.au)
+
+At `www.footballmgr.au` (and `footballmgr.au`, which Render sends to www), `/` is a page
+about the service (`components/Welcome.jsx`): what it does, a **Sign in** button and a
+link to each club's own hub. Anyone can open it; it shows no team's data. The same page
+is at `/welcome` on every address, which is where to look at it on a development site.
+Every other page at www still needs signing in, as anywhere else.
+
+**Signing in works from either address.** Sign-in always finishes at `AUTH_URL`'s
+address (on the real site, `olympicfc.footballmgr.au`), so someone who signs in at
+`www.footballmgr.au/login` lands in their team at the club's address, exactly as if they
+had started there. For Google and Microsoft that needs the one-time checks a sign-in
+leaves in cookies to reach the club's address, so when `AUTH_URL` is a `footballmgr.au`
+address they are kept for the whole domain (`lib/authCookies.js`). The sign-in itself
+(the session cookie) stays with the club's address, as before: someone signed in there
+who opens www sees this page, and the club's row takes them straight in.
+
+---
+
 ## Team-code mode vs. account mode
 
 Both are built in; `AUTH_SECRET` picks between them.

@@ -1,11 +1,18 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import DashboardHost from "@/components/DashboardHost";
+import Welcome from "@/components/Welcome";
 import { resolveTeamSlug, hasChoice } from "@/lib/hats";
+import { isMainSite, hostFrom } from "@/lib/siteIdentity";
 
 const AUTH_ON = !!process.env.AUTH_SECRET;
 
 export default async function Page() {
+  // FootballMGR's own address (www.footballmgr.au) is the page about the
+  // service, which the gate lets through to anyone (lib/access.js). A team
+  // lives at its club's address.
+  if (isMainSite(hostFrom(await headers()))) return <Welcome />;
+
   // Legacy team-code mode: middleware already gated entry; just show the dashboard.
   if (!AUTH_ON) return <DashboardHost />;
 

@@ -3,23 +3,28 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 // app/page.jsx is an async server component: call the default export and
 // inspect what it returns. Whether it renders DashboardHost or sends the
 // person to My teams (/teams) is the whole which-team routing decision.
-const { auth, membershipsForEmail, isAdminEmail, isClubAdminEmail, redirect, cookieJar } = vi.hoisted(() => ({
-  auth: vi.fn(), membershipsForEmail: vi.fn(), isAdminEmail: vi.fn(), isClubAdminEmail: vi.fn(), redirect: vi.fn(), cookieJar: { values: {} }
+const { auth, membershipsForEmail, isAdminEmail, isClubAdminEmail, redirect, cookieJar, asked } = vi.hoisted(() => ({
+  auth: vi.fn(), membershipsForEmail: vi.fn(), isAdminEmail: vi.fn(), isClubAdminEmail: vi.fn(), redirect: vi.fn(), cookieJar: { values: {} },
+  asked: { headers: {} }
 }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, isAdminEmail, isClubAdminEmail }));
 vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: (name) => (name in cookieJar.values ? { name, value: cookieJar.values[name] } : undefined) })
+  cookies: async () => ({ get: (name) => (name in cookieJar.values ? { name, value: cookieJar.values[name] } : undefined) }),
+  headers: async () => new Headers(asked.headers)
 }));
 function DashboardHostStub() { return null; }
 vi.mock("@/components/DashboardHost", () => ({ default: DashboardHostStub }));
+function WelcomeStub() { return null; }
+vi.mock("@/components/Welcome", () => ({ default: WelcomeStub }));
 
 let savedSecret;
 beforeEach(() => {
   vi.clearAllMocks();
   savedSecret = process.env.AUTH_SECRET;
   cookieJar.values = {};
+  asked.headers = {};
   auth.mockResolvedValue({ user: { email: "me@a.com" } });
   isAdminEmail.mockReturnValue(false);
   isClubAdminEmail.mockResolvedValue(false);
@@ -212,5 +217,36 @@ describe("app/page (legacy team-code mode)", () => {
     expect(el.props.canSwitch).toBeUndefined();
     expect(auth).not.toHaveBeenCalled();
     expect(membershipsForEmail).not.toHaveBeenCalled();
+  });
+});
+
+// FootballMGR's own address shows the page about the service at "/", whoever
+// asks: nobody is looked up and nobody is sent to sign in. A club's address,
+// a development site and the service's onrender.com address go on as before.
+describe("app/page at FootballMGR's own address", () => {
+  it("www.footballmgr.au and footballmgr.au get the page about the service, signed in or not, in either mode", async () => {
+    for (const headers of [{ host: "www.footballmgr.au" }, { host: "footballmgr.au" }, { "x-forwarded-host": "WWW.FootballMGR.au:443", host: "srv-abc:10000" }]) {
+      for (const authOn of [true, false]) {
+        for (const session of [null, { user: { email: "me@a.com" } }]) {
+          asked.headers = headers;
+          auth.mockResolvedValue(session);
+          const Page = await loadPage({ authOn });
+          const el = await Page();
+          expect(el.type, JSON.stringify(headers)).toBe(WelcomeStub);
+        }
+      }
+    }
+    expect(auth).not.toHaveBeenCalled();
+    expect(membershipsForEmail).not.toHaveBeenCalled();
+    expect(redirect).not.toHaveBeenCalled();
+  });
+
+  it("a club's address, a development site and the onrender.com address keep the team at \"/\"", async () => {
+    membershipsForEmail.mockResolvedValue({ memberships: [A_COACH] });
+    for (const host of ["olympicfc.footballmgr.au", "team-dashboard-dev.onrender.com", "team-dashboard.onrender.com", "www.olympicfc.footballmgr.au", "footballmgr.au.evil.com"]) {
+      asked.headers = { host };
+      const Page = await loadPage();
+      expect((await Page()).type, host).toBe(DashboardHostStub);
+    }
   });
 });

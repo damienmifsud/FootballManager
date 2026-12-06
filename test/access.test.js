@@ -130,3 +130,36 @@ describe("a scheduled job's keyed calls", () => {
   });
 });
 
+// FootballMGR's own address (www.footballmgr.au) shows the page about the
+// service at "/", signed out. Only "/" there, and /welcome anywhere: every
+// other path is guarded as before, on that address too.
+describe("FootballMGR's own address", () => {
+  const signedOut = [
+    { authOn: true, authed: false, cookie: "", passwords: [] },
+    { authOn: false, authed: false, cookie: "", passwords: ["team-code"] }
+  ];
+
+  it("lets \"/\" through signed out, in either mode", () => {
+    for (const base of signedOut) expect(decideAccess({ ...base, pathname: "/", mainSite: true })).toBe("allow");
+  });
+
+  it("and nothing else: other pages go to sign-in and the API answers 401, as on any address", () => {
+    for (const base of signedOut) {
+      for (const pathname of ["/teams", "/admin", "/league", "//", "/index"]) expect(decideAccess({ ...base, pathname, mainSite: true }), pathname).toBe("login");
+      for (const pathname of ["/api/data", "/api/teams", "/api/me"]) expect(decideAccess({ ...base, pathname, mainSite: true }), pathname).toBe("unauthorized");
+    }
+  });
+
+  it("anywhere else, \"/\" still needs signing in", () => {
+    for (const base of signedOut) {
+      expect(decideAccess({ ...base, pathname: "/" })).toBe("login");
+      expect(decideAccess({ ...base, pathname: "/", mainSite: false })).toBe("login");
+    }
+  });
+
+  it("/welcome, the same page, is open on every address, and nothing that only starts like it", () => {
+    for (const base of signedOut) expect(decideAccess({ ...base, pathname: "/welcome" })).toBe("allow");
+    expect(isPublicPath("/welcome")).toBe(true);
+    for (const p of ["/welcomeX", "/welcome.json", "/api/welcome"]) expect(isPublicPath(p), p).toBe(false);
+  });
+});

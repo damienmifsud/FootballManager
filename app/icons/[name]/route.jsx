@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { ImageResponse } from "next/og";
 import { siteIdentity, hostFrom, iconSpec } from "@/lib/siteIdentity";
+import { FM_MARK } from "@/lib/fmMark";
 
 // The site's icons, drawn when asked for: /icons/icon-192.png, icon-512.png,
 // maskable-512.png and apple-180.png. A phone puts one on its home screen, and
@@ -9,12 +10,9 @@ import { siteIdentity, hostFrom, iconSpec } from "@/lib/siteIdentity";
 // draw is lib/siteIdentity.js's to say (iconSpec): this only draws it.
 // The sign-in gate lets them through signed out (PUBLIC_PATHS, lib/access.js).
 
-// The FootballMGR mark: "FM" set in Anton and outlined, so no font is loaded
-// to draw it. Neither drawing has any text in it.
-const MARK = {
-  width: 2230, height: 1760,
-  d: "M0 1760V0H704V343H354V623H686V962H354V1760ZM858 1760V0H1394L1542 1073L1689 0H2230V1760H1908V492L1706 1760H1390L1176 492V1760Z"
-};
+// The FootballMGR mark is outlined (lib/fmMark.js), so neither drawing has any
+// text in it.
+const MARK = FM_MARK;
 
 // Kept an hour by the browser or phone that asked, and by nothing in between.
 // An hour, not ImageResponse's own year-long "immutable", so a wrong crest

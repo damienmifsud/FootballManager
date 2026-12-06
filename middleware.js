@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { authConfig } from "@/auth.config";
 import { decideAccess, legacyPasswords, hasBearer } from "@/lib/access";
 import { storedPasswords } from "@/lib/edgeTeams";
+import { isMainSite, hostFrom } from "@/lib/siteIdentity";
 
 const { auth } = NextAuth(authConfig);
 const AUTH_ON = !!process.env.AUTH_SECRET;
@@ -28,7 +29,10 @@ export default auth(async (req) => {
     cookie,
     passwords,
     // A scheduled job's key goes to the route to be checked (lib/access.js KEYED_PATHS).
-    bearer: hasBearer(req.headers.get("authorization"))
+    bearer: hasBearer(req.headers.get("authorization")),
+    // From the request's own headers: Auth.js has already swapped the address
+    // in req.nextUrl for AUTH_URL's, so it can't say which site was asked for.
+    mainSite: isMainSite(hostFrom(req.headers))
   });
 
   if (action === "allow") return NextResponse.next();
