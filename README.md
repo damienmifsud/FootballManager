@@ -1118,6 +1118,21 @@ A team with no kit set shows none, unless the coach gave a game its own.
 
 ---
 
+## Saving on a slow connection
+
+The screens that save on every tap (Team settings' Match format, Parents can see and
+Competition squads, a player's ratings and coach note, and the game plan in the
+planner) send one save at a time for each thing saved. A change made while a save is
+out shows at once, waits, and goes next with the newest of everything, so an answer to
+an older save never puts back a newer tap (`lib/saveQueue.js`). Only the last answer
+is shown: a failure puts back what the server last kept and says so.
+
+The planner says **Saved** only once the server has kept the plan. If it has not, the
+header says "Not saved yet. Trying again…" and the plan is sent again a few seconds
+later, with the next edit, and when the planner is closed. A failed save is only
+reported on the page itself once the planner is closed, and then only that game's plan
+goes back to what was last kept.
+
 ## Honest limits (unchanged by going to a website)
 
 - **Squadi** still has no public API — keep transcribing scores. Server-side scraping of

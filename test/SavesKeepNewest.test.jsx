@@ -51,9 +51,11 @@ beforeEach(() => {
           server.coach[body.playerId] = { ...was, ...(body.ratings ? { ratings: body.ratings } : {}), ...(body.note !== undefined ? { note: body.note } : {}) };
           json = { ok: true, playerId: body.playerId, coach: server.coach[body.playerId] };
         }
+        // The plan save reads no answer: it is counted as read when it lands.
+        if (path === "/api/plan") read += 1;
         resolve({ ok: true, status: 200, json: async () => { read += 1; return json; } });
       },
-      fail: () => resolve({ ok: false, status: 500, json: async () => { read += 1; return {}; } })
+      fail: () => { if (path === "/api/plan") read += 1; resolve({ ok: false, status: 500, json: async () => { read += 1; return {}; } }); }
     }));
   }));
 });
@@ -211,6 +213,38 @@ describe("Ratings: a rating tapped while a save is out", () => {
     expect(sent()[2]).toEqual({ playerId: "p1", note: "Strong left foot, quick" });
   });
 
+  it("a rating and a note both made while a save is out go together in the next save", async () => {
+    await load();
+    await openPlayer();
+    fireEvent.click(screen.getByRole("button", { name: "GK 3" }));
+    fireEvent.click(screen.getByRole("button", { name: "DEF 4" }));
+    const box = screen.getByLabelText("Coach note");
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "Calm on the ball" } });
+    fireEvent.blur(box);
+    await act(async () => { gates[0].answer(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ playerId: "p1", ratings: { GK: 3, DEF: 4, MID: null, FWD: null }, note: "Calm on the ball" });
+  });
+
+  it("a note save that fails while the coach is typing more leaves the box as typed, and says so", async () => {
+    await load();
+    await openPlayer();
+    const box = screen.getByLabelText("Coach note");
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "Calm" } });
+    fireEvent.blur(box);
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "Calm on the ball" } });
+    await act(async () => { gates[0].fail(); });
+    await answered(1);
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    expect(box.value).toBe("Calm on the ball");
+    fireEvent.blur(box);
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ playerId: "p1", note: "Calm on the ball" });
+  });
+
   it("the last word a failure: back to the ratings the server last kept, and said", async () => {
     await load();
     await openPlayer();
@@ -351,13 +385,21 @@ describe("The game plan saved from the page", () => {
     await load();
     await openPlanner();
     await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
-    await act(async () => { gates[0].fail(); });
+    await act(async () => { gates[0].answer(); }); // the plan as opened is kept: About even
+    await answered(1);
+    fireEvent.click(screen.getByText("Much stronger"));
+    await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
+    await act(async () => { gates[1].fail(); });
     await screen.findByText(NOT_SAVED);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(sent()).toHaveLength(2));
-    await act(async () => { gates[1].fail(); });
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2].plan.opposition).toBe("hardest");
+    await act(async () => { gates[2].fail(); });
     expect((await waitFor(() => { const t = document.querySelector(".toast"); expect(t).toBeTruthy(); return t; })).textContent).toMatch(/^Couldn't save/);
-    // Nothing was ever kept for this game: its card says the plan is not started.
-    expect(screen.getByRole("button", { name: "Match day" }).querySelector(".dc-val").textContent).toBe("Plan not started");
+    // The game's plan on the page is back to the one kept: opened again, the planner shows About even.
+    fireEvent.click(screen.getByRole("button", { name: "Match day" }));
+    await screen.findByRole("button", { name: "Close" });
+    expect(screen.getByText(/Balanced: fair minutes/)).toBeTruthy();
+    expect(screen.queryByText(/Strongest shape all game/)).toBeNull();
   });
 });
