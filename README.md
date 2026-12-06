@@ -91,7 +91,9 @@ its own database: a change goes there first and is tried out, and only then reac
 real site. Set with `APP_ENV=development`, it shows a strip across the top of every page
 ("Development site, for testing…") and **sends no emails about the schedule**, whatever
 email settings it has (`lib/siteEnv.js`), so settings copied over from the real site
-can't message families. Sign-in links are the only emails it sends.
+can't message families. Sign-in links are the only emails it sends, and a copy of a
+public-site register interest entry to you if you set that up (see "FootballMGR's own
+address"); that copy's subject starts "[Development site]".
 
 Setting it up, once:
 
@@ -203,7 +205,21 @@ to run it again when the canvas changes. Don't edit the generated files by hand.
 phones work as they do on the canvas: each runs the canvas component's own logic, with
 its demo data, and answers taps (Who's in, the planner, the Ask questions, the kit picker).
 Nothing a visitor does on a phone is saved or sent.
-The **register interest** form checks the email and says thanks, but saves nothing yet.
+The **register interest** form sends each entry to `/api/register-interest`
+(`lib/registerInterest.js`). The site keeps it (in the app's own database, the newest
+5,000) and emails a copy, and only then tells the visitor "You're on the list". If it can
+be neither kept nor emailed, the form says it didn't go through and keeps what was
+typed. To get the copies, set:
+- `REGISTER_INTEREST_EMAILS`: who gets them (comma-separated). A reply goes straight to
+  the person who registered.
+- `RESEND_API_KEY`, and `NOTIFY_FROM` for the sender (an address on a domain verified
+  in Resend, like `FootballMGR <hello@footballmgr.au>`), as for the change emails.
+
+Without them, entries are still kept. The super admin downloads every entry as a
+spreadsheet at `/api/register-interest` on the address they sign in at. One address can
+send 5 entries in 10 minutes, and at most 100 copies are emailed a day; entries past that
+are still kept. There's no Privacy Policy page yet: the form's fine print says what an
+entry is used for.
 
 **Prices stay off** until the server has `SHOW_PRICING=1`. Without it, every page shows
 its "coming soon" copy, and the priced copy isn't in the page at all. Set it and restart

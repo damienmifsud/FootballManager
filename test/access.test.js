@@ -165,11 +165,12 @@ describe("FootballMGR's own address", () => {
 
   // The rest of the public site (lib/publicSite.js) is open on every address
   // too: its page for each side of a team, what those pages load, the share
-  // picture and what search engines read. My teams (/teams) is not one of them.
+  // picture, what search engines read and where its register interest form
+  // sends an entry. My teams (/teams) is not one of them.
   it("the public site's pages and what they load are open on every address", () => {
     const open = ["/for/clubs", "/for/teams", "/for/coaches", "/for/managers", "/for/parents", "/for/players",
-      "/site-assets/fm.css", "/site-assets/crest-olympic-fc.png", "/share.png", "/robots.txt", "/sitemap.xml"];
+      "/site-assets/fm.css", "/site-assets/crest-olympic-fc.png", "/share.png", "/robots.txt", "/sitemap.xml", "/api/register-interest"];
     for (const base of signedOut) for (const pathname of open) expect(decideAccess({ ...base, pathname }), pathname).toBe("allow");
-    for (const p of ["/teams", "/form", "/forms", "/for-clubs", "/site-assetsX", "/share.pngX", "/api/for", "/robots.txt.bak"]) expect(isPublicPath(p), p).toBe(false);
+    for (const p of ["/teams", "/form", "/forms", "/for-clubs", "/site-assetsX", "/share.pngX", "/api/for", "/robots.txt.bak", "/api/register-interests", "/api/register"]) expect(isPublicPath(p), p).toBe(false);
   });
 });

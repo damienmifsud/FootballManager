@@ -30,7 +30,7 @@ export default function SitePage({ page, host, env = process.env }) {
     <>
       <link rel="stylesheet" href={SITE_CSS} precedence="fm-site" />
       <div id="top" className={`fm-root ${priced ? "pricing-on" : "pricing-off"} ${FONT_VARIABLES}`} style={HIGHLIGHT}>
-        <SiteState form={page.form}>
+        <SiteState form={page.form} page={page.key}>
           <Body priced={priced} home={overviewPath(host)} />
         </SiteState>
       </div>

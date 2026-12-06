@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import fs from "node:fs";
 import path from "node:path";
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, cleanup, fireEvent, within, waitFor } from "@testing-library/react";
 
 // next/font only works inside a Next build: the pages need only its class names.
@@ -99,6 +99,13 @@ describe.each(SITE_PAGES.map((p) => [p.key, p]))("the %s page", (key, page) => {
 describe("the register form", () => {
   const overview = SITE_PAGES.find((p) => p.key === "overview");
   const clubs = SITE_PAGES.find((p) => p.key === "clubs");
+  // The site's answer to an entry, as /api/register-interest gives it.
+  let answer;
+  beforeEach(() => {
+    answer = () => ({ ok: true, status: 200, json: async () => ({ ok: true }) });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => answer());
+  });
+  afterEach(() => vi.restoreAllMocks());
 
   it("starts on the page's own role and team count", () => {
     let form = show(overview).container.querySelector(".fm-form");
@@ -108,30 +115,71 @@ describe("the register form", () => {
     expect([...form.querySelectorAll(".fm-chip.on")].map((b) => b.textContent)).toEqual(["Club admin", "6 or more"]);
   });
 
-  it("asks for an email, then says you're on the list, and starts again for another", () => {
+  it("asks for an email, then sends the entry with the page it came from, says you're on the list, and starts again for another", async () => {
     const form = show(clubs).container.querySelector(".fm-form");
     const f = within(form);
     fireEvent.click(f.getByRole("button", { name: "Register interest" }));
     expect(f.getByRole("alert").textContent).toBe("Add your email address so we can reach you.");
-    fireEvent.change(f.getByLabelText("Email"), { target: { value: "sam@example.com" } });
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.change(f.getByLabelText("Your name"), { target: { value: " Sam Walker " } });
+    fireEvent.change(f.getByLabelText("Email"), { target: { value: "sam@example.com " } });
+    fireEvent.change(f.getByLabelText("Club"), { target: { value: "Southbank United" } });
     expect(f.queryByRole("alert")).toBeNull();
     fireEvent.click(f.getByRole("button", { name: "Coach" }));
     expect(f.getByRole("button", { name: "Coach" }).getAttribute("aria-pressed")).toBe("true");
     expect(f.getByRole("button", { name: "Club admin" }).getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(f.getByRole("button", { name: "Register interest" }));
-    expect(f.getByRole("status").textContent).toContain("You're on the list");
+    await waitFor(() => expect(f.getByRole("status").textContent).toContain("You're on the list"));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = fetch.mock.calls[0];
+    expect([url, init.method, init.headers["Content-Type"]]).toEqual(["/api/register-interest", "POST", "application/json"]);
+    expect(JSON.parse(init.body)).toEqual({ name: "Sam Walker", email: "sam@example.com", club: "Southbank United", role: "Coach", teams: "6 or more", page: "clubs" });
     fireEvent.click(f.getByRole("button", { name: "Register another club" }));
     expect(f.getByLabelText("Email").value).toBe("");
   });
 
-  it("sends nothing anywhere yet", () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() => { throw new Error("no fetch"); });
+  it("says so when the entry didn't go, keeps what was typed, and sends it when tried again", async () => {
     const f = within(show(overview).container.querySelector(".fm-form"));
     fireEvent.change(f.getByLabelText("Email"), { target: { value: "sam@example.com" } });
+    answer = () => ({ ok: false, status: 503, json: async () => ({ error: "not kept" }) });
     fireEvent.click(f.getByRole("button", { name: "Register interest" }));
-    expect(f.getByRole("status")).toBeTruthy();
-    expect(fetchSpy).not.toHaveBeenCalled();
-    fetchSpy.mockRestore();
+    await waitFor(() => expect(f.getByRole("alert").textContent).toBe("That didn't go through. Check your connection and try again."));
+    expect(f.queryByRole("status")).toBeNull();
+    expect(f.getByLabelText("Email").value).toBe("sam@example.com");
+
+    fetch.mockImplementationOnce(async () => { throw new TypeError("offline"); });
+    fireEvent.click(f.getByRole("button", { name: "Register interest" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(f.getByRole("alert").textContent).toBe("That didn't go through. Check your connection and try again."));
+
+    answer = () => ({ ok: false, status: 429, json: async () => ({ error: "too many" }) });
+    fireEvent.click(f.getByRole("button", { name: "Register interest" }));
+    await waitFor(() => expect(f.getByRole("alert").textContent).toBe("That's a lot of tries in a row. Please wait a few minutes, then try again."));
+
+    answer = () => ({ ok: false, status: 400, json: async () => ({ error: "email" }) });
+    fireEvent.click(f.getByRole("button", { name: "Register interest" }));
+    await waitFor(() => expect(f.getByRole("alert").textContent).toBe("Add your email address so we can reach you."));
+
+    answer = () => ({ ok: true, status: 200, json: async () => ({ ok: true }) });
+    fireEvent.click(f.getByRole("button", { name: "Register interest" }));
+    await waitFor(() => expect(f.getByRole("status").textContent).toContain("You're on the list"));
+    expect(JSON.parse(fetch.mock.calls.at(-1)[1].body)).toMatchObject({ email: "sam@example.com", role: "Coach", teams: "1", page: "overview" });
+  });
+
+  it("sends an entry once, however many times the button is tapped while it's on its way", async () => {
+    let arrive;
+    answer = () => new Promise((resolve) => { arrive = () => resolve({ ok: true, status: 200, json: async () => ({ ok: true }) }); });
+    const f = within(show(overview).container.querySelector(".fm-form"));
+    fireEvent.change(f.getByLabelText("Email"), { target: { value: "sam@example.com" } });
+    const button = f.getByRole("button", { name: "Register interest" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(arrive).toBeTypeOf("function"));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    arrive();
+    await waitFor(() => expect(f.getByRole("status").textContent).toContain("You're on the list"));
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
 
