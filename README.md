@@ -199,7 +199,9 @@ above, the grant's own name (often "Azure Sponsorship") if the club has one.
 - The identity GitHub Actions deploys as: a managed identity that trusts a job on this
   repository's `dev` branch, and may deploy to this one web app and nothing else.
 - Email with no secret, if `scripts/m365/setup-mail.ps1` has made "FootballMGR server"
-  (see "Email from Microsoft 365"). It asks for the mailbox address.
+  (see "Email from Microsoft 365"). It asks for the mailbox address. If you gave the
+  development site an app and mailbox of its own (`setup-mail.ps1 -AppName ...`), add
+  `--mail-app "<its name>" --mailbox <its mailbox>`.
 - The five GitHub Actions variables the workflow reads (`AZURE_CLIENT_ID`,
   `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_WEBAPP_NAME`,
   `AZURE_RESOURCE_GROUP`), none of them secret: set for you if `gh auth login` was run

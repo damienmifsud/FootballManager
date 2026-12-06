@@ -36,6 +36,9 @@
 #   --app NAME              the web app's name (default footballmgr-dev); its
 #                           address is NAME-<letters>.australiaeast-01.azurewebsites.net
 #   --mailbox ADDRESS       the mailbox the site sends from (asked if not given)
+#   --mail-app NAME         the app registration it sends as (default "FootballMGR
+#                           server"; a development site's own, if setup-mail.ps1
+#                           made one with -AppName)
 #   --skip-settings         don't ask for the settings to copy from Render
 #   --skip-mail             don't set up email
 #   --yes                   don't ask before making anything
@@ -65,6 +68,7 @@ while [ $# -gt 0 ]; do
     --subscription) SUBSCRIPTION="${2:?--subscription needs a name or id}"; shift 2 ;;
     --app) APP="${2:?--app needs a name}"; shift 2 ;;
     --mailbox) MAILBOX="${2:?--mailbox needs an address}"; shift 2 ;;
+    --mail-app) MAIL_APP_NAME="${2:?--mail-app needs a name}"; shift 2 ;;
     --skip-settings) SKIP_SETTINGS=1; shift ;;
     --skip-mail) SKIP_MAIL=1; shift ;;
     --yes) YES=1; shift ;;
@@ -131,7 +135,7 @@ fi
 
 MAIL_APP_ID=""
 if [ "$SKIP_MAIL" = 0 ]; then
-  MAIL_APP_ID="$(az ad app list --display-name "$MAIL_APP_NAME" --query "[0].appId" -o tsv 2>/dev/null || true)"
+  MAIL_APP_ID="$(az ad app list --display-name "$MAIL_APP_NAME" --query "[?displayName=='$MAIL_APP_NAME'].appId | [0]" -o tsv 2>/dev/null || true)"
   if [ -z "$MAIL_APP_ID" ]; then
     warn "No app registration called \"$MAIL_APP_NAME\" here, so email is left out. Run scripts/m365/setup-mail.ps1 first, then this again."
     SKIP_MAIL=1
