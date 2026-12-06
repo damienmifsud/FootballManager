@@ -26,9 +26,12 @@ beforeEach(() => {
   process.env.REGISTER_INTEREST_EMAILS = "owner@example.com";
   counts = new Map();
   countHit.mockImplementation(async (key) => { counts.set(key, (counts.get(key) || 0) + 1); return counts.get(key); });
-  turns = new Set();
-  takeTurn.mockImplementation(async (key) => !turns.has(key) && !!turns.add(key));
-  giveBackTurn.mockImplementation(async (key) => { turns.delete(key); });
+  // Turns as lib/store keeps them: each a number of its own, given back only
+  // while the key still holds it.
+  turns = new Map();
+  let numbered = 1000;
+  takeTurn.mockImplementation(async (key) => { if (turns.has(key)) return null; turns.set(key, ++numbered); return numbered; });
+  giveBackTurn.mockImplementation(async (key, turn) => { if (turns.get(key) === turn) turns.delete(key); });
   info = vi.spyOn(console, "info").mockImplementation(() => {});
   warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   addInterest.mockResolvedValue(undefined);
@@ -137,7 +140,7 @@ describe("POST /api/register-interest: the confirmation to the person who regist
     expect(sentTo().filter((t) => t === "owner@example.com")).toHaveLength(2); // a copy of each entry still comes to you
     await post({ ...FORM, email: "kim@example.com" });
     expect(confirmations().map((m) => m.to[0])).toEqual(["sam@example.com", "kim@example.com"]);
-    const keys = [...turns];
+    const keys = [...turns.keys()];
     expect(keys).toHaveLength(2);
     for (const k of keys) expect(k).toMatch(/^interest:confirmed:[0-9a-f]{24}$/);
     expect(takeTurn).toHaveBeenCalledWith(keys[0], 86400);
@@ -181,8 +184,8 @@ describe("POST /api/register-interest: the confirmation to the person who regist
   it("gives the address its turn back when it isn't sent, so registering again brings it", async () => {
     resend.mockImplementation(async (url, init) => (JSON.parse(init.body).to.includes("sam@example.com") ? { ok: false, status: 503 } : { ok: true, status: 200 }));
     expect((await post(FORM)).status).toBe(200);
-    const turn = takeTurn.mock.calls[0][0];
-    expect(giveBackTurn).toHaveBeenCalledWith(turn);
+    const key = takeTurn.mock.calls[0][0];
+    expect(giveBackTurn).toHaveBeenCalledWith(key, await takeTurn.mock.results[0].value);
     expect(turns.size).toBe(0);
     resend.mockImplementation(async () => ({ ok: true, status: 200 }));
     expect((await post(FORM)).status).toBe(200);
@@ -207,13 +210,14 @@ describe("POST /api/register-interest: the confirmation to the person who regist
     expect(turns.size).toBe(0);
   });
 
-  it("leaves the turn alone when it isn't this entry's, or it can't be read", async () => {
-    takeTurn.mockResolvedValue(false);
+  it("leaves the turn alone when it isn't this entry's, or it can't be read, and the day's cap too", async () => {
+    takeTurn.mockResolvedValue(null);
     await post(FORM);
     takeTurn.mockRejectedValue(new Error("store down"));
     await post(FORM);
     expect(giveBackTurn).not.toHaveBeenCalled();
     expect(confirmations()).toHaveLength(0);
+    expect(countHit.mock.calls.filter(([k]) => k.startsWith("interest:confirmations:"))).toEqual([]);
   });
 });
 

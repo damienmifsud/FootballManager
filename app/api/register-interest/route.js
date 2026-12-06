@@ -58,14 +58,14 @@ async function sendCopy(entry) {
 // One taken and then not sent is given back, so registering again can still
 // bring it, and the address's day starts from the one that's sent.
 async function sendConfirmation(entry) {
-  const turn = `interest:confirmed:${hashOf(entry.email.toLowerCase())}`;
-  let mine;
+  const key = `interest:confirmed:${hashOf(entry.email.toLowerCase())}`;
+  let turn;
   try {
-    mine = await takeTurn(turn, CONFIRM_EVERY_SECONDS);
+    turn = await takeTurn(key, CONFIRM_EVERY_SECONDS);
   } catch (e) {
     return `not sent, as its turn couldn't be read (${why(e)})`;
   }
-  if (!mine) return "already confirmed today";
+  if (!turn) return "already confirmed today";
   let result;
   try {
     const today = await countHit(`interest:confirmations:${brisbaneTodayISO()}`, 2 * 24 * 3600);
@@ -74,7 +74,7 @@ async function sendConfirmation(entry) {
     result = `confirmation failed (${why(e)})`;
   }
   if (result !== "confirmed") {
-    try { await giveBackTurn(turn); } catch { /* the turn ends with its day, as before */ }
+    try { await giveBackTurn(key, turn); } catch { /* the turn ends with its day, as before */ }
   }
   return result;
 }
