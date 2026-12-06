@@ -8,7 +8,7 @@
 // hairlines, numbered steps (Anton numerals), switches for on/off choices,
 // lucide icons in place of glyphs. Markup only: every request and payload is
 // what it was.
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Plus, RefreshCw, X, Check, ExternalLink } from "lucide-react";
 import { parsePlayerImport, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
 import { DEFAULT_FEATURES, FEATURE_LABELS, DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, STAFF_ROLES, seasonLabel, KITS } from "@/lib/teamSetup";
@@ -188,6 +188,11 @@ export const STILL_SAVING = "Still waiting for the server. Keep this page open."
 // words, not in the browser's own ("Failed to fetch", "Load failed").
 export const NO_CONNECTION = "Couldn't reach the server. Check the connection and try again.";
 const teamsRequest = (opts) => fetch("/api/teams", opts).catch(() => { throw new Error(NO_CONNECTION); });
+
+// A form as it stands, for telling whether anything has been changed since it
+// opened. The team's own logo arriving after the form opens is not a change;
+// a logo chosen in the form is.
+const formShape = (f) => JSON.stringify({ ...f, logo: f.logoState === "changed" ? f.logo : "", logoState: f.logoState === "changed" ? "changed" : "" });
 const STILL_SAVING_MS = 20_000;
 export const DRIBL_BY_HAND = "The link is kept. To sync this draw, its fixtures request can still be pasted in the Dribl box by hand (see the note below).";
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -394,10 +399,14 @@ export default function TeamWizard({ onTeamsChanged }) {
   };
   const feedUrl = (t) => `${window.location.origin}/api/calendar?key=${t.calendarKey}`;
 
-  const openCreate = () => { setCreated(null); setFormErr(""); setEditSlug(null); setForm({ ...BLANK, squadi: [squadiRow()], season: { ...BLANK_SEASON }, features: { ...DEFAULT_FEATURES }, suggestCoaches: [], parentsSee: { ...DEFAULT_PARENTS_SEE }, training: [], competitions: [], password: friendlyCode() }); };
+  // The open form as it was when it opened (formShape), so leaving it with
+  // changes in it can ask first.
+  const asOpened = useRef("");
+  const showForm = (f) => { asOpened.current = formShape(f); setForm(f); };
+  const openCreate = () => { setCreated(null); setFormErr(""); setEditSlug(null); showForm({ ...BLANK, squadi: [squadiRow()], season: { ...BLANK_SEASON }, features: { ...DEFAULT_FEATURES }, suggestCoaches: [], parentsSee: { ...DEFAULT_PARENTS_SEE }, training: [], competitions: [], password: friendlyCode() }); };
   const openEdit = (t) => {
     setCreated(null); setFormErr(""); setEditSlug(t.slug);
-    setForm({
+    showForm({
       name: t.name, ageGroup: t.ageGroup || "U8", password: t.password, strip: t.strip || "",
       coachEmails: (t.coachEmails || []).join(", "),
       division: t.division || "", whatsapp: t.whatsapp || "", season: seasonForEdit(t.season),
@@ -411,6 +420,16 @@ export default function TeamWizard({ onTeamsChanged }) {
       staff: staffForEdit(t.staff),
       matchFormat: t.matchFormat || null
     });
+  };
+
+  // Opening another team's form, starting this one again, or leaving the page
+  // with Open would throw away what has been typed: if anything has been
+  // changed, ask first. `then` is what OK goes on to do.
+  const mayLeaveForm = (then) => {
+    if (!form || formShape(form) === asOpened.current) return true;
+    const saved = editSlug ? (teams || []).find((t) => t.slug === editSlug)?.name || editSlug : "";
+    const ask = editSlug ? `Discard your changes to ${saved}?` : `Discard the new team you started${form.name.trim() ? ` (${form.name.trim()})` : ""}?`;
+    return window.confirm(`${ask}\n\nOK: ${then}.\nCancel: keep editing.`);
   };
 
   // As super admin you're a coach on every team — jump straight into one.
@@ -688,8 +707,10 @@ export default function TeamWizard({ onTeamsChanged }) {
                 {(t.coachEmails || []).length > 0 && <span>Coaches: {t.coachEmails.join(", ")}</span>}
               </div>
               <div className="adm-team-acts">
-                <button disabled={busy} className="adm-btn sm" aria-label={`Open ${t.name}`} onClick={() => openDashboard(t)}>Open</button>
-                <button disabled={busy} className="adm-btn soft sm" aria-label={`Edit ${t.name}`} onClick={() => openEdit(t)}>Edit</button>
+                <button disabled={busy} className="adm-btn sm" aria-label={`Open ${t.name}`}
+                  onClick={() => { if (mayLeaveForm(`discard them and open ${t.name}`)) openDashboard(t); }}>Open</button>
+                <button disabled={busy} className="adm-btn soft sm" aria-label={`Edit ${t.name}`}
+                  onClick={() => { if (mayLeaveForm(t.slug === editSlug ? `discard them and start again from what is saved` : `discard them and edit ${t.name}`)) openEdit(t); }}>Edit</button>
                 {t.calendarKey && (
                   <button className="adm-btn soft sm" aria-label={`Copy the calendar link for ${t.name}`}
                     onClick={() => copy(feedUrl(t), "cal" + t.slug)}>{copied === "cal" + t.slug ? "Calendar link copied" : "Copy calendar link"}</button>
