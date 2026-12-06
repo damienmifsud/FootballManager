@@ -177,8 +177,12 @@ another would have to be moved into it.
 Open shell.azure.com and choose **Bash** ("No storage account required" is fine, as
 nothing needs keeping there), then:
 
-    git clone https://github.com/damienmifsud/FootballManager.git
+    git clone -b dev https://github.com/damienmifsud/FootballManager.git
     bash FootballManager/scripts/azure/setup-dev.sh --subscription "FootballMGR Dev"
+
+`--subscription` takes your subscription's name: `FootballMGR Dev` if you made it as
+above, the grant's own name (often "Azure Sponsorship") if the club has one.
+`az account list -o table` lists them; left out, the one Cloud Shell is on is used.
 
 `scripts/azure/setup-dev.sh` makes:
 
@@ -207,8 +211,11 @@ looks first. Cloud Shell closes after 20 minutes without typing; just run it aga
 
 ### 3. Deploy it and move over
 
-1. GitHub, **Actions**, "Development site on Azure", **Run workflow** on `dev`. From
-   then on every push to `dev` deploys it, after the tests pass, and checks it answers.
+1. **The first deploy** is the next push to `dev` (ask a Claude session to make one), or,
+   once this workflow is on `main` too, GitHub, **Actions**, "Development site on
+   Azure", **Run workflow** on `dev` (GitHub offers that button only for a workflow on
+   the default branch). From then on every push to `dev` deploys it, after the tests
+   pass, and checks it answers.
 2. Google or Microsoft sign-in: add the two callback addresses the script printed to
    the same apps as the Render development site's.
 3. Open the address and sign in. Try a team page, `/connect`, and an assistant
@@ -220,9 +227,11 @@ looks first. Cloud Shell closes after 20 minutes without typing; just run it aga
 **Good to know.** A request gets 230 seconds at most. Logs:
 `az webapp log tail -g rg-footballmgr-dev -n footballmgr-dev`, or the portal's Log
 stream. For a domain of its own, add it under the web app's Custom domains, then set
-`AUTH_URL` to it. To take it all down: `az group delete -n rg-footballmgr-dev`, and
-remove the federated credential `footballmgr-dev-appservice-mail` from "FootballMGR
-server" (Microsoft Entra admin center, App registrations, Certificates & secrets).
+`AUTH_URL` to it. To take it all down: `az group delete -n rg-footballmgr-dev`; remove
+the federated credential `footballmgr-dev-appservice-mail` from "FootballMGR server"
+(Microsoft Entra admin center, App registrations, Certificates & secrets); and delete
+the five `AZURE_` variables from the repository (Settings, Secrets and variables,
+Actions), or every push to `dev` will try to deploy and fail.
 
 ---
 
@@ -579,8 +588,8 @@ stays off, since a shared code says nothing about who is asking. Then:
 - `MCP_ENABLED` = `true` turns it on, `false` turns it off. Left unset, it is **on for
   the development site only** (`APP_ENV=development`), so the real site sends nothing
   to any AI company until the club decides it should.
-- Off, `/api/mcp`, `/oauth/...`, `/.well-known/oauth-...` and `/connect` all answer 404,
-  and no token works.
+- Off, `/api/mcp`, `/oauth/...`, `/.well-known/oauth-...`, `/connect` and `/assistant`
+  all answer 404, and no token works.
 - `AUTH_URL` must be the site's own address: sign-in for assistants happens there.
 - The address people give their assistant is that address plus `/api/mcp`, exactly
   (no final slash), e.g. `https://olympicfc.footballmgr.au/api/mcp`. `/connect` shows it

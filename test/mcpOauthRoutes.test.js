@@ -1216,4 +1216,20 @@ describe("club apps (/api/mcp-apps, lib/mcp/clubApps.js)", () => {
     expect((await call("POST", { clientId: other, newSecret: true })).status).toBe(400);
     expect(await m.oauth.findClient(other, { fetch: false })).toMatchObject({ clientId: other });
   });
+
+  it("aren't held back by other people's failed tries: one id is everyone's, from Microsoft's few servers", async () => {
+    const { clientId, secret } = await clubApp({ name: "Copilot Studio chat", redirectUris: BOT, pkceOptional: true });
+    const microsoft = { "x-forwarded-for": "52.0.0.1" };
+    for (let i = 0; i < 31; i++) {
+      const res = await m.token.POST(formReq("/oauth/token", { grant_type: "authorization_code", client_id: clientId, client_secret: "fmgr_cs_wrong", code: "fmgr_ac_x" + i }, microsoft));
+      expect(res.status).toBe(401);
+    }
+    for (let i = 0; i < 31; i++) {
+      const res = await m.token.POST(formReq("/oauth/token", { grant_type: "refresh_token", client_id: clientId, client_secret: secret, refresh_token: "fmgr_rt_gone" + i }, microsoft));
+      expect(res.status).toBe(400);
+    }
+    const code = await codeFor(clientId, { redirectUri: BOT, pkce: false });
+    const res = await m.token.POST(formReq("/oauth/token", { grant_type: "authorization_code", client_id: clientId, client_secret: secret, code, redirect_uri: BOT }, microsoft));
+    expect(res.status).toBe(200);
+  });
 });

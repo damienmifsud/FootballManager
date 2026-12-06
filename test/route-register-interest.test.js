@@ -78,6 +78,12 @@ describe("POST /api/register-interest: an entry from the public site's form", ()
     expect(countHit).toHaveBeenCalledWith(keys[0], 600);
   });
 
+  it("counts an address Azure writes with its connection's port as that address", async () => {
+    for (let i = 0; i < 5; i++) expect((await post(FORM, { ...JSON_TYPE, "x-forwarded-for": `203.0.113.9:${50000 + i}` })).status).toBe(200);
+    expect(await answer(await post(FORM, { ...JSON_TYPE, "x-forwarded-for": "203.0.113.9:60001" }))).toEqual([429, { error: "too many" }]);
+    expect([...counts.keys()].filter((k) => k.startsWith("interest:from:"))).toHaveLength(1);
+  });
+
   it("keeps entries past the day's emails, but stops emailing", async () => {
     countHit.mockImplementation(async (key) => (key.startsWith("interest:emails:") ? 101 : 1));
     expect((await post(FORM)).status).toBe(200);

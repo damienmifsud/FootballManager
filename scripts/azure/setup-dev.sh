@@ -5,8 +5,10 @@
 # Run it in Azure Cloud Shell (https://shell.azure.com, Bash), signed in as the
 # Microsoft 365 admin who made the Azure subscription:
 #
-#   git clone https://github.com/damienmifsud/FootballManager.git
+#   git clone -b dev https://github.com/damienmifsud/FootballManager.git
 #   bash FootballManager/scripts/azure/setup-dev.sh --subscription "FootballMGR Dev"
+#
+# (--subscription is the subscription's name or ID: `az account list -o table`.)
 #
 # It makes, in Australia East:
 #   1. A resource group, a Basic (B1) Linux App Service plan and a Node 24 web
@@ -107,7 +109,11 @@ retry() {
 # ---------------------------------------------------------------------------
 say "Checking the subscription"
 az account show -o none 2>/dev/null || die "Not signed in to Azure. In Cloud Shell you are already; elsewhere run: az login"
-[ -n "$SUBSCRIPTION" ] && az account set --subscription "$SUBSCRIPTION"
+if [ -n "$SUBSCRIPTION" ] && ! az account set --subscription "$SUBSCRIPTION" 2>/dev/null; then
+  note "The subscriptions you can use:"
+  az account list --query "[].{name:name, id:id, state:state}" -o table | sed 's/^/     /'
+  die "There's no subscription \"$SUBSCRIPTION\". Run again with --subscription and one of these names."
+fi
 SUB_NAME="$(az account show --query name -o tsv)"
 SUB_ID="$(az account show --query id -o tsv)"
 TENANT_ID="$(az account show --query tenantId -o tsv)"
@@ -319,7 +325,8 @@ fi
 say "Done. The development site will be at $SITE"
 cat <<EOF
    Next:
-   1. Deploy it: GitHub, Actions, "Development site on Azure", Run workflow (on dev).
+   1. Deploy it: the next push to dev does (or, once the workflow is on main,
+      GitHub, Actions, "Development site on Azure", Run workflow on dev).
       After that, every push to dev deploys it.
    2. Sign-in with Google or Microsoft: add these to the same apps as the Render
       development site's (README, "A development site"):
@@ -330,4 +337,7 @@ cat <<EOF
    4. Set a budget: Cost Management, Budgets, Add (README).
    5. When it all works, turn off Auto-Deploy on the Render development service.
    Logs: az webapp log tail -g $RG -n $APP
+   To take it all down: az group delete -n $RG, remove the federated credential
+   footballmgr-dev-appservice-mail from "$MAIL_APP_NAME", and delete the AZURE_
+   variables from GitHub (or every push to dev tries to deploy and fails).
 EOF

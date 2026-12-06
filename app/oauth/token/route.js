@@ -7,12 +7,14 @@ export const dynamic = "force-dynamic";
 
 // Failed tries per registered app and address (ten minutes), and refreshes
 // per connection (an hour). Failed tries are counted only for an app that
-// registered here (an fmgr_c_ id: one per sign-up, so one person's): an app
-// known by its metadata document (ChatGPT, Grok) has one id for everyone,
-// and calls from its maker's few servers, so a count on it would be shared by
-// every family using it, and other people's out-of-date tokens could lock
-// them all out. Nothing here can be guessed anyway: codes, refresh tokens and
-// secrets are 256-bit random (lib/mcp/grants.js newToken).
+// registered itself here (an fmgr_c_ id: one per sign-up, so one person's).
+// An app known by its metadata document (ChatGPT, Grok) and a club app
+// (lib/mcp/clubApps.js: Microsoft Copilot, Copilot Studio) each have one id
+// for everyone, and call from their maker's few servers, so a count on them
+// would be shared by every family using them: other people's out-of-date
+// tokens, or anyone sending the club app's id with a wrong secret, could
+// lock them all out. Nothing here can be guessed anyway: codes, refresh
+// tokens and secrets are 256-bit random (lib/mcp/grants.js newToken).
 const FAILS_PER_10_MIN = 30;
 const REFRESHES_PER_HOUR = 30;
 
@@ -30,11 +32,11 @@ export async function POST(req) {
   if (!form) return oauthError("invalid_request", "The request couldn't be read.");
   const { clientId, secret, basic } = clientCredentials(req, form);
   if (!clientId) return oauthError("invalid_client", "client_id is required.", 401);
-  const failKey = clientId.startsWith("fmgr_c_") ? `mcp:tokenfail:${sha256(clientId + "|" + senderOf(req)).slice(0, 24)}` : null;
+  const client = await findClient(clientId, { fetch: false });
+  const failKey = clientId.startsWith("fmgr_c_") && !client.club ? `mcp:tokenfail:${sha256(clientId + "|" + senderOf(req)).slice(0, 24)}` : null;
   const fail = async (...args) => { if (failKey) await countHit(failKey, 600).catch(() => 0); return oauthError(...args); };
   if (failKey && (await peekCount(failKey).catch(() => 0)) >= FAILS_PER_10_MIN) return oauthError("invalid_request", "Too many failed tries. Try again in a few minutes.", 429, { "retry-after": "600" });
 
-  const client = await findClient(clientId, { fetch: false });
   if (client.error || !clientSecretOk(client, secret) || form.get("client_assertion")) {
     return fail("invalid_client", "The app's credentials weren't accepted.", 401, basic ? { "www-authenticate": 'Basic realm="Football MGR"' } : {});
   }

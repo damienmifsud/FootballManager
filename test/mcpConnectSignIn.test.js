@@ -41,6 +41,15 @@ describe("signing in from a page that wants the person back", () => {
     expect(to.searchParams.get("callbackUrl")).toBe("/connect?from=readme");
   });
 
+  it("/assistant, the club's chat, sent to families as a link, comes back the same way", async () => {
+    const { returnTo } = await import("@/lib/signInSite");
+    const to = new URL((await visit("/assistant")).headers.get("location"));
+    expect(to.pathname).toBe("/login");
+    expect(to.searchParams.get("callbackUrl")).toBe("/assistant");
+    expect(returnTo(to.searchParams.get("callbackUrl"))).toBe("/assistant");
+    for (const v of ["/assistantX", "/assistant/../admin", "//evil.example/assistant", "https://evil.example/assistant"]) expect(returnTo(v)).toBe("/");
+  });
+
   it("other pages go to sign in as before, with no way back added", async () => {
     const to = new URL((await visit("/u8")).headers.get("location"));
     expect(to.pathname).toBe("/login");

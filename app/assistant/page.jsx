@@ -1,17 +1,20 @@
 import { notFound } from "next/navigation";
 import { clubChatUrl } from "@/lib/clubChat";
+import { mcpEnabled } from "@/lib/mcp/oauth";
 import { AuthPage, AuthHeader, AuthFooter } from "@/components/AuthShell";
 
 // The club's chat assistant (lib/clubChat.js), for families who'd rather ask
 // here than in an assistant of their own. Behind sign-in, like every team
 // page. The chat asks them to sign in to Football MGR itself the first time
-// it needs to (Copilot Studio's own sign-in), so it acts as them.
+// it needs to (Copilot Studio's own sign-in), so it acts as them: with
+// assistants switched off (MCP_ENABLED) that sign-in isn't there, so neither
+// is this page.
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Ask the club's assistant", robots: { index: false, follow: false } };
 
 export default function AssistantPage() {
   const src = clubChatUrl();
-  if (!src) notFound();
+  if (!src || !mcpEnabled()) notFound();
   return (
     <AuthPage>
       <AuthHeader title="Ask the club's assistant" sub="Games, training, duties and who's in" />

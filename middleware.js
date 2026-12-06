@@ -7,7 +7,7 @@ import { isMainSite, hostFrom } from "@/lib/siteIdentity";
 
 const { auth } = NextAuth(authConfig);
 const AUTH_ON = !!process.env.AUTH_SECRET;
-const BACK_AFTER_SIGN_IN = ["/connect"];
+const BACK_AFTER_SIGN_IN = ["/connect", "/assistant"];
 
 export default auth(async (req) => {
   const { pathname } = req.nextUrl;
@@ -43,8 +43,8 @@ export default auth(async (req) => {
   const url = req.nextUrl.clone();
   url.pathname = "/login";
   // A page that wants the person back once they have signed in says where
-  // (/login honours only the ones lib/signInSite.js returnTo lists): /connect,
-  // which people open from a link while signed out.
+  // (/login honours only the ones lib/signInSite.js returnTo lists): /connect
+  // and /assistant, which people open from a link while signed out.
   if (BACK_AFTER_SIGN_IN.includes(pathname)) url.search = "?callbackUrl=" + encodeURIComponent(pathname + req.nextUrl.search);
   return NextResponse.redirect(url);
 });

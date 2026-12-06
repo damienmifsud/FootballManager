@@ -49,7 +49,9 @@ jobs:
 
       # A self-contained build (next.config.js): .next/standalone holds
       # server.js and just the packages it uses. The browser's files and
-      # public/ are copied in beside it.
+      # public/ are copied in beside it. The build may have made
+      # .next/standalone/public already (for the files a route reads), so the
+      # copies are of each folder's contents, never the folder into itself.
       - name: Build
         run: npm run build
         env:
@@ -60,12 +62,16 @@ jobs:
           set -euo pipefail
           test -f .next/standalone/server.js
           rm -rf .next/standalone/.data .next/standalone/.env*
-          cp -R public .next/standalone/public
-          mkdir -p .next/standalone/.next
-          cp -R .next/static .next/standalone/.next/static
+          mkdir -p .next/standalone/public .next/standalone/.next/static
+          cp -R public/. .next/standalone/public/
+          cp -R .next/static/. .next/standalone/.next/static/
           echo "$GITHUB_SHA" > .next/standalone/BUILD_SHA
           (cd .next/standalone && zip -qr "$GITHUB_WORKSPACE/site.zip" .)
-          unzip -l site.zip | grep -E ' server\.js$'
+          unzip -l site.zip > site.txt
+          grep -E ' server\.js$' site.txt
+          grep -E ' public/site-assets/fm\.css$' site.txt
+          grep -E ' \.next/static/chunks/' site.txt > /dev/null
+          if grep -E ' (public/public|\.next/static/static)/' site.txt; then echo "A folder was copied into itself" >&2; exit 1; fi
 
       - name: Sign in to Azure
         uses: azure/login@v2
@@ -90,7 +96,9 @@ jobs:
         env:
           SITE: ${{ steps.deploy.outputs.webapp-url }}
         run: |
-          curl --fail --silent --show-error --max-time 30 \
-               --retry 18 --retry-delay 10 --retry-all-errors \
-               "$SITE/robots.txt" > /dev/null
+          for path in /robots.txt /site-assets/fm.css; do
+            curl --fail --silent --show-error --max-time 30 \
+                 --retry 18 --retry-delay 10 --retry-all-errors \
+                 "$SITE$path" > /dev/null
+          done
           echo "The development site is up at $SITE"
