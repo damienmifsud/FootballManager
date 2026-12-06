@@ -911,7 +911,12 @@ describe("Match day card (D2)", () => {
     };
 
     it("keeps refreshing every 15 seconds while it is on screen, not while the page is hidden or after it closes", async () => {
-      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      // The refresh runs on the test's clock. Date stays on it too, so "today"
+      // is still the one pinned at the top of the file, and it is put back
+      // exactly as it was afterwards: useRealTimers would unpin it for every
+      // test after this one.
+      const today = Date.now();
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
       const hide = (hidden) => Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
       try {
         const doc = makeData({ players, fixtures: [fixture({ plan })] });
@@ -931,7 +936,8 @@ describe("Match day card (D2)", () => {
         await act(async () => { vi.advanceTimersByTime(30000); });
         expect(dataCalls()).toBe(2);
       } finally {
-        vi.useRealTimers();
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(today);
         delete document.visibilityState;
       }
     });
