@@ -22,7 +22,8 @@ import { NextResponse } from "next/server";
 import { createMcpHandler, isLegacyRequest, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import { mcpEnabled, bearerChallenge, resourceAllowed, issuerFor, CORS, NO_STORE } from "@/lib/mcp/oauth";
 import { verifyToken } from "@/lib/mcp/grants";
-import { buildServer } from "@/lib/mcp/server";
+import { buildServer, REQUESTS_PER_MINUTE } from "@/lib/mcp/server";
+import { countHit } from "@/lib/store";
 import { runAsCaller } from "@/lib/mcp/caller";
 import { notFound, preflight, tokenOf } from "@/lib/mcp/http";
 
@@ -83,6 +84,17 @@ export async function POST(req) {
   if (raw.length > MAX_BODY) return rpcError(413, -32000, "That request is too large.");
   let body;
   try { body = JSON.parse(raw); } catch { return rpcError(400, -32700, "That request isn't valid JSON."); }
+
+  // A ceiling on requests per connection, whatever they ask, before the
+  // person's teams are looked up (lib/mcp/server.js REQUESTS_PER_MINUTE). If
+  // the counter can't be reached the request goes ahead: the store being down
+  // stops the token check anyway.
+  if ((await countHit(`mcp:req:${session.grant.id}`, 60).catch(() => 0)) > REQUESTS_PER_MINUTE) {
+    warn("too many requests", req, { grant: session.grant.id });
+    return NextResponse.json(
+      { jsonrpc: "2.0", id: body && !Array.isArray(body) && body.id !== undefined ? body.id : null, error: { code: -32000, message: "Too many requests in a minute. Wait a moment and try again." } },
+      { status: 429, headers: { ...HEADERS, "retry-after": "60" } });
+  }
 
   const authInfo = { token: "fmgr", clientId: session.grant.clientId || "personal-token", scopes: session.scopes, extra: { session } };
 

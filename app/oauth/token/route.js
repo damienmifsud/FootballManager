@@ -1,31 +1,38 @@
 import { mcpEnabled, findClient, keepClient, clientSecretOk, clientCredentials, pkceMatches, ourResource, senderOf } from "@/lib/mcp/oauth";
-import { takeCode, takeRefresh, createGrant, getGrant, issueTokens, identityStillValid, cleanScopes, codeMadeGrant, rememberRefreshAnswer, sha256 } from "@/lib/mcp/grants";
+import { takeCode, takeRefresh, peekRefresh, createGrant, getGrant, issueTokens, identityStillValid, cleanScopes, codeMadeGrant, rememberRefreshAnswer, refreshNotAnswered, sha256 } from "@/lib/mcp/grants";
 import { json, notFound, preflight, oauthError, readForm } from "@/lib/mcp/http";
 import { countHit, peekCount } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
-// Failed tries per app and address (ten minutes), and refreshes per
-// connection (an hour). Never counted on the app's id alone: ChatGPT's, say,
-// is the same for everyone, and anyone could use it up.
+// Failed tries per registered app and address (ten minutes), and refreshes
+// per connection (an hour). Failed tries are counted only for an app that
+// registered here (an fmgr_c_ id: one per sign-up, so one person's): an app
+// known by its metadata document (ChatGPT, Grok) has one id for everyone,
+// and calls from its maker's few servers, so a count on it would be shared by
+// every family using it, and other people's out-of-date tokens could lock
+// them all out. Nothing here can be guessed anyway: codes, refresh tokens and
+// secrets are 256-bit random (lib/mcp/grants.js newToken).
 const FAILS_PER_10_MIN = 30;
 const REFRESHES_PER_HOUR = 30;
 
 // The token endpoint (OAuth 2.1): a one-time code from the consent page, or
-// a refresh token, for an access token (an hour) and a new refresh token (30
+// a refresh token, for an access token (a day) and a new refresh token (30
 // days from now; the old one stops working). Every code needs its PKCE
 // verifier and must come back from the app it was made for. An app known by
 // its metadata document isn't read here: its codes and refresh tokens are
 // already bound to its id, and only the consent page reads its details.
+// Going too fast is answered 429 with Retry-After and invalid_request (RFC
+// 6749 has no error of its own for it; "slow_down" is a device sign-in's).
 export async function POST(req) {
   if (!mcpEnabled()) return notFound();
   const form = await readForm(req);
   if (!form) return oauthError("invalid_request", "The request couldn't be read.");
   const { clientId, secret, basic } = clientCredentials(req, form);
   if (!clientId) return oauthError("invalid_client", "client_id is required.", 401);
-  const failKey = `mcp:tokenfail:${sha256(clientId + "|" + senderOf(req)).slice(0, 24)}`;
-  const fail = async (...args) => { await countHit(failKey, 600).catch(() => 0); return oauthError(...args); };
-  if ((await peekCount(failKey).catch(() => 0)) >= FAILS_PER_10_MIN) return oauthError("slow_down", "Too many failed tries. Try again in a few minutes.", 429, { "retry-after": "600" });
+  const failKey = clientId.startsWith("fmgr_c_") ? `mcp:tokenfail:${sha256(clientId + "|" + senderOf(req)).slice(0, 24)}` : null;
+  const fail = async (...args) => { if (failKey) await countHit(failKey, 600).catch(() => 0); return oauthError(...args); };
+  if (failKey && (await peekCount(failKey).catch(() => 0)) >= FAILS_PER_10_MIN) return oauthError("invalid_request", "Too many failed tries. Try again in a few minutes.", 429, { "retry-after": "600" });
 
   const client = await findClient(clientId, { fetch: false });
   if (client.error || !clientSecretOk(client, secret) || form.get("client_assertion")) {
@@ -49,16 +56,25 @@ export async function POST(req) {
 
   if (grantType === "refresh_token") {
     const presented = form.get("refresh_token") || "";
-    const rt = await takeRefresh(presented);
-    // The same refresh token again within two minutes (two calls racing, or
+    // Turned away before the token is used up, so the app can try again
+    // with the same token: another app's token, or too many refreshes.
+    const waiting = await peekRefresh(presented);
+    if (waiting) {
+      if (waiting.clientId !== clientId) return fail("invalid_grant", "The refresh token was made for another app.");
+      if ((await countHit(`mcp:refresh:${waiting.grantId}`, 3600).catch(() => 0)) > REFRESHES_PER_HOUR) return oauthError("invalid_request", "Too many refreshes. Try again later.", 429, { "retry-after": "600" });
+    }
+    const rt = await takeRefresh(presented, { justSeen: !!waiting });
+    // The same refresh token again within ten minutes (two calls racing, or
     // an answer lost on the way): the same answer as the first time.
     if (rt?.answer) return rt.clientId === clientId ? json(rt.answer) : fail("invalid_grant", "The refresh token was made for another app.");
     if (!rt) return fail("invalid_grant", "The refresh token is wrong, used or out of date. Sign in again.");
-    if (rt.clientId !== clientId) return fail("invalid_grant", "The refresh token was made for another app.");
+    // From here the old token is used up: whatever stops this refresh now is
+    // noted, so a second try racing it gets its "no" at once.
+    const spent = async (...args) => { await refreshNotAnswered(presented, { clientId }).catch(() => {}); return fail(...args); };
+    if (rt.clientId !== clientId) return spent("invalid_grant", "The refresh token was made for another app.");
     const grant = await getGrant(rt.grantId);
-    if (!grant || !(await identityStillValid(grant.identity))) return fail("invalid_grant", "This connection was removed or is no longer valid. Sign in again.");
-    if (form.get("resource") && ourResource(form.get("resource"), req) !== (rt.resource || grant.resource)) return fail("invalid_target", "resource doesn't match the sign-in.");
-    if ((await countHit(`mcp:refresh:${grant.id}`, 3600).catch(() => 0)) > REFRESHES_PER_HOUR) return oauthError("slow_down", "Too many refreshes. Try again later.", 429, { "retry-after": "600" });
+    if (!grant || !(await identityStillValid(grant.identity))) return spent("invalid_grant", "This connection was removed or is no longer valid. Sign in again.");
+    if (form.get("resource") && ourResource(form.get("resource"), req) !== (rt.resource || grant.resource)) return spent("invalid_target", "resource doesn't match the sign-in.");
     // A refresh may ask for less than it had, never more.
     const asked = form.get("scope");
     const scopes = asked ? cleanScopes(asked, grant.identity).filter((s) => rt.scopes.includes(s)) : rt.scopes;

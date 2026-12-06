@@ -66,6 +66,28 @@ describe("auth() and the tool caller", () => {
     expect(await Promise.all([one, two])).toEqual(["one@example.com", "two@example.com"]);
   });
 
+  it("holds a team as the slug it was given, whatever its shape (TEAMS slugs may have _ in them)", async () => {
+    const { runAsCaller, onTeam, currentCaller } = await import("@/lib/mcp/caller");
+    await runAsCaller({ email: "a@example.com" }, async () => {
+      expect(onTeam("u8_white", "coach", () => currentCaller())).toMatchObject({ email: "a@example.com", team: "u8_white", as: "coach" });
+      expect(onTeam("U8.White", "parent", () => currentCaller().team)).toBe("U8.White");
+    });
+  });
+
+  it("refuses a team or hat it can't hold, instead of holding none and letting the route pick a team", async () => {
+    const { runAsCaller, onTeam } = await import("@/lib/mcp/caller");
+    const ran = vi.fn();
+    expect(() => runAsCaller({ email: "a@example.com", team: "u8\nwhite" }, ran)).toThrow();
+    expect(() => runAsCaller({ email: "a@example.com", team: 8 }, ran)).toThrow();
+    expect(() => runAsCaller({ email: "a@example.com", team: "x".repeat(201) }, ran)).toThrow();
+    expect(() => runAsCaller({ email: "a@example.com", team: "u8", as: "admin" }, ran)).toThrow();
+    await runAsCaller({ email: "a@example.com" }, async () => {
+      expect(() => onTeam(undefined, "coach", ran)).toThrow();
+      expect(() => onTeam("", "coach", ran)).toThrow();
+    });
+    expect(ran).not.toHaveBeenCalled();
+  });
+
   it("a caller can't be changed by whoever holds it", async () => {
     const { runAsCaller, currentCaller } = await import("@/lib/mcp/caller");
     await runAsCaller({ email: "a@example.com" }, async () => {

@@ -11,7 +11,7 @@ import {
   mcpEnabled, publicOrigin, issuerFor, isKnownHost, ourResource, resourceAllowed,
   redirectUriProblem, redirectMatches, validChallenge, pkceMatches, isCimdClientId,
   clientFromDocument, readClientMetadata, bearerChallenge, protectedResourceMetadata,
-  authorizationServerMetadata, clientSecretOk, clientCredentials, backTo, senderOf,
+  authorizationServerMetadata, clientSecretOk, clientCredentials, backTo, senderOf, addressGroup,
   MCP_PATH, SCOPES_SUPPORTED
 } from "@/lib/mcp/oauth";
 import { KNOWN_CLIENT_DOCUMENTS } from "@/lib/mcp/knownClients";
@@ -122,6 +122,19 @@ describe("publicOrigin", () => {
 
   it("falls back to the request's own origin for a malformed host with no AUTH_URL", () => {
     expect(publicOrigin(req("https://footballmgr.au/x", { "x-forwarded-host": "bad host!" }), {})).toBe("https://footballmgr.au");
+  });
+
+  it("AUTH_URL's own address keeps AUTH_URL's scheme, so a plain-http trial on the home network doesn't loop", () => {
+    const env = { AUTH_SECRET: "s", AUTH_URL: "http://192.168.1.20:3000" };
+    const at = req("http://192.168.1.20:3000/oauth/authorize", { host: "192.168.1.20:3000" });
+    expect(publicOrigin(at, env)).toBe("http://192.168.1.20:3000");
+    // The consent page sends people on only when these differ: here they don't.
+    expect(issuerFor(at, env)).toBe(publicOrigin(at, env));
+    Object.assign(process.env, env);
+    expect(protectedResourceMetadata(at)).toMatchObject({ resource: "http://192.168.1.20:3000/api/mcp", authorization_servers: ["http://192.168.1.20:3000"] });
+    // An https AUTH_URL is unchanged, and other known addresses are still https.
+    expect(publicOrigin(req("http://club.example.test/x"), { AUTH_URL: ORIGIN })).toBe(ORIGIN);
+    expect(publicOrigin(req("http://footballmgr.au/x"), env)).toBe("https://footballmgr.au");
   });
 });
 
@@ -512,6 +525,20 @@ describe("small helpers", () => {
     const u = new URL(backTo("https://app.example/cb?keep=1", { code: "fmgr_ac_x", state: "", iss: ORIGIN, error: null }));
     expect(u.origin + u.pathname).toBe("https://app.example/cb");
     expect(Object.fromEntries(u.searchParams)).toEqual({ keep: "1", code: "fmgr_ac_x", iss: ORIGIN });
+  });
+
+  it("senderOf counts an IPv6 address as its /64 network, so one connection isn't billions of senders", () => {
+    const of = (ip) => senderOf({ headers: new Headers({ "x-forwarded-for": ip }) });
+    expect(of("2001:db8:1:2:aaaa::1")).toBe(of("2001:db8:1:2:ffff:ffff:ffff:ffff"));
+    expect(of("2001:db8:1:2::1")).toBe(of("2001:0db8:0001:0002:0000:0000:0000:0009"));
+    expect(of("2001:db8:1:2::1")).not.toBe(of("2001:db8:1:3::1"));
+    expect(of("::ffff:203.0.113.9")).toBe(of("203.0.113.9"));
+    expect(of("203.0.113.9")).not.toBe(of("203.0.113.10"));
+    expect(addressGroup("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(addressGroup("[2001:DB8:1:2::1]")).toBe("2001:db8:1:2::/64");
+    expect(addressGroup("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
+    expect(addressGroup("::1")).toBe("0:0:0:0::/64");
+    expect(addressGroup("unknown")).toBe("unknown");
   });
 
   it("senderOf counts the hop the site's own proxy added, not what the sender claims", () => {

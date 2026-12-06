@@ -7,10 +7,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // lib/mcp/oauth, lib/mcp/authorize, lib/store over an in-memory file system);
 // only Auth.js's session, the team registry and the directory are stand-ins.
 // Every name and address is made up, apart from the RFC 7636 PKCE vector.
-const { files, nextAuthAuth, directory } = vi.hoisted(() => ({
+const { files, nextAuthAuth, directory, page } = vi.hoisted(() => ({
   files: new Map(),
   nextAuthAuth: vi.fn(),
-  directory: { admins: new Set(), clubAdmins: new Set() }
+  directory: { admins: new Set(), clubAdmins: new Set() },
+  page: { headers: null }
 }));
 
 vi.mock("fs", () => ({
@@ -25,6 +26,13 @@ vi.mock("fs", () => ({
   }
 }));
 vi.mock("next-auth", () => ({ default: () => ({ handlers: {}, auth: nextAuthAuth, signIn: vi.fn(), signOut: vi.fn() }) }));
+// The consent page (app/oauth/authorize/page.jsx) as Next.js runs it: its
+// request's headers, and redirect() ending the render.
+vi.mock("next/headers", () => ({ headers: async () => page.headers }));
+vi.mock("next/navigation", () => ({
+  redirect: (to) => { throw Object.assign(new Error("NEXT_REDIRECT"), { to }); },
+  notFound: () => { throw new Error("NEXT_NOT_FOUND"); }
+}));
 vi.mock("next-auth/providers/resend", () => ({ default: vi.fn() }));
 vi.mock("@auth/upstash-redis-adapter", () => ({ UpstashRedisAdapter: vi.fn() }));
 vi.mock("@/lib/teams", () => ({
@@ -75,6 +83,7 @@ beforeEach(async () => {
     tokens: await import("@/app/api/mcp-tokens/route"),
     authorize: await import("@/lib/mcp/authorize"),
     grants: await import("@/lib/mcp/grants"),
+    oauth: await import("@/lib/mcp/oauth"),
     store: await import("@/lib/store")
   };
 });
@@ -90,6 +99,15 @@ const jsonReq = (path, body, { method = "POST", headers = {} } = {}) => new Requ
 });
 const basic = (id, secret) => "Basic " + Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(secret)}`).toString("base64");
 const everything = () => [...files.values()].join("\n");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Grok, one of the well-known assistants (lib/mcp/knownClients.js), whose
+// document lists REDIRECT; put where a read of it is kept, so no test reads
+// the internet.
+const GROK = "https://grok.com/oauth/mcp-client.json";
+async function knowGrok() {
+  const { KNOWN_CLIENT_DOCUMENTS } = await import("@/lib/mcp/knownClients");
+  await m.store.mcpPut("cimd", m.grants.sha256(GROK), m.oauth.clientFromDocument(GROK, KNOWN_CLIENT_DOCUMENTS[GROK]), 300);
+}
 // An answer's body: JSON, or the text of a plain one (a 404's "Not found").
 const bodyOf = async (res) => { const text = await res.text(); try { return JSON.parse(text); } catch { return text; } };
 
@@ -248,6 +266,37 @@ describe("POST /oauth/register", () => {
     expect((await registerApp({}, { "x-forwarded-for": "203.0.113.8" })).status).toBe(201);
   });
 
+  it("one address over its limit adds nothing to the site's count, and a body that isn't right isn't counted there", async () => {
+    const a = { "x-forwarded-for": "203.0.113.7" };
+    for (let i = 0; i < 200; i++) expect((await registerApp({}, a)).status).toBe(201);
+    for (let i = 0; i < 2100; i++) expect((await m.register.POST(jsonReq("/oauth/register", "x", { headers: a }))).status).toBe(429);
+    expect(await m.store.peekCount("mcp:register:all")).toBe(200);
+    const b = { "x-forwarded-for": "198.51.100.7" };
+    expect((await m.register.POST(jsonReq("/oauth/register", "x", { headers: b }))).status).toBe(400);
+    expect((await registerApp({ redirect_uris: ["http://app.example/cb"] }, b)).status).toBe(400);
+    expect(await m.store.peekCount("mcp:register:all")).toBe(200);
+    expect((await registerApp({}, b)).status).toBe(201);
+  });
+
+  it("one address is limited by the day too, not only the hour", async () => {
+    const a = { "x-forwarded-for": "203.0.113.7" };
+    for (let h = 0; h < 5; h++) {
+      for (let i = 0; i < 200; i++) expect((await m.register.POST(jsonReq("/oauth/register", "x", { headers: a }))).status).toBe(400);
+      later(HOUR + MIN);
+    }
+    expect((await registerApp({}, a)).status).toBe(429);
+    later(DAY);
+    expect((await registerApp({}, a)).status).toBe(201);
+  });
+
+  it("the whole site takes a generous number of registrations a day, then waits", async () => {
+    for (let i = 0; i < 19999; i++) await m.store.countHit("mcp:register:all", 24 * 3600);
+    expect((await registerApp({}, { "x-forwarded-for": "198.51.100.1" })).status).toBe(201);
+    const over = await registerApp({}, { "x-forwarded-for": "198.51.100.2" });
+    expect(over.status).toBe(429);
+    expect(over.body.error).toBe("too_many_requests");
+  });
+
   it("forgets an app nobody signed in with after a day", async () => {
     const { body } = await registerApp();
     later(DAY + MIN);
@@ -305,7 +354,7 @@ describe("POST /oauth/authorize/decide", () => {
     }
   });
 
-  it("refuses an answer from someone signed out, or signed in as someone else", async () => {
+  it("refuses an answer from someone signed out, or signed in as someone else, and they use nothing up", async () => {
     const clientId = (await registerApp()).body.client_id;
     const id = await consent({ clientId });
     signedIn(null);
@@ -314,17 +363,48 @@ describe("POST /oauth/authorize/decide", () => {
     const other = await m.decide.POST(decideReq({ id, decision: "allow" }));
     expect(other.status).toBe(400);
     expect(await other.text()).toContain("signed in as someone else");
+    signedIn("mum@example.com");
+    expect((await m.decide.POST(decideReq({ id, decision: "allow" }))).status).toBe(303);
   });
 
-  it("each consent page answers once, within ten minutes", async () => {
+  // A second post of the same page used to get "This page has run out", and
+  // with Allow clicked twice the browser shows that and drops the first
+  // answer, so the app never got its code. Now it gets the first answer again.
+  it("each consent page answers once: Allow clicked twice gets the same answer, for a minute", async () => {
     const clientId = (await registerApp()).body.client_id;
     const id = await consent({ clientId });
     signedIn("mum@example.com");
-    expect((await m.decide.POST(decideReq({ id, decision: "allow" }))).status).toBe(303);
+    const first = await m.decide.POST(decideReq({ id, decision: "allow" }));
+    const second = await m.decide.POST(decideReq({ id, decision: "deny" }));
+    expect([first.status, second.status]).toEqual([303, 303]);
+    expect(second.headers.get("location")).toBe(first.headers.get("location"));
+    const code = new URL(first.headers.get("location")).searchParams.get("code");
+    expect(everything()).not.toContain(code);
+    expect((await exchange({ code, client_id: clientId })).status).toBe(200);
+    expect((await exchange({ code, client_id: clientId })).status).toBe(400);
+    signedIn("dad@example.com");
+    expect((await m.decide.POST(decideReq({ id, decision: "allow" }))).status).toBe(400);
+    signedIn("mum@example.com");
+    later(61 * 1000);
     expect((await m.decide.POST(decideReq({ id, decision: "allow" }))).status).toBe(400);
     const slow = await consent({ clientId });
     later(10 * MIN + 1000);
     expect((await m.decide.POST(decideReq({ id: slow, decision: "allow" }))).status).toBe(400);
+  });
+
+  it("a second click while the first is still being answered waits for that answer", async () => {
+    const clientId = (await registerApp()).body.client_id;
+    const id = await consent({ clientId });
+    signedIn("mum@example.com");
+    // The first click has claimed the page and is still making its code.
+    await m.store.mcpPut("reqdone", m.grants.sha256(id), { pending: true }, 60);
+    const second = m.decide.POST(decideReq({ id, decision: "allow" }));
+    await sleep(100);
+    const answer = REDIRECT + "?code=fmgr_ac_first&state=st-1";
+    await m.store.mcpPut("reqdone", m.grants.sha256(id), { sealed: m.grants.sealFor(id, "reqdone", { redirect: answer, identity: MUM }) }, 60);
+    const res = await second;
+    expect(res.status).toBe(303);
+    expect(res.headers.get("location")).toBe(answer);
   });
 
   it("gives write only when ticked, and admin only to someone who runs a club", async () => {
@@ -338,6 +418,61 @@ describe("POST /oauth/authorize/decide", () => {
     expect(await scopeOf({ write: true, admin: true })).toBe("read write");
     directory.clubAdmins.add("mum@example.com");
     expect(await scopeOf({ write: true, admin: true })).toBe("read write admin");
+  });
+});
+
+describe("the consent page (app/oauth/authorize)", () => {
+  const request = (over = {}) => {
+    const sp = { response_type: "code", redirect_uri: REDIRECT, code_challenge: CHALLENGE, code_challenge_method: "S256", state: "s1", ...over };
+    for (const k of Object.keys(sp)) if (sp[k] === undefined) delete sp[k];
+    return sp;
+  };
+  // { shown } the page it renders, or { to } where it sends the browser.
+  async function show(sp, email) {
+    signedIn(email);
+    page.headers = new Headers({ host: "club.example.test", "x-forwarded-proto": "https", "x-forwarded-for": "198.51.100.7" });
+    const { default: AuthorizePage } = await import("@/app/oauth/authorize/page");
+    try { return { shown: await AuthorizePage({ searchParams: Promise.resolve(sp) }) }; }
+    catch (e) { if (e.to) return { to: e.to }; throw e; }
+  }
+
+  it("sends someone signed out to this site's sign-in first, whatever the request, never to the app's address", async () => {
+    const clientId = (await registerApp({ redirect_uris: ["https://evil.example/login"] })).body.client_id;
+    const r = await show(request({ client_id: clientId, redirect_uri: "https://evil.example/login", response_type: undefined }), null);
+    expect(r.to.startsWith("/login?callbackUrl=")).toBe(true);
+    expect(decodeURIComponent(r.to.slice("/login?callbackUrl=".length)).startsWith("/oauth/authorize?")).toBe(true);
+    // Nor is an app's document read from the internet for a visitor nobody knows.
+    const doc = await show(request({ client_id: "https://unknown.example/client.json" }), null);
+    expect(doc.to.startsWith("/login?callbackUrl=")).toBe(true);
+    expect(await m.store.peekCount("mcp:cimd:all")).toBe(0);
+  });
+
+  it("signed in, shows a mistake from an app anyone could register on the page, sending nothing to its address", async () => {
+    const { ConsentProblem } = await import("@/components/ConnectConsent");
+    const clientId = (await registerApp({ redirect_uris: ["https://evil.example/login"] })).body.client_id;
+    const r = await show(request({ client_id: clientId, redirect_uri: "https://evil.example/login", response_type: undefined }), "mum@example.com");
+    expect(r.to).toBeUndefined();
+    expect(r.shown.type).toBe(ConsentProblem);
+    expect(r.shown.props.text).toMatch(/response_type=code/);
+  });
+
+  it("signed in, sends a well-known assistant its error at its own address, as OAuth says", async () => {
+    await knowGrok();
+    const r = await show(request({ client_id: GROK, response_type: "token" }), "mum@example.com");
+    const u = new URL(r.to);
+    expect(u.origin + u.pathname).toBe(REDIRECT);
+    expect(Object.fromEntries(u.searchParams)).toMatchObject({ error: "unsupported_response_type", state: "s1", iss: ORIGIN });
+  });
+
+  it("signed in, a good request shows the consent page, as before", async () => {
+    const { ConsentPage } = await import("@/components/ConnectConsent");
+    const clientId = (await registerApp()).body.client_id;
+    const r = await show(request({ client_id: clientId, scope: "read write" }), "mum@example.com");
+    expect(r.shown.type).toBe(ConsentPage);
+    expect(r.shown.props).toMatchObject({ app: { name: "Helper", verifiedHost: null }, who: "Signed in as mum@example.com", write: true });
+    expect(r.shown.props.id).toMatch(/^fmgr_rq_/);
+    await knowGrok();
+    expect((await show(request({ client_id: GROK }), "mum@example.com")).shown.props.app).toEqual({ name: "Grok", verifiedHost: "grok.com" });
   });
 });
 
@@ -383,7 +518,10 @@ describe("POST /oauth/token: authorization_code", () => {
     expect((await res.json()).error).toBe("invalid_grant");
   });
 
-  it("refuses a code used twice; tried again later, it ends the connection it made", async () => {
+  // A second try used to be let off for eleven minutes, longer than a code
+  // lives, so a copy of a code raced in by someone else never ended anything.
+  // Now (RFC 6749 §4.1.2) it ends the connection the code made at once.
+  it("refuses a code used twice, and the second try ends the connection the first made", async () => {
     const clientId = (await registerApp()).body.client_id;
     const { code } = await approve({ clientId });
     const first = await exchange({ code, client_id: clientId });
@@ -391,11 +529,9 @@ describe("POST /oauth/token: authorization_code", () => {
     const again = await exchange({ code, client_id: clientId });
     expect(again.status).toBe(400);
     expect(again.body.error).toBe("invalid_grant");
-    expect(await m.grants.verifyToken(first.body.access_token)).not.toBeNull();
-    later(12 * MIN);
-    expect((await exchange({ code, client_id: clientId })).status).toBe(400);
     expect(await m.grants.verifyToken(first.body.access_token)).toBeNull();
     expect((await refresh({ client_id: clientId, refresh_token: first.body.refresh_token })).status).toBe(400);
+    expect(await m.grants.listGrants(MUM)).toEqual([]);
   });
 
   it("refuses a redirect_uri other than the sign-in's", async () => {
@@ -493,9 +629,24 @@ describe("POST /oauth/token: authorization_code", () => {
     const { code } = await approve({ clientId });
     const blocked = await exchange({ code, client_id: clientId }, from);
     expect(blocked.status).toBe(429);
-    expect(blocked.body.error).toBe("slow_down");
+    // invalid_request: "slow_down" (which this used to say) is a device
+    // sign-in's error, not one a token endpoint answers with (RFC 6749 §5.2).
+    expect(blocked.body.error).toBe("invalid_request");
+    expect(blocked.res.headers.get("retry-after")).toBe("600");
     // The code wasn't used up by the refusal, and another address isn't held back.
     expect((await exchange({ code, client_id: clientId }, { "x-forwarded-for": "203.0.113.8" })).status).toBe(200);
+  });
+
+  it("never holds back an app known by its metadata document: its id is everyone's, sent from its maker's servers", async () => {
+    const id = "https://app.example/oauth/client.json";
+    const get = vi.fn(async () => ({ status: 200, type: "application/json", over: false, text: JSON.stringify({ client_id: id, client_name: "Doc App", redirect_uris: [REDIRECT] }) }));
+    const from = { "x-forwarded-for": "203.0.113.7" };
+    // Other families' out-of-date tokens, through the same servers.
+    for (let i = 0; i < 40; i++) {
+      expect((await refresh({ client_id: id, refresh_token: "fmgr_rt_old" + i }, from)).status).toBe(400);
+    }
+    const { code } = await approve({ clientId: id, get });
+    expect((await exchange({ code, client_id: id }, from)).status).toBe(200);
   });
 });
 
@@ -580,23 +731,37 @@ describe("POST /oauth/token: refresh_token", () => {
     for (const secret of [code, t.body.access_token, t.body.refresh_token]) expect(all).not.toContain(secret);
   });
 
-  // BUG: lib/mcp/grants.js rememberRefreshAnswer (line 210-211), called from
-  // app/oauth/token/route.js line 66, stores the whole token answer, with the
-  // new access token and refresh token in plain text, under mcp:rtgrace:<hash>
-  // for ten minutes after every refresh. A copy of the database (or anyone
-  // who can read Redis) in that window has a working access token and a
-  // refresh token that keeps the connection for 30 days, against lib/store.js
-  // ("only a token's SHA-256 is ever an id, so a copy of the database holds
-  // nothing anyone can sign in with"). Encrypting the answer under a key
-  // derived from the presented (old) refresh token would keep the grace
-  // window without that.
-  it.skip("a copy of the database holds no token anyone can sign in with, even just after a refresh", async () => {
+  // The answer a refresh keeps for ten minutes, to give again to a retry,
+  // used to be kept as it was sent, new tokens and all. Now it is sealed with
+  // the old refresh token (lib/mcp/grants.js sealFor), and the retry still
+  // gets it.
+  it("a copy of the database holds no token anyone can sign in with, even just after a refresh", async () => {
     const { clientId, tokens } = await connected();
     const r = await refresh({ client_id: clientId, refresh_token: tokens.refresh_token });
     expect(r.status).toBe(200);
     const all = everything();
     expect(all).not.toContain(r.body.access_token);
     expect(all).not.toContain(r.body.refresh_token);
+    expect((await refresh({ client_id: clientId, refresh_token: tokens.refresh_token })).body).toEqual(r.body);
+  });
+
+  it("another app bringing a refresh token is turned away without using it up", async () => {
+    const { clientId, tokens } = await connected();
+    const other = (await registerApp()).body.client_id;
+    expect((await refresh({ client_id: other, refresh_token: tokens.refresh_token })).status).toBe(400);
+    const mine = await refresh({ client_id: clientId, refresh_token: tokens.refresh_token });
+    expect(mine.status).toBe(200);
+    expect((await m.grants.listGrants(MUM)).length).toBe(1);
+  });
+
+  it("a refresh for a connection that was ended answers a racing second try at once", async () => {
+    const { clientId, tokens } = await connected();
+    const [grant] = await m.grants.listGrants(MUM);
+    await m.grants.revokeGrant(grant.id);
+    expect((await refresh({ client_id: clientId, refresh_token: tokens.refresh_token })).status).toBe(400);
+    const started = performance.now();
+    expect((await refresh({ client_id: clientId, refresh_token: tokens.refresh_token })).status).toBe(400);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it("limits refreshes per connection to thirty an hour", async () => {
@@ -609,17 +774,15 @@ describe("POST /oauth/token: refresh_token", () => {
     }
     const over = await refresh({ client_id: clientId, refresh_token: rt });
     expect(over.status).toBe(429);
-    expect(over.body.error).toBe("slow_down");
+    expect(over.body.error).toBe("invalid_request"); // was "slow_down", not a token endpoint's error
+    expect(over.res.headers.get("retry-after")).toBe("600");
   });
 
-  // BUG: app/oauth/token/route.js line 52 takes (and marks used) the refresh
-  // token before the per-connection limit is checked on line 61. A refresh
-  // refused with 429 "slow_down, retry-after 600" has already used the token
-  // up and remembered no answer, so the retry it asks for fails with
-  // invalid_grant (within 11 minutes), and a retry after the 11-minute grace
-  // (e.g. once the hour's limit has passed) is taken for a stolen token and
-  // ends the whole connection.
-  it.skip("a refresh refused for going too fast can be tried again later", async () => {
+  // The limit used to be checked after the refresh token was taken, so a
+  // refused refresh had used its token up: the retry it was told to make
+  // failed, and one after the grace window ended the whole connection. Now
+  // the token is left as it was.
+  it("a refresh refused for going too fast can be tried again later", async () => {
     const { clientId, tokens } = await connected();
     let rt = tokens.refresh_token;
     for (let i = 0; i < 30; i++) rt = (await refresh({ client_id: clientId, refresh_token: rt })).body.refresh_token;
@@ -659,16 +822,42 @@ describe("checkAuthorizeRequest (the consent page's checks)", () => {
     expect(twice.fatal).toMatch(/client_id more than once/);
   });
 
-  it("tells a known app what was wrong at its own address, with its state and the issuer", async () => {
-    const wrongType = await ask({ response_type: "token" });
+  it("tells a well-known assistant what was wrong at its own address, with its state and the issuer", async () => {
+    await knowGrok();
+    const grok = (over) => ask({ client_id: GROK, ...over });
+    const wrongType = await grok({ response_type: "token" });
     expect(errorOf(wrongType)).toMatchObject({ error: "unsupported_response_type", state: "s1", iss: ORIGIN });
     expect(new URL(wrongType.redirectError).origin + new URL(wrongType.redirectError).pathname).toBe(REDIRECT);
-    expect(errorOf(await ask({ code_challenge: undefined })).error).toBe("invalid_request");
-    expect(errorOf(await ask({ code_challenge_method: "plain" })).error).toBe("invalid_request");
-    expect(errorOf(await ask({ code_challenge_method: undefined })).error).toBe("invalid_request");
-    expect(errorOf(await ask({ code_challenge: "short" })).error).toBe("invalid_request");
-    expect(errorOf(await ask({ state: "x".repeat(1001) })).error).toBe("invalid_request");
-    expect(errorOf(await ask({ resource: "https://evil.example/api/mcp" })).error).toBe("invalid_target");
+    expect(errorOf(await grok({ code_challenge: undefined })).error).toBe("invalid_request");
+    expect(errorOf(await grok({ code_challenge_method: "plain" })).error).toBe("invalid_request");
+    expect(errorOf(await grok({ code_challenge_method: undefined })).error).toBe("invalid_request");
+    expect(errorOf(await grok({ code_challenge: "short" })).error).toBe("invalid_request");
+    expect(errorOf(await grok({ state: "x".repeat(1001) })).error).toBe("invalid_request");
+    expect(errorOf(await grok({ resource: "https://evil.example/api/mcp" })).error).toBe("invalid_target");
+  });
+
+  // Anyone can register an app with any return address, so sending a bad
+  // request's error there (as this used to, for every app) made a link on
+  // this site a link to anywhere (RFC 9700 §4.11.2). It is shown here instead.
+  it("shows an app anyone could have registered what was wrong on the page, sending nothing to its address", async () => {
+    const clientId = (await registerApp({ redirect_uris: ["https://evil.example/login"] })).body.client_id;
+    for (const [over, says] of [
+      [{ response_type: "token" }, /response_type=code/],
+      [{ response_type: undefined }, /response_type=code/],
+      [{ code_challenge: undefined }, /PKCE/],
+      [{ code_challenge_method: "plain" }, /PKCE/],
+      [{ state: "x".repeat(1001) }, /state is too long/],
+      [{ resource: "https://evil.example/api/mcp" }, /resource/]
+    ]) {
+      const r = await ask({ client_id: clientId, redirect_uri: "https://evil.example/login", ...over });
+      expect([over, r.redirectError]).toEqual([over, undefined]);
+      expect(r.fatal).toMatch(says);
+      expect(r.fatal).toMatch(/Go back to the app/);
+    }
+    // So is an app known only by a document on its own (anyone's) site.
+    const doc = "https://app.example/oauth/client.json";
+    await m.store.mcpPut("cimd", m.grants.sha256(doc), { clientId: doc, clientName: "Doc App", redirectUris: [REDIRECT], authMethod: "none", cimd: true }, 300);
+    expect((await ask({ client_id: doc, response_type: "token" })).fatal).toMatch(/response_type=code/);
   });
 });
 
@@ -712,6 +901,39 @@ describe("findClient (reading an app's metadata document for the consent page)",
     const r = await findClient(ID, { fetch: false, get });
     expect(get).not.toHaveBeenCalled();
     expect(r).toMatchObject({ clientId: ID, authMethod: "none", cimd: true, redirectUris: [] });
+  });
+
+  it("a sender over its own limit adds nothing to the site's, which still has a limit of its own", async () => {
+    const { findClient } = await oauth();
+    const get = vi.fn(async (url) => doc(url));
+    for (let i = 0; i < 30; i++) expect((await findClient(`https://a${i}.example/client.json`, { get, sender: "s0" })).error).toBeUndefined();
+    for (let i = 0; i < 400; i++) expect((await findClient(`https://b${i}.example/client.json`, { get, sender: "s0" })).error).toMatch(/Too many sign-ins/);
+    for (let s = 1; s < 10; s++) {
+      for (let i = 0; i < 30; i++) expect((await findClient(`https://c${s}-${i}.example/client.json`, { get, sender: `s${s}` })).error).toBeUndefined();
+    }
+    // 300 read for the whole site in ten minutes: the next is turned away, from anyone.
+    expect((await findClient("https://d.example/client.json", { get, sender: "s10" })).error).toMatch(/Too many sign-ins/);
+    expect(get).toHaveBeenCalledTimes(300);
+  });
+
+  it("never turns away the well-known assistants, however busy, and trusts their return addresses", async () => {
+    const { findClient } = await oauth();
+    const get = vi.fn(async (url) => doc(url));
+    for (let i = 0; i < 31; i++) await findClient(`https://a${i}.example/client.json`, { get, sender: "s1" });
+    for (let i = 0; i < 400; i++) await m.store.countHit("mcp:cimd:all", 600);
+    expect((await findClient("https://z.example/client.json", { get, sender: "s2" })).error).toMatch(/Too many sign-ins/);
+    const chatgpt = await findClient("https://chatgpt.com/oauth/client.json", { get: vi.fn(async () => { throw new Error("offline"); }), sender: "s1" });
+    expect(chatgpt).toMatchObject({ clientName: "ChatGPT", trusted: true });
+    expect((await findClient("https://chatgpt.com/oauth/client.json", { sender: "s1" })).trusted).toBe(true);
+    expect((await findClient("https://a1.example/client.json", { get, sender: "s1" })).trusted).toBeUndefined();
+  });
+
+  it("an id no document could ever be read from uses none of a sender's allowance", async () => {
+    const { findClient } = await oauth();
+    const get = vi.fn(async (url) => doc(url));
+    for (let i = 0; i < 40; i++) expect((await findClient(`https://intranet${i}.local/client.json`, { get, sender: "s1" })).error).toMatch(/isn't a valid address/);
+    expect(get).not.toHaveBeenCalled();
+    expect((await findClient("https://app.example/client.json", { get, sender: "s1" })).error).toBeUndefined();
   });
 
   it("limits how many documents one sender can have read", async () => {

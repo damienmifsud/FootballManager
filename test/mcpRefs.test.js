@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { brisbaneClock, findDay, findRange, fmtDay, speakTime, speakWindow, explicitRange } from "@/lib/mcp/when";
-import { findEvent, pickGame, findPlayers, eventsBetween, groupEvents, notAskedWhy } from "@/lib/mcp/refs";
+import { findEvent, pickGame, findPlayers, eventsBetween, groupEvents, notAskedWhy, replyTarget } from "@/lib/mcp/refs";
 
 // What "Saturday", "last game" and "Sam" mean to an AI assistant's tools,
 // always on Brisbane's clock. Team data here is made up.
@@ -25,9 +25,12 @@ describe("days in words", () => {
   ])("%s is %s", (words, iso) => {
     expect(findDay(words, today)?.iso).toBe(iso);
   });
-  it("reads nothing into words with no day in them", () => {
+  it("reads nothing into words with no day in them, and says when a date isn't one", () => {
     expect(findDay("vs Rovers", today)).toBeNull();
-    expect(findDay("31/2", today)).toBeNull();
+    // 31/2 used to read as no day at all, so a span from it started today;
+    // it's a date that doesn't exist, so now it says so.
+    expect(findDay("31/2", today)?.iso).toBeUndefined();
+    expect(findDay("31/2", today).error).toContain("isn't a date on the calendar");
   });
   it("spans: this week runs Monday to Sunday; the weekend is the coming one", () => {
     expect(findRange("this week", today)).toMatchObject({ from: "2026-12-07", to: "2026-12-13" });
@@ -132,6 +135,114 @@ describe("which event", () => {
     const winter = findEvent(doc, { event: "vs Bulls" }, at("2026-12-10")).group;
     expect(notAskedWhy(doc, winter, doc.players[1], "2026-12-10")).toContain("isn't in the squad for Winterfest");
     expect(notAskedWhy(doc, winter, doc.players[0], "2026-12-10")).toBeNull();
+  });
+});
+
+describe("which event, by date as assistants send it", () => {
+  it("an ISO date, a dd/mm date and the tools' own \"Sat 12 Dec\" name that day", () => {
+    for (const event of ["2026-12-12", "12/12", "Sat 12 Dec", "Saturday 12 December"]) {
+      const r = findEvent(DOC(), { event }, at("2026-12-10"));
+      expect(r.error, event).toContain("Sat 12 Dec has 2 things on");
+    }
+    expect(findEvent(DOC(), { event: "game", date: "2026-12-12" }, at("2026-12-10")).group.games.map((f) => f.id)).toEqual(["a", "b"]);
+    expect(findEvent(DOC(), { event: "game 2026-12-12" }, at("2026-12-10")).group.games.map((f) => f.id)).toEqual(["a", "b"]);
+    expect(findEvent(DOC(), { event: "game", date: "12/12" }, at("2026-12-10")).group.games.map((f) => f.id)).toEqual(["a", "b"]);
+  });
+  it("possessives: \"Saturday's game\", \"tomorrow's training\", \"today's training\"", () => {
+    expect(findEvent(DOC(), { event: "Saturday's game" }, at("2026-12-10")).group.games.map((f) => f.id)).toEqual(["a", "b"]);
+    expect(findEvent(DOC(), { event: "Saturday’s game" }, at("2026-12-10")).group.games.map((f) => f.id)).toEqual(["a", "b"]);
+    expect(findEvent(DOC(), { event: "tomorrow's training" }, at("2026-12-09")).group).toMatchObject({ kind: "session", occ: "2026-12-10" });
+    expect(findEvent(DOC(), { event: "today's training" }, at("2026-12-10")).group).toMatchObject({ kind: "session", occ: "2026-12-10" });
+  });
+  it("a weekday with a date is that date, not the coming one; one that doesn't fit is asked about", () => {
+    // Sunday 20 December is the Winterfest game, a week after the carnival on Sunday 13th.
+    expect(findEvent(DOC(), { event: "Sunday 20 December" }, at("2026-12-10")).group.games[0].id).toBe("w");
+    expect(findEvent(DOC(), { event: "game", date: "Sun 20 Dec" }, at("2026-12-10")).group.games[0].id).toBe("w");
+    expect(findEvent(DOC(), { event: "game", date: "Sat 19 Dec" }, at("2026-12-10")).error).toContain("no game on Sat 19 Dec");
+    const wrong = findEvent(DOC(), { event: "Fri 12 Dec" }, at("2026-12-10"));
+    expect(wrong.group).toBeUndefined();
+    expect(wrong.error).toBe("12 December 2026 is a Saturday, not a Friday. Which day is it?");
+    expect(findEvent(DOC(), { event: "Saturday", date: "2026-12-13" }, at("2026-12-10")).error).toContain("is a Sunday, not a Saturday");
+  });
+});
+
+describe("which event, by the ref another answer gave", () => {
+  it("a carnival game's ref is its carnival day: the reply and who's in are the carnival's, the game is kept for a duty", () => {
+    const r = findEvent(DOC(), { event: "game:k1" }, at("2026-12-10"));
+    expect(r.group).toMatchObject({ kind: "session", occ: "2026-12-13" });
+    expect(r.group.s.id).toBe("carn");
+    expect(r.game.id).toBe("k1");
+    expect(replyTarget(r.group)).toEqual({ kind: "session", id: "carn", occ: "2026-12-13" });
+  });
+  it("a ref still counts with \"game\" in front or a date beside it, and a date that disagrees is asked about", () => {
+    // set_availability puts `what` in front of the event; findEvent adds `date`.
+    expect(findEvent(DOC(), { event: "game game:k1" }, at("2026-12-10")).game.id).toBe("k1");
+    expect(findEvent(DOC(), { event: "game:k1", date: "2026-12-13" }, at("2026-12-10")).group.s.id).toBe("carn");
+    expect(findEvent(DOC(), { event: "game:k1", date: "Sat 12 Dec" }, at("2026-12-10")).error).toBe("That ref is for Sun 13 Dec, not Sat 12 Dec. Which day is it?");
+    expect(findEvent(DOC(), { event: "training session:t@2026-12-24", date: "2026-12-17" }, at("2026-12-10")).error).toContain("is for Thu 24 Dec, not Thu 17 Dec");
+    // A session's ref without its date: the date beside it, else the next one (not last month's).
+    expect(findEvent(DOC(), { event: "session:t", date: "17/12" }, at("2026-12-10")).group.occ).toBe("2026-12-17");
+    expect(findEvent(DOC(), { event: "session:t" }, at("2026-12-10", "19:00")).group.occ).toBe("2026-12-17");
+  });
+  it("an ordinary game's ref is still its round", () => {
+    const r = findEvent(DOC(), { event: "game:b" }, at("2026-12-10"));
+    expect(r.group.games.map((f) => f.id)).toEqual(["a", "b"]);
+    expect(r.game.id).toBe("b");
+    expect(replyTarget(r.group)).toEqual({ kind: "game", id: "a" });
+  });
+});
+
+describe("a round whose two sides play on different days", () => {
+  // McKain's game moved to Sunday; no carnival that weekend.
+  const SPLIT = () => {
+    const doc = DOC();
+    doc.fixtures = doc.fixtures.filter((f) => !f.carnivalId).map((f) => (f.id === "b" ? { ...f, dateISO: "2026-12-13" } : f));
+    doc.sessions = doc.sessions.filter((s) => s.id !== "carn");
+    return doc;
+  };
+  it("is two events, each listed on its own day", () => {
+    const groups = groupEvents(SPLIT(), eventsBetween(SPLIT(), "2026-12-12", "2026-12-13", "2026-12-10")).filter((g) => g.kind === "game");
+    expect(groups.map((g) => [g.dateISO, g.games.map((f) => f.id)])).toEqual([["2026-12-12", ["a"]], ["2026-12-13", ["b"]]]);
+    // Asked for Sunday alone, McKay's Saturday game isn't in it.
+    expect(groupEvents(SPLIT(), eventsBetween(SPLIT(), "2026-12-13", "2026-12-13", "2026-12-10")).flatMap((g) => g.games.map((f) => f.id))).toEqual(["b"]);
+  });
+  it("is found and timed by each game's own day", () => {
+    expect(findEvent(SPLIT(), { event: "Sunday" }, at("2026-12-10")).group.games.map((f) => f.id)).toEqual(["b"]);
+    // Saturday 10am: McKay has played, McKain plays tomorrow.
+    expect(findEvent(SPLIT(), { event: "next game" }, at("2026-12-12", "10:00")).group).toMatchObject({ dateISO: "2026-12-13" });
+    // On Sunday, McKain's game is today's, not one that has already happened.
+    expect(findEvent(SPLIT(), { event: "next game" }, at("2026-12-13", "08:00")).group).toMatchObject({ dateISO: "2026-12-13" });
+  });
+  it("named by round alone, asks which day's game", () => {
+    const r = findEvent(SPLIT(), { event: "Round 9" }, at("2026-12-10"));
+    expect(r.error).toContain("That could be 2 things");
+    expect(r.choices.map((c) => c.ref)).toEqual(["game:a", "game:b"]);
+  });
+});
+
+describe("\"next game\" for a family", () => {
+  // Winterfest (squad p1, p3) on Sunday 20th; a league game on Saturday 26th.
+  const DOC2 = () => {
+    const doc = DOC();
+    doc.fixtures.push({ id: "x", round: 10, dateISO: "2026-12-26", time: "08:00", opponent: "Hawks", status: "upcoming" });
+    return doc;
+  };
+  const when = { ...at("2026-12-14"), kinds: ["game"] };
+  it("is the next one their child is asked about, as the site's Home card", () => {
+    expect(findEvent(DOC2(), { event: "next game" }, { ...when, playerIds: ["p2"] }).group.games[0].id).toBe("x");
+    expect(findEvent(DOC2(), { event: "next game" }, { ...when, playerIds: ["p1"] }).group.games[0].id).toBe("w");
+    expect(findEvent(DOC2(), { event: "next game" }, { ...when, playerIds: ["p2", "p3"] }).group.games[0].id).toBe("w");
+    expect(findEvent(DOC2(), {}, { ...when, playerIds: ["p2"] }).group.games[0].id).toBe("x");
+  });
+  it("without players, or when none of theirs is asked, is the team's next one", () => {
+    expect(findEvent(DOC2(), { event: "next game" }, when).group.games[0].id).toBe("w");
+    expect(findEvent(DOC2(), { event: "next game" }, { ...when, playerIds: ["g1"] }).group.games[0].id).toBe("w");
+  });
+  it("\"last game\" likewise skips a competition their child wasn't in", () => {
+    const after = { ...at("2026-12-21"), kinds: ["game"] };
+    expect(findEvent(DOC2(), { event: "last game" }, after).group.games[0].id).toBe("w");
+    // Sunday 13th's carnival games were the last ones before Winterfest.
+    expect(findEvent(DOC2(), { event: "last game" }, { ...after, playerIds: ["p2"] }).group).toMatchObject({ kind: "session", occ: "2026-12-13" });
   });
 });
 

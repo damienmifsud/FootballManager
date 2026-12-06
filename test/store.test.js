@@ -15,6 +15,7 @@ vi.mock("@upstash/redis", () => ({
     async set(k, v, opts) {
       if (opts) redisSets.push({ k, opts });
       if (opts?.nx && redisStore.has(k)) return null;
+      if (opts?.xx && !redisStore.has(k)) return null;
       redisStore.set(k, v);
       return "OK";
     }
@@ -426,6 +427,40 @@ describe("the AI assistants' sign-in records", () => {
     await store.mcpDrop("pat", "h2");
     expect(await store.mcpGet("pat", "h2")).toBeNull();
     expect(await store.mcpGet("pat", "")).toBeNull();
+  });
+
+  it("Redis: a write may be made only over a record still there (SET XX), or only where there is none (SET NX)", async () => {
+    useRedis();
+    const store = await loadStore();
+    // Over one still there: a grant ended a moment ago is not brought back.
+    expect(await store.mcpPut("grant", "g1", { n: 1 }, 60, { onlyIfExists: true })).toBeNull();
+    expect(redisStore.has("mcp:grant:g1")).toBe(false);
+    expect(redisSets.find((s) => s.k === "mcp:grant:g1").opts).toEqual({ ex: 60, xx: true });
+    await store.mcpPut("grant", "g1", { n: 1 }, 60);
+    expect(await store.mcpPut("grant", "g1", { n: 2 }, 60, { onlyIfExists: true })).toMatchObject({ n: 2 });
+    expect(await store.mcpGet("grant", "g1")).toMatchObject({ n: 2 });
+    // Only where there is none: of two claims, the first wins.
+    expect(await store.mcpPut("reqdone", "r1", { by: "first" }, 60, { onlyIfAbsent: true })).toMatchObject({ by: "first" });
+    expect(await store.mcpPut("reqdone", "r1", { by: "second" }, 60, { onlyIfAbsent: true })).toBeNull();
+    expect(await store.mcpGet("reqdone", "r1")).toMatchObject({ by: "first" });
+    expect(redisSets.filter((s) => s.k === "mcp:reqdone:r1").map((s) => s.opts)).toEqual([{ ex: 60, nx: true }, { ex: 60, nx: true }]);
+  });
+
+  it("files: the same conditional writes, a run-out record counting as none", async () => {
+    const store = await loadStore();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    expect(await store.mcpPut("grant", "g1", { n: 1 }, 60, { onlyIfExists: true })).toBeNull();
+    expect(await store.mcpGet("grant", "g1")).toBeNull();
+    await store.mcpPut("grant", "g1", { n: 1 }, 60);
+    expect(await store.mcpPut("grant", "g1", { n: 2 }, 60, { onlyIfExists: true })).toMatchObject({ n: 2 });
+    expect(await store.mcpPut("reqdone", "r1", { by: "first" }, 10, { onlyIfAbsent: true })).toMatchObject({ by: "first" });
+    expect(await store.mcpPut("reqdone", "r1", { by: "second" }, 10, { onlyIfAbsent: true })).toBeNull();
+    now.mockReturnValue(1_011_000);
+    expect(await store.mcpPut("grant", "g1", { n: 3 }, 60, { onlyIfExists: true })).toMatchObject({ n: 3 });
+    expect(await store.mcpPut("reqdone", "r1", { by: "later" }, 10, { onlyIfAbsent: true })).toMatchObject({ by: "later" });
+    now.mockReturnValue(1_100_000);
+    expect(await store.mcpPut("grant", "g1", { n: 4 }, 60, { onlyIfExists: true })).toBeNull();
+    now.mockRestore();
   });
 
   it("files: one file per kind, run-out records passed over and dropped on the next write", async () => {

@@ -29,13 +29,18 @@ export default async function AuthorizePage({ searchParams }) {
   const issuer = issuerFor(req);
   if (process.env.AUTH_SECRET && issuer !== publicOrigin(req)) redirect(issuer + here);
 
+  // Who is asking comes first, before anything about the request is read or
+  // answered (RFC 9700 §4.11.2: sign the person in before sending them on):
+  // a link to this page, whoever made it, takes someone signed out only to
+  // this site's own sign-in, and no app's details are fetched from the
+  // internet for a visitor nobody knows. Signed in, they come back here.
+  const identity = await identityFrom({ auth: async () => (await import("@/auth")).auth() });
+  if (!identity) redirect("/login?callbackUrl=" + encodeURIComponent(here));
+
   const checked = await checkAuthorizeRequest(sp, req, { sender: senderOf(req) });
   if (checked.fatal) return <ConsentProblem text={checked.fatal} />;
   if (checked.redirectError) redirect(checked.redirectError);
   const { ok } = checked;
-
-  const identity = await identityFrom({ auth: async () => (await import("@/auth")).auth() });
-  if (!identity) redirect("/login?callbackUrl=" + encodeURIComponent(here));
 
   const person = await loadPerson(identity);
   const canAdmin = !!(person?.admin || person?.clubAdmin);

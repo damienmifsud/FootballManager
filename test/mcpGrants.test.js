@@ -270,6 +270,91 @@ describe("takeRefresh", () => {
     expect((await store.getMcpLog()).map((e) => e.event)).toContain("refresh token used twice: connection ended");
   });
 
+  it("keeps a refresh's answer sealed: nothing in the database can be signed in with, and only the old token opens it", async () => {
+    const grant = await appGrant();
+    const t = await g.issueTokens(grant);
+    await g.takeRefresh(t.refresh_token);
+    const answer = await g.issueTokens(grant);
+    await g.rememberRefreshAnswer(t.refresh_token, { clientId: "fmgr_c_app", answer });
+    const all = everything();
+    expect(all).not.toContain(answer.access_token);
+    expect(all).not.toContain(answer.refresh_token);
+    const kept = await store.mcpGet("rtgrace", g.sha256(t.refresh_token));
+    expect(kept).toMatchObject({ clientId: "fmgr_c_app" });
+    expect(kept.answer).toBeUndefined();
+    expect(g.openWith(t.refresh_token, "rtgrace", kept.sealed)).toEqual(answer);
+    expect(g.openWith(answer.refresh_token, "rtgrace", kept.sealed)).toBeNull();
+    expect(g.openWith(t.refresh_token, "reqdone", kept.sealed)).toBeNull();
+    expect(g.openWith(t.refresh_token, "rtgrace", { ...kept.sealed, ct: kept.sealed.ct.slice(0, -2) + "AA" })).toBeNull();
+    expect(g.openWith(t.refresh_token, "rtgrace", null)).toBeNull();
+  });
+
+  it("two refreshes racing: the second waits for the first's answer, rather than being told to sign in again", async () => {
+    const grant = await appGrant();
+    const t = await g.issueTokens(grant);
+    expect(await g.takeRefresh(t.refresh_token)).not.toBeNull();
+    // The second arrives while the first is still making its answer.
+    const second = g.takeRefresh(t.refresh_token);
+    await new Promise((r) => setTimeout(r, 100));
+    const answer = await g.issueTokens(grant);
+    await g.rememberRefreshAnswer(t.refresh_token, { clientId: "fmgr_c_app", answer });
+    expect(await second).toMatchObject({ clientId: "fmgr_c_app", answer });
+    expect(await g.getGrant(grant.id)).not.toBeNull();
+  });
+
+  it("a second refresh that saw the token a moment ago waits too, even before the first has noted its use", async () => {
+    const grant = await appGrant();
+    const t = await g.issueTokens(grant);
+    // The first has taken the token's record, and not yet noted it as used.
+    expect(await store.mcpTake("rt", g.sha256(t.refresh_token))).not.toBeNull();
+    const second = g.takeRefresh(t.refresh_token, { justSeen: true });
+    await new Promise((r) => setTimeout(r, 100));
+    const answer = await g.issueTokens(grant);
+    await g.rememberRefreshAnswer(t.refresh_token, { clientId: "fmgr_c_app", answer });
+    expect(await second).toMatchObject({ answer });
+  });
+
+  it("a second refresh racing one that was refused is refused at once, and ends nothing", async () => {
+    const grant = await appGrant();
+    const t = await g.issueTokens(grant);
+    await g.takeRefresh(t.refresh_token);
+    const second = g.takeRefresh(t.refresh_token);
+    await new Promise((r) => setTimeout(r, 50));
+    const started = performance.now();
+    await g.refreshNotAnswered(t.refresh_token, { clientId: "fmgr_c_app" });
+    expect(await second).toBeNull();
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(await g.getGrant(grant.id)).not.toBeNull();
+    // The same "no" for a retry inside the ten minutes; nothing taken for stolen.
+    later(5 * MIN);
+    expect(await g.takeRefresh(t.refresh_token)).toBeNull();
+    expect(await g.getGrant(grant.id)).not.toBeNull();
+  });
+
+  it("a made-up refresh token, or one used long ago, is answered at once", async () => {
+    const grant = await appGrant();
+    const t = await g.issueTokens(grant);
+    let started = performance.now();
+    expect(await g.takeRefresh("fmgr_rt_" + "B".repeat(43))).toBeNull();
+    expect(performance.now() - started).toBeLessThan(1000);
+    await g.takeRefresh(t.refresh_token);
+    later(MIN);
+    started = performance.now();
+    expect(await g.takeRefresh(t.refresh_token)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(await g.getGrant(grant.id)).not.toBeNull();
+  });
+
+  it("peekRefresh reads a refresh token's record without using it up", async () => {
+    const grant = await appGrant();
+    const t = await g.issueTokens(grant);
+    expect(await g.peekRefresh(t.refresh_token)).toMatchObject({ grantId: grant.id, clientId: "fmgr_c_app" });
+    expect(await g.peekRefresh(t.access_token)).toBeNull();
+    expect(await g.peekRefresh(null)).toBeNull();
+    expect(await g.takeRefresh(t.refresh_token)).toMatchObject({ grantId: grant.id });
+    expect(await g.peekRefresh(t.refresh_token)).toBeNull();
+  });
+
   it("a refresh token lasts thirty days", async () => {
     const grant = await appGrant();
     const t = await g.issueTokens(grant);
@@ -297,17 +382,26 @@ describe("one-time codes", () => {
     expect(await g.takeCode("not-a-code")).toBeNull();
   });
 
-  it("a code that made a grant, tried again later, ends that grant", async () => {
+  // A code used again ends the grant it made at once, with no grace (it used
+  // to get the refresh token's eleven minutes, longer than a code lives, so
+  // a copy raced in by someone else never ended anything).
+  it("a code that made a grant, tried again, ends that grant at once", async () => {
     const grant = await appGrant();
     const code = await g.putCode(record);
     const rec = await g.takeCode(code);
     await g.codeMadeGrant(rec.hash, grant.id);
-    later(2 * MIN);
-    expect(await g.takeCode(code)).toBeNull();
-    expect(await g.getGrant(grant.id)).not.toBeNull();
-    later(10 * MIN);
+    later(2 * 1000);
     expect(await g.takeCode(code)).toBeNull();
     expect(await g.getGrant(grant.id)).toBeNull();
+    expect((await store.getMcpLog()).map((e) => e.event)).toContain("code used twice: connection ended");
+  });
+
+  it("a code tried again before it made anything ends nothing", async () => {
+    const grant = await appGrant();
+    const code = await g.putCode(record);
+    await g.takeCode(code);
+    expect(await g.takeCode(code)).toBeNull();
+    expect(await g.getGrant(grant.id)).not.toBeNull();
   });
 });
 
@@ -357,16 +451,14 @@ describe("revoking", () => {
     await expect(g.revokeToken(undefined)).resolves.toBeUndefined();
   });
 
-  // BUG: lib/mcp/grants.js verifyToken (lines 249-256) reads the grant, then
-  // writes it back with a new lastUsedAt (saveGrant -> mcpPut). If the person
-  // disconnects it on /connect (revokeGrant, which drops only the grant
-  // record and its index entry, never the access/refresh token records)
-  // between that read and that write, the write puts the grant back: its
-  // tokens work again for the rest of its 90 days, and it is no longer in the
-  // person's list on /connect, so they can't end it (only revokeAll can).
-  // setGrantPrefs has the same read-then-write. Here the revoke is run at
-  // that exact moment (as the epoch is read, after the grant was).
-  it.skip("a connection ended while one of its calls is being checked stays ended", async () => {
+  // verifyToken reads the grant, then writes it back with a new lastUsedAt.
+  // If the person disconnects it on /connect between that read and that
+  // write, the write used to put the grant back: its tokens worked again for
+  // the rest of its 90 days, and it was gone from their list on /connect, so
+  // they couldn't end it. Now the write is made only over a grant that is
+  // still there (lib/store.js onlyIfExists). Here the revoke is run at that
+  // exact moment (as the epoch is read, after the grant was).
+  it("a connection ended while one of its calls is being checked stays ended", async () => {
     const grant = await appGrant();
     const t = await g.issueTokens(grant);
     let done = false;
@@ -375,12 +467,29 @@ describe("revoking", () => {
       done = true;
       return g.revokeGrant(grant.id, { why: "disconnected on /connect" });
     };
-    await g.verifyToken(t.access_token);
+    expect(await g.verifyToken(t.access_token)).toBeNull();
     hooks.beforeRead = null;
     expect(done).toBe(true);
     expect(await g.listGrants(MUM)).toEqual([]);
     expect(await g.getGrant(grant.id)).toBeNull();
     expect(await g.verifyToken(t.access_token)).toBeNull();
+    expect(await g.takeRefresh(t.refresh_token)).not.toBeNull(); // the token's own record is there...
+    expect(await g.getGrant(grant.id)).toBeNull();                // ...but leads nowhere
+  });
+
+  it("remembering a default team for a connection being ended doesn't bring it back", async () => {
+    const { grant, token } = await g.createPersonalToken({ identity: MUM, name: "A", scopes: ["read"], days: 90 });
+    let done = false;
+    hooks.beforeRead = (p) => {
+      if (done || !p.endsWith("mcp.epoch.json")) return null;
+      done = true;
+      return g.revokeGrant(grant.id, { why: "disconnected on /connect" });
+    };
+    expect(await g.setGrantPrefs(grant.id, { team: "u8" })).toBeNull();
+    hooks.beforeRead = null;
+    expect(done).toBe(true);
+    expect(await g.getGrant(grant.id)).toBeNull();
+    expect(await g.verifyToken(token)).toBeNull();
   });
 
   it("revokeAll ends every connection on the site, and later ones still work", async () => {
