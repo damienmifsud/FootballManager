@@ -9,7 +9,7 @@ import { render, screen, cleanup, waitFor, within } from "@testing-library/react
 // something the page shows in place. In a file of its own, beside
 // test/league.test.jsx. Every key, id and name is made up.
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }) => <a href={href} {...rest}>{children}</a> }));
-import LeaguePage from "@/app/league/page";
+import LeaguePage from "@/components/LeaguePage";
 
 const KEY = "11111111-2222-4333-8444-555555555555";
 const SQ = `https://registration.squadi.com/liveScoreSeasonFixture?competitionUniqueKey=${KEY}&divisionId=20001&teamId=300001`;

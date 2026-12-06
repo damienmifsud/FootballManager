@@ -1,13 +1,10 @@
 import { NextResponse } from "next/server";
 import { getData, addAskLog } from "@/lib/store";
 import { askLogEntry, ASK_LOG_MAX } from "@/lib/askLog";
-import { teamFromCookieHeader } from "@/lib/teams";
 import { askTeamData, brisbaneToday } from "@/lib/askContext";
 import { withCompetitionFormats } from "@/lib/competitions";
 
 export const dynamic = "force-dynamic";
-
-const AUTH_ON = !!process.env.AUTH_SECRET;
 
 // Model selection: if ANTHROPIC_MODEL is set, use it. Otherwise auto-discover a
 // current Sonnet from the account's available models (cached), so model-name
@@ -37,13 +34,16 @@ async function pickModel() {
 // Who is asking, on which team. A read: any hat may ask (parents, viewers and
 // club admins included), and a super admin "viewing as" someone gets that
 // person's team. Returns the viewer, or { error, message } to send back.
+//
+// The team is the one the asking page names for itself, or the cookies'
+// (lib/viewer.js), in team-code mode too: there a page opened with one
+// team's code is refused once another team's code has been entered, rather
+// than answered from that team. Team-code mode has no roles, so there the
+// asker is the code, not a coach (lib/askLog.js).
 async function resolveTeam(req) {
-  if (AUTH_ON) {
-    const { resolveViewer } = await import("@/lib/viewer");
-    return await resolveViewer(req);
-  }
-  const team = await teamFromCookieHeader(req.headers.get("cookie"));
-  return team ? { mode: "code", team } : { error: 401, message: "unauthorized" };
+  const { resolveViewer } = await import("@/lib/viewer");
+  const v = await resolveViewer(req);
+  return v.mode === "code" ? { mode: "code", team: v.team } : v;
 }
 
 // Every question asked is kept with who asked it (lib/askLog.js), for the

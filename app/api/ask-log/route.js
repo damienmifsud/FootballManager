@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { isAdminEmail, clubPeople } from "@/lib/directory";
 import { getAskLog, addAskLog } from "@/lib/store";
-import { getTeams, teamFromCookieHeader } from "@/lib/teams";
+import { getTeams } from "@/lib/teams";
 import { askLogEntry, mergeAskLogs, ASK_LOG_MAX } from "@/lib/askLog";
 
 export const dynamic = "force-dynamic";
@@ -22,14 +22,12 @@ const AUTH_ON = !!process.env.AUTH_SECRET;
 //                    club's own name for the person who asked when it has
 //                    one: { teams: [{ slug, name }], questions: [...] }.
 
-// Who is asking, on which team, as /api/ask resolves it.
+// Who is asking, on which team, exactly as /api/ask resolves it: the page's
+// own team, in team-code mode too.
 async function resolveTeam(req) {
-  if (AUTH_ON) {
-    const { resolveViewer } = await import("@/lib/viewer");
-    return await resolveViewer(req);
-  }
-  const team = await teamFromCookieHeader(req.headers.get("cookie"));
-  return team ? { mode: "code", team } : { error: 401, message: "unauthorized" };
+  const { resolveViewer } = await import("@/lib/viewer");
+  const v = await resolveViewer(req);
+  return v.mode === "code" ? { mode: "code", team: v.team } : v;
 }
 
 export async function POST(req) {

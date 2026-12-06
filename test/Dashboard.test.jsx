@@ -87,11 +87,24 @@ describe("App — loading and data", () => {
     await waitFor(() => expect(storage.set).toHaveBeenCalled());
   });
 
-  it("falls back to sample data when storage throws", async () => {
+  // It used to show the sample team and save it, over a document that was
+  // there all along and only couldn't be read.
+  it("a load that fails says so, and saves nothing in the team's place", async () => {
     storage.get.mockRejectedValue(new Error("offline"));
     render(<App />);
-    await waitForLoaded();
-    expect(document.body.textContent).toMatch(/Olympic FC/); // sampleData team name
+    expect(await screen.findByText("Couldn't load the team")).toBeTruthy();
+    expect(document.body.textContent).toMatch(/Check your connection, then try again\./);
+    expect(document.body.textContent).not.toMatch(/Olympic FC/); // sampleData team name
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(storage.set).not.toHaveBeenCalled();
+  });
+
+  it("a page whose team the login can't open now says what the server said", async () => {
+    storage.get.mockRejectedValue(Object.assign(new Error("This page is for a team or role you can't use now. Reload the page."), { status: 403 }));
+    render(<App />);
+    expect(await screen.findByText("This page is for a team or role you can't use now. Reload the page.")).toBeTruthy();
+    expect(storage.set).not.toHaveBeenCalled();
   });
 });
 

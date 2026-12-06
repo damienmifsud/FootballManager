@@ -3,10 +3,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 // app/page.jsx is an async server component: call the default export and
 // inspect what it returns. Whether it renders DashboardHost or sends the
 // person to My teams (/teams) is the whole which-team routing decision.
-const { auth, membershipsForEmail, isAdminEmail, isClubAdminEmail, redirect, cookieJar, asked } = vi.hoisted(() => ({
+const { auth, membershipsForEmail, isAdminEmail, isClubAdminEmail, redirect, cookieJar, asked, teamFromCookieHeader } = vi.hoisted(() => ({
   auth: vi.fn(), membershipsForEmail: vi.fn(), isAdminEmail: vi.fn(), isClubAdminEmail: vi.fn(), redirect: vi.fn(), cookieJar: { values: {} },
-  asked: { headers: {} }
+  asked: { headers: {} }, teamFromCookieHeader: vi.fn()
 }));
+vi.mock("@/lib/teams", () => ({ teamFromCookieHeader }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, isAdminEmail, isClubAdminEmail }));
 vi.mock("next/navigation", () => ({ redirect }));
@@ -204,6 +205,41 @@ describe("app/page (legacy team-code mode)", () => {
     expect(el.props.canSwitch).toBeUndefined();
     expect(auth).not.toHaveBeenCalled();
     expect(membershipsForEmail).not.toHaveBeenCalled();
+  });
+
+  it("the page is for the team whose code was entered, and says so on every request", async () => {
+    teamFromCookieHeader.mockImplementation(async (cookie) => (/site_auth=code-a/.test(cookie || "") ? { slug: "a", name: "Team A" } : null));
+    asked.headers = { cookie: "site_auth=code-a" };
+    const Page = await loadPage({ authOn: false });
+    expect((await Page()).props.view).toEqual({ team: "a" });
+    asked.headers = {};
+    expect((await Page()).props.view).toBeUndefined();
+  });
+});
+
+// The page keeps the team, hat and view-as it's opened with, and names them on
+// every request (lib/pageView.js), so another tab can't move what it saves.
+describe("app/page (account mode): the view the page is opened with", () => {
+  it("the team and the hat worn: act_as when the login holds it, else the strongest", async () => {
+    membershipsForEmail.mockResolvedValue({ memberships: [A_COACH, A_PARENT, B_COACH] });
+    cookieJar.values.team_slug = "a";
+    const Page = await loadPage();
+    expect((await Page()).props.view).toEqual({ team: "a", role: "coach" });
+    cookieJar.values.act_as = "parent";
+    expect((await Page()).props.view).toEqual({ team: "a", role: "parent" });
+    cookieJar.values.act_as = "viewer"; // not held: the strongest, as the routes would wear
+    expect((await Page()).props.view).toEqual({ team: "a", role: "coach" });
+    cookieJar.values.team_slug = "b";
+    expect((await Page()).props.view).toEqual({ team: "b", role: "coach" });
+  });
+
+  it("a super admin viewing as someone opens a read-only page, in that person's hat", async () => {
+    auth.mockResolvedValue({ user: { email: "boss@club.test" } });
+    isAdminEmail.mockImplementation((e) => e === "boss@club.test");
+    cookieJar.values.view_as = "mum@a.com";
+    membershipsForEmail.mockResolvedValue({ memberships: [A_PARENT] });
+    const Page = await loadPage();
+    expect((await Page()).props.view).toEqual({ team: "a", role: "parent", viewingAs: true });
   });
 });
 

@@ -116,3 +116,27 @@ describe("syncDribl", () => {
     expect(await syncDribl({ fetchImpl })).toEqual({ changes: [], created: 0, failed: [], synced: 2 });
   });
 });
+
+// The asking and the posting back are for the page's team (lib/pageView.js),
+// and only our own server is told which that is.
+describe("syncDribl on a team's page", () => {
+  it("names the page's team and hat to /api/dribl, both ways", async () => {
+    vi.resetModules();
+    const pageView = await import("@/lib/pageView");
+    const { syncDribl: sync } = await import("@/lib/driblSync");
+    vi.stubGlobal("window", {}); // a page's view is only ever kept in a browser
+    pageView.setPageView({ team: "u9-white", role: "coach" });
+    try {
+      await sync({ fetchImpl });
+      const own = fetchImpl.mock.calls.filter((c) => String(c[0]) === "/api/dribl");
+      expect(own).toHaveLength(2);
+      for (const [, opts] of own) expect(opts.headers).toMatchObject({ "X-Page-Team": "u9-white", "X-Page-Role": "coach" });
+      expect(own[1][1].headers["Content-Type"]).toBe("application/json");
+      expect(fetchDribl).toHaveBeenCalledTimes(2); // Dribl's own requests are lib/dribl's, given the plain fetch
+      for (const [, f] of fetchDribl.mock.calls) expect(f).toBe(fetchImpl);
+    } finally {
+      pageView.setPageView(null);
+      vi.unstubAllGlobals();
+    }
+  });
+});

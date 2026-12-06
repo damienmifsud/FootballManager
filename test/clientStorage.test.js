@@ -86,3 +86,58 @@ describe("clientStorage get", () => {
     expect(global.fetch.mock.calls.map((c) => c[0])).toEqual(["/api/data"]);
   });
 });
+
+// A team's page names the team and hat it was opened with on every request
+// (lib/pageView.js), so its saves go to that team whatever another tab has
+// since done to the team_slug and act_as cookies.
+describe("clientStorage: the page's own team", () => {
+  let storage, pageView;
+  beforeEach(async () => {
+    syncDribl.mockReset();
+    syncDribl.mockResolvedValue({ skipped: "no dribl draws" });
+    global.fetch = vi.fn(async (url) => (String(url) === "/api/data" ? json(true, 200, { team: { name: "U9" } }) : json(true, 200, { ok: true })));
+    vi.resetModules();
+    pageView = await import("@/lib/pageView");
+    storage = (await import("@/lib/clientStorage")).default;
+  });
+  afterEach(() => {
+    delete global.fetch;
+    document.cookie.split(";").map((c) => c.split("=")[0].trim()).filter(Boolean).forEach((k) => { document.cookie = `${k}=; path=/; max-age=0`; });
+  });
+  const named = (call) => call[1]?.headers || {};
+
+  it("reads, saves and syncs name the page's team and hat", async () => {
+    pageView.setPageView({ team: "u9-white", role: "coach" });
+    await storage.get("k", true);
+    await storage.set("k", JSON.stringify({ team: { name: "U9" } }));
+    await tick();
+    const calls = global.fetch.mock.calls;
+    expect(calls.map((c) => c[0])).toEqual(expect.arrayContaining(["/api/data", "/api/sync?ifStale=1"]));
+    for (const c of calls) expect(named(c), c[0]).toMatchObject({ "X-Page-Team": "u9-white", "X-Page-Role": "coach" });
+    const save = calls.find((c) => c[1]?.method === "POST");
+    expect(named(save)["Content-Type"]).toBe("application/json");
+  });
+
+  it("names nothing on a page that set no view, as before", async () => {
+    await storage.set("k", "{}");
+    expect(global.fetch).toHaveBeenCalledWith("/api/data", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  });
+
+  it("a refused read carries the server's words and status, for the page to show", async () => {
+    global.fetch.mockImplementation(async () => json(false, 403, { error: "This page is for a team or role you can't use now. Reload the page." }));
+    await expect(storage.get("k", true)).rejects.toMatchObject({ status: 403, message: "This page is for a team or role you can't use now. Reload the page." });
+  });
+
+  it("who's responding is kept for the page's team, even once another tab has chosen another", () => {
+    pageView.setPageView({ team: "a", role: "parent" });
+    document.cookie = "team_slug=a; path=/";
+    window.identitySet({ kind: "parent", playerId: "p1" });
+    expect(document.cookie).toMatch(/whoami_a=/);
+    document.cookie = "team_slug=b; path=/"; // another tab opened team B
+    expect(window.identityGet()).toEqual({ kind: "parent", playerId: "p1" });
+    window.identitySet({ kind: "parent", playerId: "p2" });
+    expect(document.cookie).not.toMatch(/whoami_b=/);
+    pageView.setPageView(null); // a page with no team of its own: the cookie's, as before
+    expect(window.identityGet()).toBe(null);
+  });
+});
