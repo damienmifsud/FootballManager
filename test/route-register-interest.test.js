@@ -6,17 +6,17 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // directory and the store are stand-ins; lib/registerInterest is real, and
 // the email it sends goes to a stand-in for Resend. Every name and address is
 // made up.
-const { auth, isAdminEmail, addInterest, getInterest, countHit, resetHit } = vi.hoisted(() => ({
-  auth: vi.fn(), isAdminEmail: vi.fn(), addInterest: vi.fn(), getInterest: vi.fn(), countHit: vi.fn(), resetHit: vi.fn()
+const { auth, isAdminEmail, addInterest, getInterest, countHit, takeTurn, giveBackTurn } = vi.hoisted(() => ({
+  auth: vi.fn(), isAdminEmail: vi.fn(), addInterest: vi.fn(), getInterest: vi.fn(), countHit: vi.fn(), takeTurn: vi.fn(), giveBackTurn: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/directory", () => ({ isAdminEmail }));
-vi.mock("@/lib/store", () => ({ addInterest, getInterest, countHit, resetHit }));
+vi.mock("@/lib/store", () => ({ addInterest, getInterest, countHit, takeTurn, giveBackTurn }));
 
 const FORM = { name: "Sam Walker", email: "sam@example.com", club: "Southbank United", role: "Coach", teams: "1", page: "overview" };
 const KEYS = ["AUTH_SECRET", "RESEND_API_KEY", "REGISTER_INTEREST_EMAILS", "NOTIFY_FROM", "APP_ENV", "REGISTER_INTEREST_FROM", "REGISTER_INTEREST_REPLY_TO",
   "M365_TENANT_ID", "M365_CLIENT_ID", "M365_CLIENT_SECRET", "M365_MAILBOX"];
-let saved, counts, resend, info, warn;
+let saved, counts, turns, resend, info, warn;
 beforeEach(() => {
   vi.clearAllMocks();
   saved = {};
@@ -26,7 +26,9 @@ beforeEach(() => {
   process.env.REGISTER_INTEREST_EMAILS = "owner@example.com";
   counts = new Map();
   countHit.mockImplementation(async (key) => { counts.set(key, (counts.get(key) || 0) + 1); return counts.get(key); });
-  resetHit.mockImplementation(async (key) => { if (counts.has(key)) counts.set(key, 0); });
+  turns = new Set();
+  takeTurn.mockImplementation(async (key) => !turns.has(key) && !!turns.add(key));
+  giveBackTurn.mockImplementation(async (key) => { turns.delete(key); });
   info = vi.spyOn(console, "info").mockImplementation(() => {});
   warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   addInterest.mockResolvedValue(undefined);
@@ -135,10 +137,10 @@ describe("POST /api/register-interest: the confirmation to the person who regist
     expect(sentTo().filter((t) => t === "owner@example.com")).toHaveLength(2); // a copy of each entry still comes to you
     await post({ ...FORM, email: "kim@example.com" });
     expect(confirmations().map((m) => m.to[0])).toEqual(["sam@example.com", "kim@example.com"]);
-    const keys = [...counts.keys()].filter((k) => k.startsWith("interest:confirmed:"));
+    const keys = [...turns];
     expect(keys).toHaveLength(2);
     for (const k of keys) expect(k).toMatch(/^interest:confirmed:[0-9a-f]{24}$/);
-    expect(countHit).toHaveBeenCalledWith(keys[0], 86400);
+    expect(takeTurn).toHaveBeenCalledWith(keys[0], 86400);
   });
 
   it("isn't sent for an entry that didn't go through, so no one is told they're on the list when they aren't", async () => {
@@ -158,7 +160,7 @@ describe("POST /api/register-interest: the confirmation to the person who regist
     resend.mockImplementation(async (url, init) => (JSON.parse(init.body).to.includes("sam@example.com") ? { ok: false, status: 403 } : { ok: true, status: 200 }));
     expect(await answer(await post(FORM))).toEqual([200, { ok: true }]);
     resend.mockClear();
-    countHit.mockImplementation(async (key) => { if (key.startsWith("interest:confirmed:")) throw new Error("store down"); return 1; });
+    takeTurn.mockRejectedValue(new Error("store down"));
     expect((await post({ ...FORM, email: "kim@example.com" })).status).toBe(200);
     expect(sentTo()).toEqual(["owner@example.com"]);
   });
@@ -179,15 +181,16 @@ describe("POST /api/register-interest: the confirmation to the person who regist
   it("gives the address its turn back when it isn't sent, so registering again brings it", async () => {
     resend.mockImplementation(async (url, init) => (JSON.parse(init.body).to.includes("sam@example.com") ? { ok: false, status: 503 } : { ok: true, status: 200 }));
     expect((await post(FORM)).status).toBe(200);
-    const turn = [...counts.keys()].find((k) => k.startsWith("interest:confirmed:"));
-    expect(resetHit).toHaveBeenCalledWith(turn);
+    const turn = takeTurn.mock.calls[0][0];
+    expect(giveBackTurn).toHaveBeenCalledWith(turn);
+    expect(turns.size).toBe(0);
     resend.mockImplementation(async () => ({ ok: true, status: 200 }));
     expect((await post(FORM)).status).toBe(200);
     expect(confirmations()).toHaveLength(2); // the one that failed, then this one
-    expect(resetHit).toHaveBeenCalledTimes(1); // sent, so the turn is used
+    expect(giveBackTurn).toHaveBeenCalledTimes(1); // sent, so the turn is used
     await post(FORM);
     expect(confirmations()).toHaveLength(2); // and once it's used, the day's done
-    expect(resetHit).toHaveBeenCalledTimes(1);
+    expect(giveBackTurn).toHaveBeenCalledTimes(1);
   });
 
   it("gives the turn back too when one can't be sent at all: past the day's cap, with no sender, or failing on the way", async () => {
@@ -199,16 +202,17 @@ describe("POST /api/register-interest: the confirmation to the person who regist
     process.env.REGISTER_INTEREST_FROM = "FootballMGR <hello@example.com>";
     resend.mockImplementation(async (url, init) => { if (JSON.parse(init.body).to.includes("sam@example.com")) throw new TypeError("network"); return { ok: true, status: 200 }; });
     await post(FORM);
-    expect(resetHit).toHaveBeenCalledTimes(3);
-    expect(resetHit.mock.calls.every(([k]) => /^interest:confirmed:[0-9a-f]{24}$/.test(k))).toBe(true);
+    expect(giveBackTurn).toHaveBeenCalledTimes(3);
+    expect(giveBackTurn.mock.calls.every(([k]) => /^interest:confirmed:[0-9a-f]{24}$/.test(k))).toBe(true);
+    expect(turns.size).toBe(0);
   });
 
-  it("leaves the turn alone when it isn't this entry's, or its count can't be read", async () => {
-    countHit.mockImplementation(async (key) => (key.startsWith("interest:confirmed:") ? 2 : 1));
+  it("leaves the turn alone when it isn't this entry's, or it can't be read", async () => {
+    takeTurn.mockResolvedValue(false);
     await post(FORM);
-    countHit.mockImplementation(async (key) => { if (key.startsWith("interest:confirmed:")) throw new Error("store down"); return 1; });
+    takeTurn.mockRejectedValue(new Error("store down"));
     await post(FORM);
-    expect(resetHit).not.toHaveBeenCalled();
+    expect(giveBackTurn).not.toHaveBeenCalled();
     expect(confirmations()).toHaveLength(0);
   });
 });
@@ -254,7 +258,7 @@ describe("POST /api/register-interest: the line it leaves in the server's log", 
   it("never holds a name or an address", async () => {
     resend.mockImplementation(async () => { throw Object.assign(new TypeError("fetch failed: sam@example.com"), { cause: { code: "sam@example.com" } }); });
     await post(FORM);
-    countHit.mockImplementation(async (key) => { if (key.startsWith("interest:confirmed:")) throw new Error("no sam@example.com"); return 1; });
+    takeTurn.mockRejectedValue(new Error("no sam@example.com"));
     await post(FORM);
     const all = JSON.stringify([...info.mock.calls, ...warn.mock.calls]);
     expect(logged().length).toBeGreaterThanOrEqual(2);

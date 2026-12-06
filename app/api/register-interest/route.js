@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { isAdminEmail } from "@/lib/directory";
-import { addInterest, getInterest, countHit, resetHit } from "@/lib/store";
+import { addInterest, getInterest, countHit, takeTurn, giveBackTurn } from "@/lib/store";
 import { brisbaneTodayISO } from "@/lib/visibility";
 import {
   interestEntry, emailInterest, confirmInterest, interestCsv,
@@ -53,19 +53,19 @@ async function sendCopy(entry) {
 }
 
 // The confirmation to the person who registered: once a day to an address
-// (counted under a hash of it), and up to the day's cap. A count that can't
-// be read sends nothing: the visitor has been told on the page already. One
-// that takes the address's turn for the day and then isn't sent gives the
-// turn back, so registering again can still bring it.
+// (its turn kept under a hash of it), and up to the day's cap. A turn that
+// can't be read sends nothing: the visitor has been told on the page already.
+// One taken and then not sent is given back, so registering again can still
+// bring it, and the address's day starts from the one that's sent.
 async function sendConfirmation(entry) {
   const turn = `interest:confirmed:${hashOf(entry.email.toLowerCase())}`;
   let mine;
   try {
-    mine = await countHit(turn, CONFIRM_EVERY_SECONDS);
+    mine = await takeTurn(turn, CONFIRM_EVERY_SECONDS);
   } catch (e) {
-    return `not sent, as its count couldn't be read (${why(e)})`;
+    return `not sent, as its turn couldn't be read (${why(e)})`;
   }
-  if (mine !== 1) return "already confirmed today";
+  if (!mine) return "already confirmed today";
   let result;
   try {
     const today = await countHit(`interest:confirmations:${brisbaneTodayISO()}`, 2 * 24 * 3600);
@@ -74,7 +74,7 @@ async function sendConfirmation(entry) {
     result = `confirmation failed (${why(e)})`;
   }
   if (result !== "confirmed") {
-    try { await resetHit(turn); } catch { /* the turn ends with its day, as before */ }
+    try { await giveBackTurn(turn); } catch { /* the turn ends with its day, as before */ }
   }
   return result;
 }
