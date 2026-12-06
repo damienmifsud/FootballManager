@@ -204,7 +204,8 @@ function New-SiteMailbox {
     throw $failure
   }
 }
-# Where -Mailbox is now, in words, for when moving it was stopped part way.
+# Where -Mailbox is now, in words, for when moving it failed part way and
+# putting it back failed too (Exchange answered both, so it's done with them).
 function Get-AddressNow {
   try { $holders = @(Find-Holders) } catch {
     return "Where it is now couldn't be looked up ($(Words $_)). Look for it in the Exchange admin center (Recipients). If it's on no mailbox, add it back as an alias of $Owner there, or run this again with -NewAddress."
@@ -259,6 +260,13 @@ function Describe($rows) { ($rows | ForEach-Object { "$($_.RoleName) over '$($_.
 # The app's role assignments in Exchange, which name it by its service
 # principal's object id.
 function Get-AppAssignments { @(Get-ManagementRoleAssignment | Where-Object { "$($_.RoleAssigneeType)" -eq "ServicePrincipal" -and "$($_.RoleAssigneeName)" -in $assignee }) }
+# Whether the management scope called $scopeCalled finds -Mailbox just as this
+# script's own scope does. This script's role over such a scope lets the app
+# send from -Mailbox and do nothing more: that's what a role assignment made
+# under the app's old name does (this script's names come from -AppName).
+function Test-SameScope([string]$scopeCalled) {
+  [bool]($scopeCalled -and "$((Find { Get-ManagementScope -Identity $scopeCalled }).RecipientFilter)" -eq $filter)
+}
 # Permissions granted to the app in Microsoft Entra: each one reaches every mailbox.
 function Get-EntraGrants {
   @((Retry "The new app registration" { Graph GET "/servicePrincipals/$($sp.id)/appRoleAssignments" } $NotThereYet).value)
@@ -304,6 +312,7 @@ if (-not $tenantId -or -not $admin) { throw (Unreadable "Exchange Online") }
 # however it ends: done, stopped by an error, or stopped with Ctrl+C.
 $moving = $false    # whether -Mailbox may be off -Owner's mailbox and not on the new one yet, with nothing said
 $narrowed = $false  # whether what the app may do changed, which Exchange takes time to apply
+$assignedNow = $false  # whether this run made the app's role assignment
 try {
   Connect-ExchangeOnline -AccessToken $exchangeToken -UserPrincipalName $admin -ShowBanner:$false
   Say "Connected to Exchange Online"
@@ -327,6 +336,9 @@ try {
   $entraAdmin = Read-Token $graphToken
   if (-not "$($entraAdmin.tid)" -or -not "$($entraAdmin.oid)") { throw (Unreadable "Microsoft Entra") }
   if ("$($entraAdmin.tid)" -ne $tenantId) { throw "The two sign-ins were to different Microsoft 365 organisations. Run this again, and sign in to the same one both times." }
+  # The account the Microsoft Entra sign-in was made with, which needn't be
+  # the one Exchange was signed in to with.
+  $entraName = @("$($entraAdmin.upn)", "$($entraAdmin.unique_name)", "$($entraAdmin.preferred_username)") | Where-Object { $_ } | Select-Object -First 1
 
   # The app registration, if it's there.
   $apps = @((Graph GET "/applications?`$filter=$([uri]::EscapeDataString("displayName eq $(Quote $AppName)"))&`$select=id,appId,requiredResourceAccess,passwordCredentials,keyCredentials").value)
@@ -366,9 +378,13 @@ try {
 
   # Any other role assignment the app has in Exchange lets it do more than send
   # from its mailbox, which step 3's check would stop on after the changes.
-  # (That check asks Exchange itself, so it also finds what this can't.)
+  # (That check asks Exchange itself, so it also finds what this can't.) One
+  # that does just what this script's does, under another name, isn't more:
+  # the app's, from before its app registration was renamed, say. Step 3 says
+  # it can go once this script's own is in place, and not before, as the site
+  # sends with it until then.
   if ($assignee) {
-    $extraAssignments = @(Get-AppAssignments | Where-Object { "$($_.Name)" -ne $AssignmentName -and "$($_.Enabled)" -eq "True" })
+    $extraAssignments = @(Get-AppAssignments | Where-Object { "$($_.Name)" -ne $AssignmentName -and "$($_.Enabled)" -eq "True" -and -not ("$($_.Role)" -eq $Role -and (Test-SameScope "$($_.CustomResourceScope)")) })
     if ($extraAssignments.Count) {
       $what = ($extraAssignments | ForEach-Object { "'$($_.Name)' ($($_.Role) over '$(if ("$($_.CustomResourceScope)") { $_.CustomResourceScope } else { $_.RecipientWriteScope })')" }) -join ', '
       throw "Exchange lets '$AppName' do more than send from its mailbox, with the role assignment$(if ($extraAssignments.Count -gt 1) { 's' }) $what. Remove $(if ($extraAssignments.Count -gt 1) { 'them' } else { 'it' }) (Remove-ManagementRoleAssignment), not '$AssignmentName', which is the one it needs. Nothing has changed. Then run this again."
@@ -387,7 +403,7 @@ try {
     $ownerName = { param($o)
       if ($o.userPrincipalName) { "$($o.userPrincipalName)" }
       elseif ($o.displayName) { "$($o.displayName)" }
-      elseif ("$($o.id)" -eq "$($entraAdmin.oid)") { "you ($admin)" }
+      elseif ("$($o.id)" -eq "$($entraAdmin.oid)") { if ($entraName) { "you ($entraName)" } else { "you (your Microsoft Entra sign-in)" } }
       else { "the account with object ID $($o.id)" }
     }
     Write-Host "   Owners: $(if ($owners.Count) { ($owners | ForEach-Object { & $ownerName $_ }) -join ', ' } else { 'none' })"
@@ -525,6 +541,7 @@ try {
   if (-not $assignment) {
     Say "Letting '$AppName' send from $Mailbox"
     New-ManagementRoleAssignment -Name $AssignmentName -Role $Role -App $app.appId -CustomResourceScope $ScopeName | Out-Null
+    $assignedNow = $true
   }
 
   # Check with Exchange (which answers at once, while the running app sees a
@@ -532,6 +549,10 @@ try {
   # this is all it may do.
   $all = @(Get-Roles)
   $extra = @($all | Where-Object { "$($_.RoleName)" -ne $Role -or "$($_.AllowedResourceScope)" -ne $ScopeName })
+  # This script's role over another scope that finds just $Mailbox (another
+  # role assignment doing what '$AssignmentName' does) lets it do no more.
+  $alike = @($extra | Where-Object { "$($_.RoleName)" -eq $Role -and (Test-SameScope "$($_.AllowedResourceScope)") })
+  $extra = @($extra | Where-Object { -not ("$($_.RoleName)" -eq $Role -and (Test-SameScope "$($_.AllowedResourceScope)")) })
   if ($extra.Count) {
     $names = @(Get-AppAssignments | Where-Object { "$($_.Name)" -ne $AssignmentName } | ForEach-Object { "'$($_.Name)'" })
     throw "Exchange lets '$AppName' do more than send from ${Mailbox}: $(Describe $extra). Remove $(if ($names.Count) { "the role assignment$(if ($names.Count -gt 1) { 's' }) $($names -join ', ')" } else { 'those role assignments' }) (Remove-ManagementRoleAssignment), not '$AssignmentName', which is the one it needs. Then run this again."
@@ -544,14 +565,29 @@ try {
   $granted = Get-EntraGrants
   if ($granted.Count) { Stop-ForEntraGrants $granted }
   Say "Checked: '$AppName' may send from $Mailbox and do nothing else, and can't reach $Owner's mailbox"
+  if ($alike.Count) {
+    # The running site may be sending with those until Exchange applies
+    # '$AssignmentName' to it, so they're named, not removed. A scope is named
+    # too if nothing else uses it.
+    $scopes = @($alike | ForEach-Object { "$($_.AllowedResourceScope)" } | Select-Object -Unique)
+    $spare = @(Get-AppAssignments | Where-Object { "$($_.Name)" -ne $AssignmentName -and "$($_.Role)" -eq $Role -and "$($_.Enabled)" -eq "True" -and "$($_.CustomResourceScope)" -in $scopes })
+    $spareNames = @($spare | ForEach-Object { "$($_.Name)" })
+    $inUse = @(Get-ManagementRoleAssignment -RecipientWriteScope CustomRecipientScope | Where-Object { "$($_.CustomResourceScope)" -in $scopes -and "$($_.Name)" -notin $spareNames } | ForEach-Object { "$($_.CustomResourceScope)" })
+    $removes = @($spareNames | ForEach-Object { "Remove-ManagementRoleAssignment -Identity $(Quote $_)" }) + @($scopes | Where-Object { $_ -notin $inUse } | ForEach-Object { "Remove-ManagementScope -Identity $(Quote $_)" })
+    $them = if ($spare.Count -gt 1) { "they" } else { "it" }
+    Write-Warning "'$AppName' can also send from $Mailbox with $(if ($spare.Count) { "the role assignment$(if ($spare.Count -gt 1) { 's' }) $(($spareNames | ForEach-Object { "'$_'" }) -join ', ')" } else { 'another role assignment' }) over $(($scopes | ForEach-Object { "'$_'" }) -join ', ') (from before it was called '$AppName', say). '$AssignmentName' does the same, so $them can go once Exchange has applied '$AssignmentName' to the running site: up to two hours after it was made$(if ($assignedNow) { ', which was just now' }). Until then the site may be sending with $them.$(if ($removes.Count) { " Then, in Exchange Online PowerShell: $($removes -join '; ')" })"
+  }
   if ($narrowed) {
     Write-Warning "What '$AppName' may do changed just now. Exchange takes up to two hours to apply that to the running site, which until then may still do what it could before."
   }
 } finally {
   if ($moving) {
-    # Stopped (Ctrl+C, say) while moving the address, before the script could
-    # say where it is: Exchange says now.
-    [Console]::Error.WriteLine("Stopped while moving $Mailbox. $(Get-AddressNow)")
+    # Stopped (Ctrl+C, say) while moving the address. Exchange isn't told to
+    # stop, and may still finish the step it was on, so where the address ends
+    # up isn't known yet, and Exchange isn't asked: its answer could take as
+    # long as the step it was stopped on, and a second Ctrl+C can't cut this
+    # part short. A run started later finds the address wherever it is then.
+    [Console]::Error.WriteLine("Stopped while moving $Mailbox off $Owner's mailbox. Exchange may still finish the step it was on, and mail to $Mailbox may not arrive until this script has finished. In a few minutes, run it again: it finds $Mailbox wherever it is then, and carries on from there.")
   }
   try { Disconnect-ExchangeOnline -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } catch { }
 }
