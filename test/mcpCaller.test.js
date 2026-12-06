@@ -110,9 +110,17 @@ describe("no route or lib reads next/headers", () => {
     }
   };
   roots.forEach(walk);
+  // Read only by pages as they render (app/page.jsx, app/league/page.jsx),
+  // never by a route, so a tool call can't reach them: checked below.
+  const PAGE_ONLY = ["lib/openedView.js"];
   it("finds the files", () => expect(files.length).toBeGreaterThan(20));
-  it.each(files.map((f) => [path.relative(process.cwd(), f)]))("%s", (rel) => {
+  it.each(files.map((f) => [path.relative(process.cwd(), f)]).filter(([rel]) => !PAGE_ONLY.includes(rel.split(path.sep).join("/"))))("%s", (rel) => {
     const src = fs.readFileSync(path.join(process.cwd(), rel), "utf8");
     expect(src).not.toMatch(/from\s+["']next\/headers["']|import\(\s*["']next\/headers["']\s*\)/);
+  });
+  it.each(PAGE_ONLY)("%s is imported by no route or lib", (only) => {
+    const name = only.replace(/\.js$/, "");
+    const uses = new RegExp(`from\\s+["']@/${name}["']|import\\(\\s*["']@/${name}["']`);
+    for (const f of files) expect([path.relative(process.cwd(), f), uses.test(fs.readFileSync(f, "utf8"))]).toEqual([path.relative(process.cwd(), f), false]);
   });
 });

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { isAdminEmail } from "@/lib/directory";
-import { addInterest, getInterest, countHit } from "@/lib/store";
+import { addInterest, getInterest, countHit, takeTurn, giveBackTurn } from "@/lib/store";
 import { brisbaneTodayISO } from "@/lib/visibility";
 import { addressGroup } from "@/lib/mcp/oauth";
 import {
@@ -22,6 +22,7 @@ export const dynamic = "force-dynamic";
 //   once a day to an address; it never changes the answer).
 //   400 { error } names what the form sent wrong; 429 when one address has
 //   sent too many in a short while; 503 when it could be neither kept nor emailed.
+//   Each entry leaves one line in the server's log saying what became of it.
 // GET  the super admin downloads every entry kept, as a spreadsheet (CSV).
 
 const json = (body, status = 200) => NextResponse.json(body, { status });
@@ -37,29 +38,58 @@ function sender(req) {
   return hashOf(addressGroup(fwd.split(",")[0].trim() || req.headers.get("x-real-ip") || "unknown"));
 }
 
+// What went wrong, for the log: the error's kind and code ("TypeError
+// ECONNRESET"), each only if it is a plain word, and never its message,
+// which could hold an address.
+const why = (e) => [e?.name, e?.cause?.code]
+  .filter((v) => typeof v === "string" && /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(v))
+  .join(" ") || "error";
+
 // The copy to REGISTER_INTEREST_EMAILS: "emailed", or why not.
 async function sendCopy(entry) {
   try {
     const today = await countHit(`interest:emails:${brisbaneTodayISO()}`, 2 * 24 * 3600).catch(() => 0);
     return today > EMAILS_PER_DAY ? "the day's emails are used up" : await emailInterest(entry);
-  } catch {
-    return "email failed";
+  } catch (e) {
+    return `email failed (${why(e)})`;
   }
 }
 
 // The confirmation to the person who registered: once a day to an address
-// (counted under a hash of it), and up to the day's cap. A count that can't
-// be read sends nothing: the visitor has been told on the page already.
+// (its turn kept under a hash of it), and up to the day's cap. A turn that
+// can't be read sends nothing: the visitor has been told on the page already.
+// One taken and then not sent is given back, so registering again can still
+// bring it, and the address's day starts from the one that's sent.
 async function sendConfirmation(entry) {
+  const key = `interest:confirmed:${hashOf(entry.email.toLowerCase())}`;
+  let turn;
   try {
-    const mine = await countHit(`interest:confirmed:${hashOf(entry.email.toLowerCase())}`, CONFIRM_EVERY_SECONDS);
-    if (mine !== 1) return "already confirmed today";
-    const today = await countHit(`interest:confirmations:${brisbaneTodayISO()}`, 2 * 24 * 3600);
-    if (today > EMAILS_PER_DAY) return "the day's confirmations are used up";
-    return await confirmInterest(entry);
-  } catch {
-    return "confirmation failed";
+    turn = await takeTurn(key, CONFIRM_EVERY_SECONDS);
+  } catch (e) {
+    return `not sent, as its turn couldn't be read (${why(e)})`;
   }
+  if (!turn) return "already confirmed today";
+  let result;
+  try {
+    const today = await countHit(`interest:confirmations:${brisbaneTodayISO()}`, 2 * 24 * 3600);
+    result = today > EMAILS_PER_DAY ? "the day's confirmations are used up" : await confirmInterest(entry);
+  } catch (e) {
+    result = `confirmation failed (${why(e)})`;
+  }
+  if (result !== "confirmed") {
+    try { await giveBackTurn(key, turn); } catch { /* the turn ends with its day, as before */ }
+  }
+  return result;
+}
+
+// One line in the server's log for each entry: whether it was kept and what
+// became of its two emails, so an email that didn't come can be traced. Only
+// those outcomes, never a name or an address.
+function report(kept, emailed, confirmed) {
+  const done = kept === "kept" && emailed === "emailed" && (confirmed === "confirmed" || confirmed === "already confirmed today");
+  const line = `[register-interest] ${kept}; copy: ${emailed}; ${confirmed ? `confirmation: ${confirmed}` : "no confirmation"}`;
+  if (done) console.info(line);
+  else console.warn(line);
 }
 
 export async function POST(req) {
@@ -73,14 +103,17 @@ export async function POST(req) {
   const sent = await countHit(`interest:from:${sender(req)}`, PER_ADDRESS_SECONDS).catch(() => 0);
   if (sent > PER_ADDRESS) return json({ error: "too many" }, 429);
 
-  const kept = await addInterest(entry, INTEREST_MAX).then(() => true, () => false);
+  const kept = await addInterest(entry, INTEREST_MAX).then(() => "kept", (e) => `not kept (${why(e)})`);
   // Kept: the copy and the confirmation go together. Not kept: the
   // confirmation waits to see whether the copy got it through.
   const copying = sendCopy(entry);
-  const confirming = kept ? sendConfirmation(entry) : null;
+  const confirming = kept === "kept" ? sendConfirmation(entry) : null;
   const emailed = await copying;
-  if (!kept && emailed !== "emailed") return json({ error: "not kept" }, 503);
-  await (confirming || sendConfirmation(entry));
+  if (kept !== "kept" && emailed !== "emailed") {
+    report(kept, emailed, null);
+    return json({ error: "not kept" }, 503);
+  }
+  report(kept, emailed, await (confirming || sendConfirmation(entry)));
   return json({ ok: true });
 }
 

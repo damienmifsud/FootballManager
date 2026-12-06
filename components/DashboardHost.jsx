@@ -1,6 +1,8 @@
 "use client";
 import "@/lib/clientStorage"; // sets window.storage before the dashboard mounts
+import { useLayoutEffect } from "react";
 import dynamic from "next/dynamic";
+import { setPageView, clearPageView } from "@/lib/pageView";
 
 const Dashboard = dynamic(() => import("@/components/Dashboard"), { ssr: false });
 
@@ -9,6 +11,16 @@ const Dashboard = dynamic(() => import("@/components/Dashboard"), { ssr: false }
 // header (components/Dashboard.jsx), so nothing floats over the content.
 // canSwitch is accepted for compatibility with app/page.jsx; the bar decides
 // what to show from /api/me.
-export default function DashboardHost({ canSwitch = false }) { // eslint-disable-line no-unused-vars
-  return <Dashboard />;
+//
+// view is the team, hat and view-as the page was opened with (app/page.jsx),
+// set for the page's requests (lib/pageView.js) as the page commits. Layout
+// effects run before any passive one, so it's set before the dashboard asks
+// for anything, and only a render that commits sets it. Leaving clears it,
+// but never the view of the page that replaces this one.
+export default function DashboardHost({ canSwitch = false, view }) { // eslint-disable-line no-unused-vars
+  useLayoutEffect(() => {
+    const mine = setPageView(view);
+    return () => clearPageView(mine);
+  }, [view]);
+  return <Dashboard view={view} />;
 }

@@ -87,11 +87,48 @@ describe("App — loading and data", () => {
     await waitFor(() => expect(storage.set).toHaveBeenCalled());
   });
 
-  it("falls back to sample data when storage throws", async () => {
+  // It used to show the sample team and save it, over a document that was
+  // there all along and only couldn't be read.
+  it("a load that fails says so, and saves nothing in the team's place", async () => {
     storage.get.mockRejectedValue(new Error("offline"));
     render(<App />);
-    await waitForLoaded();
-    expect(document.body.textContent).toMatch(/Olympic FC/); // sampleData team name
+    expect(await screen.findByText("Couldn't load the team")).toBeTruthy();
+    expect(document.body.textContent).toMatch(/Check your connection, then try again\./);
+    expect(document.body.textContent).not.toMatch(/Olympic FC/); // sampleData team name
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(storage.set).not.toHaveBeenCalled();
+  });
+
+  it("a page whose team the login can't open now says what the server said", async () => {
+    storage.get.mockRejectedValue(Object.assign(new Error("This page is for a team or role you can't use now. Reload the page."), { status: 403 }));
+    render(<App />);
+    expect(await screen.findByText("This page is for a team or role you can't use now. Reload the page.")).toBeTruthy();
+    expect(storage.set).not.toHaveBeenCalled();
+  });
+
+  // The page names its team on every request, so this is only ever an answer
+  // that didn't; it must never be shown as, or saved over, the page's team.
+  it("a load that answers for a team other than the page's is not taken, and nothing is saved", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()), shared: true, team: "b" });
+    render(<App view={{ team: "a", role: "coach" }} />);
+    expect(await screen.findByText("This page was opened for another team. Reload the page.")).toBeTruthy();
+    expect(screen.queryByText("Sam Smith")).toBeNull();
+    expect(storage.set).not.toHaveBeenCalled();
+  });
+
+  it("an empty team answered for a team other than the page's isn't seeded with the sample either", async () => {
+    storage.get.mockResolvedValue({ value: null, team: "b" });
+    render(<App view={{ team: "a", role: "coach" }} />);
+    expect(await screen.findByText("This page was opened for another team. Reload the page.")).toBeTruthy();
+    expect(storage.set).not.toHaveBeenCalled();
+  });
+
+  it("an empty team answered for the page's own team still starts from the sample", async () => {
+    storage.get.mockResolvedValue({ value: null, team: "a" });
+    render(<App view={{ team: "a", role: "coach" }} />);
+    await waitFor(() => expect(storage.set).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(storage.set.mock.calls[0][1]).isSample).toBe(true);
   });
 });
 
@@ -1867,6 +1904,33 @@ describe("S2 Home — Direction C cards", () => {
     expect(await screen.findByText("Couldn't save Sam's reply — try again.")).toBeTruthy();
     await waitFor(() => expect(screen.getByRole("button", { name: "Out" })).toBeTruthy()); // back to the last saved reply
     expect(rsvpBodies()[1]).toEqual({ kind: "game", id: "f1", playerId: "p1", status: "in" });
+  });
+
+  it("a reply refused with words for the parent (the page's team can't be used now) says them, not 'try again'", async () => {
+    const GONE = "This page is for a team or role you can't use now. Reload the page.";
+    fetch.mockImplementation((url) => {
+      if (String(url).includes("/api/me")) return Promise.resolve({ ok: true, json: async () => account("parent", ["p1"], ["Sam Smith"]) });
+      if (String(url).includes("/api/rsvp")) return Promise.resolve({ ok: false, status: 403, json: async () => ({ error: GONE }) });
+      return Promise.resolve({ ok: false, json: async () => ({}) });
+    });
+    await load(makeData({ fixtures: [game()] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
+    fireEvent.click(await sheet().findByRole("button", { name: "In" }));
+    expect(await screen.findByText(GONE)).toBeTruthy();
+    expect(screen.queryByText("Couldn't save Sam's reply — try again.")).toBeNull();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reply" })).toBeTruthy()); // undone
+  });
+
+  it("a reply refused with a bare 'forbidden' still says to try again", async () => {
+    fetch.mockImplementation((url) => {
+      if (String(url).includes("/api/me")) return Promise.resolve({ ok: true, json: async () => account("parent", ["p1"], ["Sam Smith"]) });
+      if (String(url).includes("/api/rsvp")) return Promise.resolve({ ok: false, status: 403, json: async () => ({ error: "forbidden" }) });
+      return Promise.resolve({ ok: false, json: async () => ({}) });
+    });
+    await load(makeData({ fixtures: [game()] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
+    fireEvent.click(await sheet().findByRole("button", { name: "In" }));
+    expect(await screen.findByText("Couldn't save Sam's reply — try again.")).toBeTruthy();
   });
 
   it("a coach sees the counts pills and Who's in ›; the week row carries the tally", async () => {

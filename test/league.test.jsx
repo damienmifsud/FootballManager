@@ -9,9 +9,10 @@ import { render, screen, fireEvent, cleanup, waitFor, act } from "@testing-libra
 // anybody's draw (it used to embed one hard-coded team's fixtures for every
 // team that had not saved a set-up).
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }) => <a href={href} {...rest}>{children}</a> }));
-import LeaguePage from "@/app/league/page";
+import LeaguePage from "@/components/LeaguePage";
 import { politeness } from "@/lib/dribl";
 import { ADMIN_CSS } from "@/components/AdminShell";
+import { getPageView } from "@/lib/pageView";
 
 // Dribl asked again after a wait (lib/dribl.js): instant here.
 const realWait = politeness.wait;
@@ -569,5 +570,73 @@ describe("League page", () => {
       release();
       await status("Already up to date with Squadi and Dribl.");
     });
+  });
+});
+
+// The page names the team and hat it was opened with (app/league/page.jsx) on
+// every request it makes (lib/pageView.js), so another tab choosing another
+// team or hat since can't move what it saves or syncs: the server acts on
+// the page's own team, or refuses.
+describe("League page opened for a team", () => {
+  const VIEW = { team: "u8-white", role: "coach" };
+  const REQUEST = "https://mc-api.dribl.com/api/fixtures?date_range=all&season=S1&competition=C1&league=L1&club=CL1&tenant=T1&timezone=Australia%2FBrisbane";
+  const header = (opts, name) => {
+    const h = opts?.headers;
+    if (!h) return undefined;
+    if (typeof h.get === "function") return h.get(name) ?? undefined;
+    const k = Object.keys(h).find((key) => key.toLowerCase() === name.toLowerCase());
+    return k === undefined ? undefined : h[k];
+  };
+  // Each request as [method and address, the team it named, the hat it named].
+  const named = () => global.fetch.mock.calls.map(([u, o]) => [
+    `${o?.method || "GET"} ${String(u).split("?")[0]}`, header(o, "X-Page-Team"), header(o, "X-Page-Role")
+  ]);
+
+  it("names its team and hat on its load, its sync and its save; Dribl itself is never told", async () => {
+    driblAsk = { sources: [{ comp: "cprem", name: "Premier Invitational", url: REQUEST, team: "" }], due: false };
+    render(<LeaguePage view={VIEW} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Set up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sync fixtures now" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Already up to date with Squadi and Dribl."));
+    fireEvent.click(screen.getByRole("button", { name: "Save for everyone" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    // The save still says which team its set-up was read for, too.
+    expect(posts[0].teamSlug).toBe("u8-white");
+    const ours = named().filter(([call]) => call.includes(" /api/"));
+    expect(ours.map(([call]) => call)).toEqual(expect.arrayContaining([
+      "GET /api/me", "GET /api/league", "GET /api/sync", "GET /api/dribl", "POST /api/dribl", "POST /api/league"
+    ]));
+    for (const [call, team, role] of ours) expect([call, team, role]).toEqual([call, "u8-white", "coach"]);
+    const theirs = named().filter(([call]) => call.includes("https://mc-api.dribl.com/"));
+    expect(theirs.length).toBeGreaterThan(0);
+    for (const [call, team, role] of theirs) expect([call, team, role]).toEqual([call, undefined, undefined]);
+  });
+
+  it("a page opened with no view names nothing, and its requests go by the cookies as before", async () => {
+    render(<LeaguePage />);
+    await waitFor(() => expect(frame().getAttribute("src")).toBe(SAVED.url));
+    expect(named().length).toBeGreaterThan(0);
+    for (const [call, team, role] of named()) expect([call, team, role]).toEqual([call, undefined, undefined]);
+  });
+
+  it("leaving the page lets go of its view", async () => {
+    render(<LeaguePage view={VIEW} />);
+    await waitFor(() => expect(frame().getAttribute("src")).toBe(SAVED.url));
+    expect(getPageView()).toEqual(VIEW);
+    cleanup();
+    expect(getPageView()).toBeNull();
+  });
+
+  it("a team or hat the login can't use now: the page says what the server said, and offers no set-up", async () => {
+    const GONE = "This page is for a team or role you can't use now. Reload the page.";
+    const inner = global.fetch.getMockImplementation();
+    global.fetch.mockImplementation(async (url, opts = {}) => {
+      if (String(url).includes("/api/league") && !opts.method) return json(false, 403, { error: GONE });
+      return inner(url, opts);
+    });
+    render(<LeaguePage view={VIEW} />);
+    expect((await screen.findByRole("alert")).textContent).toBe(GONE);
+    expect(screen.queryByRole("button", { name: "Set up" })).toBeNull();
+    expect(frame()).toBeNull();
   });
 });

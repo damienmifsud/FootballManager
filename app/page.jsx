@@ -4,6 +4,7 @@ import DashboardHost from "@/components/DashboardHost";
 import SitePage from "@/components/site/SitePage";
 import SignInPage from "@/components/site/SignInPage";
 import { resolveTeamSlug, hasChoice } from "@/lib/hats";
+import { viewOn } from "@/lib/openedView";
 import { isMainSite, hostFrom } from "@/lib/siteIdentity";
 import { OVERVIEW, metadataForPage } from "@/lib/publicSite";
 
@@ -23,8 +24,13 @@ export default async function Page() {
   const host = hostFrom(await headers());
   if (isMainSite(host)) return <SitePage page={OVERVIEW} host={host} />;
 
-  // Legacy team-code mode: middleware already gated entry; just show the dashboard.
-  if (!AUTH_ON) return <DashboardHost />;
+  // Legacy team-code mode: middleware already gated entry; just show the
+  // dashboard, for the team whose code was entered (its view, below).
+  if (!AUTH_ON) {
+    const { teamFromCookieHeader } = await import("@/lib/teams");
+    const team = await teamFromCookieHeader((await headers()).get("cookie"));
+    return <DashboardHost {...(team ? { view: { team: team.slug } } : {})} />;
+  }
 
   // Auth mode: resolve the signed-in email to their team(s).
   const { auth } = await import("@/auth");
@@ -72,5 +78,9 @@ export default async function Page() {
   const slug = resolveTeamSlug(memberships, cookieStore.get("team_slug")?.value);
   if (!slug) return redirect("/teams");
 
-  return <DashboardHost canSwitch={hasChoice(memberships)} />;
+  // The page keeps the team, hat and view-as it's opened with: it names them
+  // on every request it makes (lib/pageView.js, lib/viewer.js), so another
+  // tab choosing another team or hat since can't move what this page saves.
+  const view = viewOn(memberships, slug, cookieStore.get("act_as")?.value, impersonating);
+  return <DashboardHost canSwitch={hasChoice(memberships)} view={view} />;
 }

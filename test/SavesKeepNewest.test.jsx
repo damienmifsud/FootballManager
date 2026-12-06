@@ -4,6 +4,7 @@ import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testi
 import App from "@/components/Dashboard";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
 import { isoLocal } from "@/lib/dashboardData";
+import { setPageView, clearPageView } from "@/lib/pageView";
 
 // Saves made on every tap, on a slow connection: a coach's ratings, the
 // Parents can see switches and the game plan. One save per thing is out at a
@@ -42,7 +43,7 @@ beforeEach(() => {
     if (!path || init?.method !== "POST") return Promise.resolve({ ok: false, json: async () => ({}) });
     const body = JSON.parse(init.body);
     return new Promise((resolve) => gates.push({
-      path, body,
+      path, body, headers: init.headers,
       answer: () => {
         let json = { ok: true };
         if (path === "/api/team-settings") { server.parentsSee = body.parentsSee; json = { ok: true, team: { parentsSee: body.parentsSee } }; }
@@ -57,7 +58,7 @@ beforeEach(() => {
         if (path === "/api/plan") read += 1;
         resolve({ ok: true, status: 200, json: async () => { read += 1; return json; } });
       },
-      fail: (status = 500) => { if (path === "/api/plan") read += 1; resolve({ ok: false, status, json: async () => { read += 1; return {}; } }); }
+      fail: (status = 500, json = {}) => { if (path === "/api/plan") read += 1; resolve({ ok: false, status, json: async () => { read += 1; return json; } }); }
     }));
   }));
 });
@@ -925,6 +926,21 @@ describe("The game plan saved from the page", () => {
     expect(sent()[2]).toMatchObject({ gk: "p2", plan: { opposition: "hardest" } });
   });
 
+  it("a plan refused with words for the coach (the page's team can't be used now) says them in the planner", async () => {
+    const GONE = "This page is for a team or role you can't use now. Reload the page.";
+    await load();
+    await openPlanner();
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    fireEvent.click(screen.getByText("Much stronger"));
+    await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
+    await act(async () => { gates[1].fail(403, { error: GONE }); });
+    expect((await screen.findByRole("alert")).textContent).toBe("Not saved: " + GONE);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(sent()).toHaveLength(2); // a refusal isn't sent again
+  });
+
   it("a plan refused (signed out) says why in the planner, is not sent again, and the page's copy goes back", async () => {
     await load();
     await openPlanner();
@@ -1059,5 +1075,51 @@ describe("The game plan saved from the page", () => {
     await screen.findByRole("button", { name: "Close" });
     expect(screen.getByText(/Balanced: fair minutes/)).toBeTruthy();
     expect(screen.queryByText(/Strongest shape all game/)).toBeNull();
+  });
+});
+
+// A save waiting its turn when its page is left (a client-side Back to the
+// league page, say) goes after the page has gone, when the page's view
+// (lib/pageView.js) is another page's or none. It still names the team of the
+// page it was made on, and so can't land on the team another tab chose since.
+describe("A save sent after its page has been left", () => {
+  let mine = null;
+  afterEach(() => { clearPageView(mine); mine = null; });
+  const pageTeam = (g) => g.headers?.["X-Page-Team"];
+  const open = async () => {
+    mine = setPageView({ team: "team-a" }); // as the hub's host does
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App view={{ team: "team-a" }} />);
+    await enterCoachMode();
+    await openSettings();
+  };
+  // The page goes (its view first, as the host's layout cleanup runs before the
+  // page's own), and another team's page is opened in its place.
+  const leaveForTeamB = () => { clearPageView(mine); cleanup(); mine = setPageView({ team: "team-b" }); };
+
+  it("Parents can see: the switch waiting behind a save out goes for the page's team", async () => {
+    await open();
+    await screen.findByText("Parents can see");
+    fireEvent.click(screen.getByRole("switch", { name: "Lineup and sub plan before kick-off" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Live score and clock" }));
+    expect(held("/api/team-settings")).toHaveLength(1);
+    leaveForTeamB();
+    await act(async () => { gates[0].answer(); });
+    await waitFor(() => expect(held("/api/team-settings")).toHaveLength(2));
+    expect(held("/api/team-settings").map(pageTeam)).toEqual(["team-a", "team-a"]);
+  });
+
+  it("Match format: a change still inside its half second, sent as the page goes, goes for the page's team", async () => {
+    await open();
+    await screen.findByText("Match format");
+    const inp = screen.getByText("Game length (minutes)").parentElement.querySelector("input");
+    fireEvent.focus(inp);
+    fireEvent.change(inp, { target: { value: "50" } });
+    fireEvent.blur(inp);
+    expect(held("/api/team-settings")).toHaveLength(0);
+    leaveForTeamB();
+    await waitFor(() => expect(held("/api/team-settings")).toHaveLength(1));
+    expect(held("/api/team-settings")[0].body.matchFormat.gameLength).toBe(50);
+    expect(pageTeam(held("/api/team-settings")[0])).toBe("team-a");
   });
 });

@@ -6,24 +6,54 @@ import path from "path";
 // can assert exactly what gets read/written — including the one-time migration
 // from the pre-multi-team keys, which is the path that carries an existing
 // team's data over the first time TEAMS is configured.
-const { redisStore, fsFiles, fsTimes, redisSets } = vi.hoisted(() => ({ redisStore: new Map(), fsFiles: new Map(), fsTimes: new Map(), redisSets: [] }));
+const { redisStore, redisTtls, fsFiles, fsTimes, redisSets, afterSet, lostAnswer } = vi.hoisted(() => ({
+  redisStore: new Map(), redisTtls: new Map(), fsFiles: new Map(), fsTimes: new Map(), redisSets: [], afterSet: { run: null },
+  lostAnswer: { set: false }
+}));
 
 vi.mock("@upstash/redis", () => ({
-  // Upstash auto-(de)serialises JSON, so we round-trip objects as-is.
+  // Upstash auto-(de)serialises JSON, so we round-trip objects as-is. Each
+  // key's expiry, in seconds, is kept in redisTtls as Redis would set it: by
+  // SET's EX (a SET without EX or KEEPTTL takes it away), by EXPIRE, and never
+  // by INCR, which makes a missing key with no expiry. afterSet.run, when a
+  // test sets it, runs after each SET: to let a key's time run out there.
+  // lostAnswer.set, when a test sets it, loses the next SET's answer the way
+  // the real client does: the SET is done, its answer lost, and the client
+  // sends it again, so what comes back is the answer to the SET sent again.
   Redis: class {
     async get(k) { return redisStore.has(k) ? redisStore.get(k) : null; }
     async set(k, v, opts) {
       if (opts) redisSets.push({ k, opts });
-      if (opts?.nx && redisStore.has(k)) return null;
-      if (opts?.xx && !redisStore.has(k)) return null;
-      redisStore.set(k, v);
-      return "OK";
+      const answer = (opts?.nx && redisStore.has(k)) || (opts?.xx && !redisStore.has(k)) ? null : "OK";
+      if (answer) {
+        redisStore.set(k, v);
+        if (opts?.ex) redisTtls.set(k, opts.ex);
+        else if (!opts?.keepTtl) redisTtls.delete(k);
+      }
+      afterSet.run?.(k);
+      if (lostAnswer.set) { lostAnswer.set = false; return this.set(k, v, opts); }
+      return answer;
     }
-    async del(...keys) { keys.forEach((k) => redisStore.delete(k)); }
+    async del(...keys) { keys.forEach((k) => { redisStore.delete(k); redisTtls.delete(k); }); }
+    // The one script store.js runs (giveBackTurn): delete the key only while
+    // it holds the number given. Upstash keeps the number as its digits.
+    async eval(script, keys, args) {
+      if (!/^if redis\.call\('GET', KEYS\[1\]\) == ARGV\[1\] then return redis\.call\('DEL', KEYS\[1\]\) end return 0$/.test(script)) throw new Error("unknown script");
+      const [k] = keys;
+      if (!redisStore.has(k) || String(redisStore.get(k)) !== args[0]) return 0;
+      redisStore.delete(k);
+      redisTtls.delete(k);
+      return 1;
+    }
+    async expire(k, seconds) {
+      if (!redisStore.has(k)) return 0;
+      redisTtls.set(k, seconds);
+      return 1;
+    }
     async sadd(k, ...m) { const set = new Set(redisStore.get(k) || []); m.forEach((x) => set.add(x)); redisStore.set(k, [...set]); return m.length; }
     async srem(k, ...m) { redisStore.set(k, (redisStore.get(k) || []).filter((x) => !m.includes(x))); return m.length; }
     async smembers(k) { return redisStore.get(k) || []; }
-    async getdel(k) { const v = redisStore.has(k) ? redisStore.get(k) : null; redisStore.delete(k); return v; }
+    async getdel(k) { const v = redisStore.has(k) ? redisStore.get(k) : null; redisStore.delete(k); redisTtls.delete(k); return v; }
     // Lists, as Upstash keeps them: strings pushed on the left, read back parsed.
     async lpush(k, ...vals) { const list = redisStore.get(k) || []; redisStore.set(k, [...vals.reverse(), ...list]); return redisStore.get(k).length; }
     async ltrim(k, start, stop) { redisStore.set(k, (redisStore.get(k) || []).slice(start, stop + 1)); return "OK"; }
@@ -76,9 +106,12 @@ beforeEach(() => {
   saved = {};
   for (const k of KEYS) { saved[k] = process.env[k]; delete process.env[k]; }
   redisStore.clear();
+  redisTtls.clear();
   fsFiles.clear();
   fsTimes.clear();
   redisSets.length = 0;
+  afterSet.run = null;
+  lostAnswer.set = false;
 });
 afterEach(() => {
   for (const k of KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
@@ -383,9 +416,26 @@ describe("store — counting what happens", () => {
     const store = await loadStore();
     expect([await store.countHit("interest:from:abc", 600), await store.countHit("interest:from:abc", 600), await store.countHit("interest:from:abc", 600)]).toEqual([1, 2, 3]);
     expect(redisSets.filter((s) => s.k === "count:interest:from:abc").map((s) => s.opts)).toEqual([{ nx: true, ex: 600 }, { nx: true, ex: 600 }, { nx: true, ex: 600 }]);
+    expect(redisTtls.get("count:interest:from:abc")).toBe(600);
     expect(await store.countHit("interest:from:def", 600)).toBe(1);
     redisStore.delete("count:interest:from:abc"); // its time is up
     expect(await store.countHit("interest:from:abc", 600)).toBe(1);
+    expect(redisTtls.get("count:interest:from:abc")).toBe(600);
+  });
+
+  it("Redis: a count whose time runs out between its two steps still ends, and a running one keeps its end", async () => {
+    useRedis();
+    const store = await loadStore();
+    // A count of 4 with a second to go: the set-if-absent finds it, then its
+    // time runs out before it's counted, so counting starts a key of its own.
+    redisStore.set("count:interest:from:abc", 4);
+    redisTtls.set("count:interest:from:abc", 1);
+    afterSet.run = (k) => { redisStore.delete(k); redisTtls.delete(k); afterSet.run = null; };
+    expect(await store.countHit("interest:from:abc", 600)).toBe(1);
+    expect(redisTtls.get("count:interest:from:abc")).toBe(600);
+    redisTtls.set("count:interest:from:abc", 5); // five seconds left of it
+    expect(await store.countHit("interest:from:abc", 600)).toBe(2);
+    expect(redisTtls.get("count:interest:from:abc")).toBe(5);
   });
 
   it("files (npm run dev): counted in memory, starting again once its time is up", async () => {
@@ -396,6 +446,96 @@ describe("store — counting what happens", () => {
     expect(await store.countHit("k", 60)).toBe(3);
     now.mockReturnValue(1_000_000 + 61_000);
     expect(await store.countHit("k", 60)).toBe(1);
+    now.mockRestore();
+  });
+
+});
+
+describe("store — a turn at something once in a while", () => {
+  const KEY = "count:interest:confirmed:abc";
+  const isTurn = (t) => Number.isSafeInteger(t) && t > 1;
+
+  it("Redis: one at a time, taken with set-if-absent and its expiry in one step, so it always ends", async () => {
+    useRedis();
+    const store = await loadStore();
+    const turn = await store.takeTurn("interest:confirmed:abc", 86400);
+    expect(isTurn(turn)).toBe(true);
+    expect(redisStore.get(KEY)).toBe(turn);
+    expect(redisSets.filter((s) => s.k === KEY).map((s) => s.opts)).toEqual([{ nx: true, ex: 86400 }]);
+    expect(redisTtls.get(KEY)).toBe(86400);
+    expect(await store.takeTurn("interest:confirmed:abc", 86400)).toBe(null);
+    expect(isTurn(await store.takeTurn("interest:confirmed:def", 86400))).toBe(true);
+    redisStore.delete(KEY); // its time is up
+    const next = await store.takeTurn("interest:confirmed:abc", 86400);
+    expect(isTurn(next) && next !== turn).toBe(true);
+  });
+
+  it("Redis: kept where the confirmations were counted before, so a deploy or a rollback confirms no one twice", async () => {
+    useRedis();
+    const store = await loadStore();
+    // The code before this one counted each confirmation with countHit on the
+    // same key, and sent it only at 1.
+    expect(await store.countHit("interest:confirmed:abc", 86400)).toBe(1); // confirmed by the code before
+    expect(await store.takeTurn("interest:confirmed:abc", 86400)).toBe(null);
+    const turn = await store.takeTurn("interest:confirmed:def", 86400); // confirmed by this code
+    expect(await store.countHit("interest:confirmed:def", 86400)).toBe(turn + 1); // the code before won't send at that
+  });
+
+  it("Redis: a turn whose answer was lost, and taken again by the client sending it again, is still the caller's", async () => {
+    useRedis();
+    const store = await loadStore();
+    lostAnswer.set = true;
+    const turn = await store.takeTurn("interest:confirmed:abc", 86400);
+    expect(isTurn(turn)).toBe(true);
+    expect(redisStore.get(KEY)).toBe(turn);
+    expect(await store.takeTurn("interest:confirmed:abc", 86400)).toBe(null); // and no one else's
+  });
+
+  it("Redis: one given back is gone, so the next is taken afresh, with a whole day of its own", async () => {
+    useRedis();
+    const store = await loadStore();
+    const turn = await store.takeTurn("interest:confirmed:abc", 86400);
+    redisTtls.set(KEY, 30); // most of its day gone
+    await store.giveBackTurn("interest:confirmed:abc", turn);
+    expect(redisStore.has(KEY)).toBe(false);
+    expect(isTurn(await store.takeTurn("interest:confirmed:abc", 86400))).toBe(true);
+    expect(redisTtls.get(KEY)).toBe(86400);
+    await store.giveBackTurn("interest:confirmed:never-taken", turn);
+    expect(isTurn(await store.takeTurn("interest:confirmed:never-taken", 86400))).toBe(true);
+  });
+
+  it("Redis: a turn is given back only while it's still there: never someone else's, nor a count from the code before", async () => {
+    useRedis();
+    const store = await loadStore();
+    const first = await store.takeTurn("interest:confirmed:abc", 86400);
+    await store.giveBackTurn("interest:confirmed:abc", first);
+    const second = await store.takeTurn("interest:confirmed:abc", 86400);
+    await store.giveBackTurn("interest:confirmed:abc", first); // the first give-back, sent again after its answer was lost
+    expect(redisStore.get(KEY)).toBe(second);
+    expect(await store.takeTurn("interest:confirmed:abc", 86400)).toBe(null);
+    redisStore.set(KEY, 1); // counted by the code before
+    await store.giveBackTurn("interest:confirmed:abc", second);
+    expect(redisStore.get(KEY)).toBe(1);
+  });
+
+  it("files (npm run dev): the same, in memory", async () => {
+    const store = await loadStore();
+    const now = vi.spyOn(Date, "now").mockReturnValue(2_000_000);
+    const first = await store.takeTurn("r", 60);
+    expect(isTurn(first)).toBe(true);
+    expect(await store.takeTurn("r", 60)).toBe(null);
+    now.mockReturnValue(2_000_000 + 30_000);
+    await store.giveBackTurn("r", first);
+    const second = await store.takeTurn("r", 60);
+    expect(isTurn(second)).toBe(true);
+    expect(await store.takeTurn("r", 60)).toBe(null);
+    await store.giveBackTurn("r", first); // not this turn's number: it stays
+    now.mockReturnValue(2_000_000 + 61_000); // the first turn would have ended; this one runs to +90 s
+    expect(await store.takeTurn("r", 60)).toBe(null);
+    now.mockReturnValue(2_000_000 + 91_000);
+    expect(isTurn(await store.takeTurn("r", 60))).toBe(true);
+    await store.giveBackTurn("never-taken", first);
+    expect(isTurn(await store.takeTurn("never-taken", 60))).toBe(true);
     now.mockRestore();
   });
 });

@@ -116,3 +116,48 @@ describe("syncDribl", () => {
     expect(await syncDribl({ fetchImpl })).toEqual({ changes: [], created: 0, failed: [], synced: 2 });
   });
 });
+
+// The asking and the posting back are for the page's team (lib/pageView.js),
+// and only our own server is told which that is.
+describe("syncDribl on a team's page", () => {
+  it("names the page's team and hat to /api/dribl, both ways", async () => {
+    vi.resetModules();
+    const pageView = await import("@/lib/pageView");
+    const { syncDribl: sync } = await import("@/lib/driblSync");
+    vi.stubGlobal("window", {}); // a page's view is only ever kept in a browser
+    pageView.setPageView({ team: "u9-white", role: "coach" });
+    try {
+      await sync({ fetchImpl });
+      const own = fetchImpl.mock.calls.filter((c) => String(c[0]) === "/api/dribl");
+      expect(own).toHaveLength(2);
+      for (const [, opts] of own) expect(opts.headers).toMatchObject({ "X-Page-Team": "u9-white", "X-Page-Role": "coach" });
+      expect(own[1][1].headers["Content-Type"]).toBe("application/json");
+      expect(fetchDribl).toHaveBeenCalledTimes(2); // Dribl's own requests are lib/dribl's, given the plain fetch
+      for (const [, f] of fetchDribl.mock.calls) expect(f).toBe(fetchImpl);
+    } finally {
+      pageView.setPageView(null);
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a sync whose page is left while Dribl is read still posts back for the team it asked for", async () => {
+    vi.resetModules();
+    const pageView = await import("@/lib/pageView");
+    const { syncDribl: sync } = await import("@/lib/driblSync");
+    vi.stubGlobal("window", {});
+    pageView.setPageView({ team: "u9-white", role: "coach" });
+    const inner = fetchDribl.getMockImplementation();
+    // Reading Dribl takes seconds: meanwhile the page is left for another team's.
+    fetchDribl.mockImplementationOnce(async (...args) => { pageView.setPageView({ team: "u10-blue", role: "parent" }); return inner(...args); });
+    try {
+      await sync({ fetchImpl });
+      const own = fetchImpl.mock.calls.filter((c) => String(c[0]) === "/api/dribl");
+      expect(own.map(([, o]) => [o.method || "GET", o.headers["X-Page-Team"], o.headers["X-Page-Role"]])).toEqual([
+        ["GET", "u9-white", "coach"], ["POST", "u9-white", "coach"]
+      ]);
+    } finally {
+      pageView.setPageView(null);
+      vi.unstubAllGlobals();
+    }
+  });
+});

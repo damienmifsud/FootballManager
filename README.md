@@ -333,7 +333,11 @@ that there's no need to register again. Settings:
 
 The confirmation holds none of the words typed into the form, only the role and number
 of teams picked, since anyone can type anyone's address there. It goes to an address at
-most once a day, however often it registers.
+most once a day, however often it registers. One that couldn't be sent doesn't count, so
+registering again can still bring it. Each entry leaves one line in the server's log,
+`[register-interest] …`, saying whether it was kept and what became of the copy and the
+confirmation, so an email that didn't come can be traced. The line holds no name or
+address.
 
 Without these settings, entries are still kept. The super admin downloads every entry as
 a spreadsheet at `/api/register-interest` on the address they sign in at. One address
@@ -398,8 +402,9 @@ the club's name and address on the card. The page has the same spans.
 The site's emails (the register interest copies and confirmations, and the change
 emails) can come from FootballMGR's own mailbox in Microsoft 365 rather than through
 Resend (`lib/mail.js`). With these four settings, Microsoft 365 sends them and Resend
-isn't used for them; without all four, Resend is used as before. Sign-in links still go
-through Resend (`AUTH_RESEND_KEY`).
+isn't used for them; without all four, Resend is used as before, and with only some of
+them the server's log says which are missing. Sign-in links still go through Resend
+(`AUTH_RESEND_KEY`).
 
 - `M365_TENANT_ID`: the Microsoft 365 organisation's Directory (tenant) ID
 - `M365_CLIENT_ID`: the app registration "FootballMGR server", its Application (client) ID
@@ -412,34 +417,66 @@ only.
 
 **The site can send from that one mailbox, and do nothing else in Microsoft 365.** The
 app registration has no permissions in Microsoft Entra. Exchange Online gives it one
-role, "Application Mail.Send", over a management scope that holds just that mailbox
-(RBAC for Applications). Never add Mail.Send, or any other permission, to it in Entra:
-a permission given there reaches every mailbox in the organisation, past the scope.
+role, "Application Mail.Send", over a management scope that holds the mailbox with that
+address (RBAC for Applications). So whichever mailbox has the address is the one the
+site may send from: don't move the address to another mailbox, yours say. Never add
+Mail.Send, or any other permission, to the app in Entra: a permission given there
+reaches every mailbox in the organisation, past the scope.
 
 **Setting it up, once.** `scripts/m365/setup-mail.ps1` makes the app registration, the
-shared mailbox (free: a shared mailbox needs no licence) and the permission, checks that
-the app can send from that mailbox and not from yours, and prints the settings. Run it
-in PowerShell as a Microsoft 365 admin:
+shared mailbox (free: a shared mailbox needs no licence) and the permission, checks with
+Exchange that sending from that mailbox is all the app may do and that it can't reach
+yours, and prints the settings. Run it in PowerShell 7.4 or later, as a Microsoft 365
+admin:
 
-    ./scripts/m365/setup-mail.ps1 -Mailbox hello@footballmgr.au -Owner you@yourdomain
+    pwsh ./scripts/m365/setup-mail.ps1 -Mailbox hello@footballmgr.au -Owner you@yourdomain
+
+On Windows, if PowerShell says running scripts is disabled, start it with
+`pwsh -ExecutionPolicy Bypass -File ./scripts/m365/setup-mail.ps1` and the same
+settings. It installs Microsoft's Exchange Online module for you, if it isn't there.
 
 `-Owner` gets full access to the mailbox and can send as it, so it shows in their
-Outlook. If the address is an alias on the owner's own mailbox, the script moves it to
-the shared mailbox. If it's nobody's address yet but the owner has others on the same
+Outlook. Sign-in to the shared mailbox's own account is blocked: no one needs it, as the
+owner opens the mailbox from their own account. If the address is an alias on the
+owner's own mailbox, the script moves it to the shared mailbox, and puts it back if the
+mailbox can't be made. If it's nobody's address yet but the owner has others on the same
 domain, the script stops before changing anything, in case one of those was meant: add
-`-NewAddress` to make it as a new address and leave those where they are. It signs in
-twice, to Exchange Online and to Microsoft Entra, each time with a code entered at
-microsoft.com/devicelogin on any device within 15 minutes, and changes nothing until
-both are done. It is safe to run again.
+`-NewAddress` to make it as a new address and leave those where they are.
+
+It signs in twice, to Exchange Online and to Microsoft Entra, each time with a code
+entered at microsoft.com/devicelogin on any device within 15 minutes. Nothing changes
+until both are done and what's there already is checked: who has the address, and what
+the app may do already. (Its last check, with Exchange, comes after the changes, as it
+checks them.) If your organisation's Conditional Access blocks signing in with a code,
+as Microsoft's own policy "Block device code flow" does once it's on, the sign-in stops
+with Microsoft's reason (AADSTS53003): leave yourself out of that policy while you run
+the script (Microsoft Entra admin center, Conditional Access), then put yourself back.
+
+The first time, Microsoft asks you to let "Microsoft Graph Command Line Tools" manage
+app registrations for you: that consent stays on your account (under Enterprise
+applications in the Microsoft Entra admin center) and gives the site nothing. It is safe
+to run again: each step looks first, and changes only what isn't right. If it's stopped
+while it moves the address off your mailbox, mail to the address may not arrive until
+it's run again: a few minutes later, run it again, and it carries on from wherever the
+address is then. A second app (a development site's own, say) gets its own mailbox and
+permission: run the script with `-AppName "<its name>"` (not "FootballMGR", which is the
+first app's) and that mailbox's `-Mailbox`. If you rename the app registration, run the
+script again with `-AppName` set to its new name: it gives the app the permission under
+that name, and says when the one under the old name can go (the site sends with it until
+Exchange has applied the new one) and how to remove it.
 
 The script makes no client secret. Make one in the Microsoft Entra admin center
 (Applications, App registrations, FootballMGR server, Certificates & secrets, New client
 secret) and paste its value straight into Render, on the real site and the development
 site. A secret lasts two years at most: make a new one before its date (on that page),
-or the site's emails stop. A failed send is logged with Microsoft's reason, like
-`invalid_client` for a wrong or expired secret, or `ErrorAccessDenied` for a missing
-permission. After the permission is first given, Exchange can take up to two hours to
-let the app send.
+or the site's emails stop. Exchange takes 30 minutes to two hours to apply a change to
+what the app may do, after the first run and after any run that changes it (the script
+says when it has), and until then the site can still do what it could before.
+
+A failed send is logged with Microsoft's reason, like `invalid_client` for a wrong or
+expired secret, or `ErrorAccessDenied` for a missing permission, and the ids Microsoft's
+support asks for: a sign-in's AADSTS number, trace id and correlation id, or Graph's
+request-id and date. Microsoft's own message isn't logged, as it can quote an address.
 
 **On Azure, with no secret.** On the development site on Azure, the site needs no client
 secret: `scripts/azure/setup-dev.sh` gives the web app a managed identity and has

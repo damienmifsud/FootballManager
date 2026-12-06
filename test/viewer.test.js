@@ -278,3 +278,87 @@ describe("a request that names its team and its role", () => {
     expect(await resolveViewer(fakeRequest({ headers: { cookie: "site_auth=code" } }), { team: "b" })).toEqual({ error: 403, message: "forbidden" });
   });
 });
+
+// A team's page names the team, hat and view-as it was opened with on every
+// request (lib/pageView.js), because the cookies are the browser's, and
+// another tab can change them while this page still shows its own team.
+describe("a request from a team's page, which names the page's own team and hat", () => {
+  const MINE = [
+    { teamSlug: "a", teamName: "Team A", role: "coach" },
+    { teamSlug: "a", teamName: "Team A", role: "parent", playerId: "p1", playerName: "Sam" },
+    { teamSlug: "b", teamName: "Team B", role: "coach" },
+    { teamSlug: "c", teamName: "Team C", role: "parent", playerId: "p9", playerName: "Leo" }
+  ];
+  const signIn = (memberships = MINE) => {
+    auth.mockResolvedValue({ user: { email: "sam@example.com" } });
+    membershipsForEmail.mockResolvedValue({ memberships });
+  };
+  const fromPage = (team, role, { cookies = {}, viewingAs } = {}) => fakeRequest({
+    cookies,
+    headers: { "X-Page-Team": encodeURIComponent(team), ...(role ? { "X-Page-Role": role } : {}), ...(viewingAs ? { "X-Page-Viewing-As": "1" } : {}) }
+  });
+
+  it("a save from team A's page goes to team A, though another tab has since opened team B", async () => {
+    signIn();
+    const { resolveViewer } = await load({ authOn: true });
+    const v = await resolveViewer(fromPage("a", "coach", { cookies: { team_slug: "b", act_as: "coach" } }), { write: true });
+    expect(v).toMatchObject({ mode: "account", team: { slug: "a" }, hat: { role: "coach" } });
+    // The same request without the page's name goes where the cookies say, as before.
+    expect((await resolveViewer(fakeRequest({ cookies: { team_slug: "b" } }), { write: true })).team.slug).toBe("b");
+  });
+
+  it("the page's hat is worn whatever act_as says now: a page opened as the parent saves as the parent", async () => {
+    signIn();
+    const { resolveViewer } = await load({ authOn: true });
+    const v = await resolveViewer(fromPage("a", "parent", { cookies: { team_slug: "a", act_as: "coach" } }), { write: true });
+    expect(v.hat).toEqual({ role: "parent", playerIds: ["p1"], playerNames: ["Sam"] });
+    const w = await resolveViewer(fromPage("a", "coach", { cookies: { team_slug: "a", act_as: "parent" } }), { write: true });
+    expect(w.hat.role).toBe("coach");
+    // A page that named no hat: the act_as cookie chooses, as before.
+    expect((await resolveViewer(fromPage("a", undefined, { cookies: { act_as: "parent" } }))).hat.role).toBe("parent");
+  });
+
+  it("a page's team or hat the login can't use now is refused, with words saying to reload", async () => {
+    signIn();
+    const { resolveViewer, PAGE_GONE_MESSAGE } = await load({ authOn: true });
+    const gone = { error: 403, message: PAGE_GONE_MESSAGE };
+    expect(await resolveViewer(fromPage("zzz", "coach", { cookies: { team_slug: "a" } }), { write: true })).toEqual(gone); // taken off it
+    expect(await resolveViewer(fromPage("c", "coach", { cookies: { team_slug: "c" } }), { write: true })).toEqual(gone);   // never the coach there
+    expect(await resolveViewer(fromPage("b", "parent"))).toEqual(gone);
+    expect(await resolveViewer(fakeRequest({ headers: { "X-Page-Team": "%E0%A4%A", "X-Page-Role": "coach" } }))).toEqual(gone); // not a name at all
+  });
+
+  it("a route's own team and hat come first; the page's hat only counts on the page's team", async () => {
+    signIn();
+    const { resolveViewer } = await load({ authOn: true });
+    // The family view names its team and pins the parent hat (app/api/rsvp).
+    const v = await resolveViewer(fromPage("b", "coach"), { write: true, team: "c", as: "parent" });
+    expect(v).toMatchObject({ team: { slug: "c" }, hat: { role: "parent" } });
+    // A route naming the page's own team, with no hat: the page's hat.
+    expect((await resolveViewer(fromPage("a", "parent", { cookies: { act_as: "coach" } }), { team: "a" })).hat.role).toBe("parent");
+    // A route naming another team: the page's hat isn't that team's, so act_as chooses.
+    expect((await resolveViewer(fromPage("a", "parent", { cookies: { act_as: "coach" } }), { team: "b" })).hat.role).toBe("coach");
+    // Refusals of a route's own names keep their old words.
+    expect(await resolveViewer(fromPage("a", "coach"), { team: "zzz" })).toEqual({ error: 403, message: "forbidden" });
+  });
+
+  it("a page opened viewing as someone stays read only, even once view-as has ended", async () => {
+    signIn();
+    const { resolveViewer, READ_ONLY_MESSAGE } = await load({ authOn: true });
+    expect(await resolveViewer(fromPage("a", "coach", { viewingAs: true }), { write: true })).toEqual({ error: 403, message: READ_ONLY_MESSAGE });
+    expect(auth).not.toHaveBeenCalled(); // refused before anything is looked up
+    expect((await resolveViewer(fromPage("a", "coach", { viewingAs: true }))).team.slug).toBe("a"); // reading is fine
+    // And view-as started in another tab since this page opened: its saves are refused as before.
+    viewingAs.mockReturnValue("leo.parent@example.com");
+    expect(await resolveViewer(fromPage("a", "coach"), { write: true })).toEqual({ error: 403, message: READ_ONLY_MESSAGE });
+  });
+
+  it("team-code mode: the page's team is the code's, or the request is refused", async () => {
+    teamFromCookieHeader.mockReturnValue({ slug: "a", name: "Team A" });
+    const { resolveViewer, PAGE_GONE_MESSAGE } = await load({ authOn: false });
+    const cookie = { cookie: "site_auth=code" };
+    expect((await resolveViewer(fakeRequest({ headers: { ...cookie, "X-Page-Team": "a" } }), { write: true })).team.slug).toBe("a");
+    // Another team's code entered in another tab since: refused, not saved over that team.
+    expect(await resolveViewer(fakeRequest({ headers: { ...cookie, "X-Page-Team": "b" } }), { write: true })).toEqual({ error: 403, message: PAGE_GONE_MESSAGE });
+  });
+});

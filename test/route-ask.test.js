@@ -107,6 +107,56 @@ describe("POST /api/ask — account mode", () => {
   });
 });
 
+// A page names the team it was opened for (lib/pageView.js, lib/viewer.js), so
+// a question asked on team A's page is answered from A's data and kept for A,
+// whatever team another tab has chosen since, or refused.
+describe("POST /api/ask — the asking page's own team", () => {
+  const GONE = "This page is for a team or role you can't use now. Reload the page.";
+  const askFrom = async (team, body = { question: "When is training?" }, more = {}) =>
+    (await loadRoute()).POST(fakeRequest({ body, headers: { "X-Page-Team": encodeURIComponent(team), ...more }, ...(more.cookies ? { cookies: more.cookies } : {}) }));
+
+  it("account mode: answers from the page's team, not the cookie's", async () => {
+    process.env.AUTH_SECRET = "test-secret";
+    auth.mockResolvedValue({ user: { email: "coach@a.com" } });
+    membershipsForEmail.mockResolvedValue({ memberships: [
+      { teamSlug: "a", teamName: "Team A", role: "coach" }, { teamSlug: "b", teamName: "Team B", role: "coach" }
+    ] });
+    teamBySlug.mockImplementation(async (slug) => ({ slug, name: "Team " + slug.toUpperCase() }));
+    const res = await (await loadRoute()).POST(fakeRequest({ body: { question: "hi" }, headers: { "X-Page-Team": "a" }, cookies: { team_slug: "b" } }));
+    expect(res.status).toBe(200);
+    expect(getData).toHaveBeenCalledWith("a");
+    expect(getData).not.toHaveBeenCalledWith("b");
+    expect(addAskLog.mock.calls.map(([slug]) => slug)).toEqual(["a"]);
+  });
+
+  it("account mode: a team the login can't open now is refused, with words for the page", async () => {
+    process.env.AUTH_SECRET = "test-secret";
+    auth.mockResolvedValue({ user: { email: "coach@a.com" } });
+    membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "b", teamName: "Team B", role: "coach" }] });
+    const res = await askFrom("a");
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe(GONE);
+    expect(getData).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("team-code mode: the page of the code's own team is answered", async () => {
+    const res = await askFrom("a");
+    expect(res.status).toBe(200);
+    expect(getData).toHaveBeenCalledWith("a");
+    // Still no one to name: the asker is the code, not a coach.
+    expect(addAskLog.mock.calls[0][1].who).toEqual({ label: "Someone with the team code" });
+  });
+
+  it("team-code mode: a page opened with another team's code is refused, not answered from this one", async () => {
+    const res = await askFrom("b");
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe(GONE);
+    expect(getData).not.toHaveBeenCalled();
+    expect(addAskLog).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST /api/ask — prompt construction", () => {
   it("returns the assistant answer and calls the model from ANTHROPIC_MODEL", async () => {
     const res = await ask({ question: "What size ball?" });
