@@ -164,6 +164,8 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-team-meta{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--muted);}
 .adm-team-meta b{color:var(--ink);font-weight:500;font-family:var(--font-mono);}
 .adm-wizard{border-top:1px solid var(--line);margin-top:14px;padding-top:14px;}
+.adm-fieldset{border:0;padding:0;margin:0;min-width:0;}
+.adm-fieldset:disabled .adm-inp,.adm-fieldset:disabled .adm-chip{opacity:.6;}
 .adm-wizard-title{font-size:20px;font-weight:800;line-height:1.2;overflow-wrap:anywhere;margin:0;}
 .adm-step{margin-top:20px;}
 .adm-step-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;}

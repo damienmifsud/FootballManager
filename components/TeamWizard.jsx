@@ -348,7 +348,12 @@ function Step({ n, title, optional, lead, children }) {
 export default function TeamWizard({ onTeamsChanged }) {
   const [teams, setTeams] = useState(null);
   const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false);     // a save, removal or key rotation is out: the team rows wait
+  // The form's own save is out: the form is locked until it is answered. What
+  // has been sent can't be taken back, and what is typed meanwhile would not
+  // go with it, so nothing in the form (Cancel included) can be touched, and
+  // no other team's form can be opened over it.
+  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(null);      // BLANK-shaped draft (null = closed)
   const [editSlug, setEditSlug] = useState(null); // slug being edited, else creating
   const [created, setCreated] = useState(null);   // success panel payload
@@ -369,9 +374,9 @@ export default function TeamWizard({ onTeamsChanged }) {
   };
   const feedUrl = (t) => `${window.location.origin}/api/calendar?key=${t.calendarKey}`;
 
-  const openCreate = () => { setCreated(null); setEditSlug(null); setForm({ ...BLANK, squadi: [squadiRow()], season: { ...BLANK_SEASON }, features: { ...DEFAULT_FEATURES }, suggestCoaches: [], parentsSee: { ...DEFAULT_PARENTS_SEE }, training: [], competitions: [], password: friendlyCode() }); };
+  const openCreate = () => { setCreated(null); setErr(""); setEditSlug(null); setForm({ ...BLANK, squadi: [squadiRow()], season: { ...BLANK_SEASON }, features: { ...DEFAULT_FEATURES }, suggestCoaches: [], parentsSee: { ...DEFAULT_PARENTS_SEE }, training: [], competitions: [], password: friendlyCode() }); };
   const openEdit = (t) => {
-    setCreated(null); setEditSlug(t.slug);
+    setCreated(null); setErr(""); setEditSlug(t.slug);
     setForm({
       name: t.name, ageGroup: t.ageGroup || "U8", password: t.password, strip: t.strip || "",
       coachEmails: (t.coachEmails || []).join(", "),
@@ -533,7 +538,7 @@ export default function TeamWizard({ onTeamsChanged }) {
     // A competition's format is asked for and confirmed before it is kept.
     const unconfirmed = form.competitions.find((c) => (c.name.trim() || hasSquadiIds(c.squadi) || c.dribl.url.trim() || c.link.trim()) && c.format && !c.formatOk);
     if (unconfirmed) { setErr(`Confirm how ${unconfirmed.name.trim() || "the new competition"} is played (its match format) before saving.`); return; }
-    setBusy(true); setErr("");
+    setBusy(true); setSaving(true); setErr("");
     const linkOf = (r) => (r.link.trim() ? { link: r.link.trim() } : {});
     const idsOf = ({ competitionId, divisionId, teamId }) => ({ competitionId, divisionId, teamId });
     const squadi = rows.length === 2 ? rows.map((r) => ({ label: r.label.trim(), ...idsOf(r), ...linkOf(r) })) : rows.length === 1 ? { ...idsOf(rows[0]), ...linkOf(rows[0]) } : null;
@@ -588,7 +593,7 @@ export default function TeamWizard({ onTeamsChanged }) {
       if (!editSlug) setCreated({ ...j.team, playersImported: j.playersImported || 0, trainingSeeded: j.trainingSeeded || 0 });
       setForm(null); setEditSlug(null);
     } catch (e) { setErr(String(e.message || e)); }
-    setBusy(false);
+    setBusy(false); setSaving(false);
   };
 
   const remove = async (slug) => {
@@ -619,7 +624,8 @@ export default function TeamWizard({ onTeamsChanged }) {
   return (
     <section className="adm-card" aria-labelledby="adm-teams">
       <h2 className="adm-label" id="adm-teams">Teams</h2>
-      {err && <div className="adm-msg err" role="alert" style={{ marginTop: 10 }}>{err}</div>}
+      {/* With the form open, a failure is said by its buttons (below), where the eye is. */}
+      {err && !form && <div className="adm-msg err" role="alert" style={{ marginTop: 10 }}>{err}</div>}
 
       {created && (
         <div className="adm-msg ok" role="status" style={{ marginTop: 10 }}>
@@ -662,7 +668,7 @@ export default function TeamWizard({ onTeamsChanged }) {
               </div>
               <div className="adm-team-acts">
                 <button className="adm-btn sm" aria-label={`Open ${t.name}`} onClick={() => openDashboard(t)}>Open</button>
-                <button className="adm-btn soft sm" aria-label={`Edit ${t.name}`} onClick={() => openEdit(t)}>Edit</button>
+                <button disabled={busy} className="adm-btn soft sm" aria-label={`Edit ${t.name}`} onClick={() => openEdit(t)}>Edit</button>
                 {t.calendarKey && (
                   <button className="adm-btn soft sm" aria-label={`Copy the calendar link for ${t.name}`}
                     onClick={() => copy(feedUrl(t), "cal" + t.slug)}>{copied === "cal" + t.slug ? "Calendar link copied" : "Copy calendar link"}</button>
@@ -682,6 +688,7 @@ export default function TeamWizard({ onTeamsChanged }) {
       ) : (
         <div className="adm-wizard">
           <h3 className="adm-wizard-title">{editSlug ? `Edit ${editing?.name || editSlug}` : "New team"}</h3>
+          <fieldset className="adm-fieldset" disabled={saving} aria-busy={saving}>
 
           <Step n={++stepNo} title="Team name">
             <input className="adm-inp" aria-label="Team name" placeholder="Olympic FC U9 Wallabies Blue" value={form.name}
@@ -1112,12 +1119,14 @@ export default function TeamWizard({ onTeamsChanged }) {
             </div>
           </Step>
 
+          {err && <div className="adm-msg err" role="alert" style={{ marginTop: 20 }}>{err}</div>}
           <div className="adm-actions">
             <button disabled={busy || !form.name.trim() || form.password.trim().length < 4} className="adm-btn" onClick={submit}>
-              {busy ? "Saving…" : editSlug ? "Save changes" : "Create team"}
+              {saving ? "Saving…" : editSlug ? "Save changes" : "Create team"}
             </button>
-            <button type="button" className="adm-btn soft" onClick={() => { setForm(null); setEditSlug(null); }}>Cancel</button>
+            <button type="button" disabled={saving} className="adm-btn soft" onClick={() => { setForm(null); setEditSlug(null); setErr(""); }}>Cancel</button>
           </div>
+          </fieldset>
         </div>
       )}
     </section>
