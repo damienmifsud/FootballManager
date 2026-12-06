@@ -66,6 +66,27 @@ describe("lib/pageView", () => {
     expect(pv.getPageView()).toBe(null);
   });
 
+  it("names a given view's headers (headersFor), whatever the page's view is now", () => {
+    expect(pv.headersFor({ team: "u9 kangaroos/white", role: "coach" })).toEqual({ "X-Page-Team": "u9%20kangaroos%2Fwhite", "X-Page-Role": "coach" });
+    expect(pv.headersFor({ team: "a", viewingAs: true })).toEqual({ "X-Page-Team": "a", "X-Page-Viewing-As": "1" });
+    expect(pv.headersFor({ team: "a", role: "" })).toEqual({ "X-Page-Team": "a" });
+    expect(pv.headersFor({ role: "coach" })).toEqual({});
+    expect(pv.headersFor(null)).toEqual({});
+    expect(pv.headersFor(undefined)).toEqual({});
+  });
+
+  it("a request given headers taken earlier sends those, not the page's view as it is now; {} names nothing", async () => {
+    const earlier = pv.headersFor({ team: "a", role: "coach" });
+    pv.setPageView({ team: "b", role: "coach" }); // another page since
+    await pv.apiFetch("/api/team-settings", { method: "POST", headers: { "Content-Type": "application/json" } }, earlier);
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({ "Content-Type": "application/json", "X-Page-Team": "a", "X-Page-Role": "coach" });
+    await pv.apiFetch("/api/team-settings", { method: "POST" }, {});
+    expect(fetchMock.mock.calls[1][1]).toEqual({ method: "POST" });
+    // Not given (undefined): the page's view as it is now.
+    await pv.apiFetch("/api/team-settings", { method: "POST" }, undefined);
+    expect(fetchMock.mock.calls[2][1].headers).toEqual({ "X-Page-Team": "b", "X-Page-Role": "coach" });
+  });
+
   it("names the team an answer from /api/data is for, decoded, or nothing", () => {
     const answer = (h) => ({ headers: new Headers(h) });
     expect(pv.answerTeam(answer({ "X-Team-Slug": "u9%20kangaroos%2Fwhite" }))).toBe("u9 kangaroos/white");

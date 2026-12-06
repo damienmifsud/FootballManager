@@ -21,11 +21,13 @@ vi.mock("next/dynamic", async () => {
     }
   };
 });
+vi.mock("next/link", () => ({ default: ({ href, children, ...rest }) => <a href={href} {...rest}>{children}</a> }));
 import DashboardHost from "@/components/DashboardHost";
+import LeaguePage from "@/components/LeaguePage";
 import { getPageView } from "@/lib/pageView";
 
 const VIEW = { team: "u9-white", role: "coach" };
-afterEach(() => { cleanup(); seen.length = 0; });
+afterEach(() => { cleanup(); seen.length = 0; vi.unstubAllGlobals(); });
 
 describe("DashboardHost", () => {
   it("the dashboard's first requests already carry the view", () => {
@@ -52,6 +54,18 @@ describe("DashboardHost", () => {
     const { rerender } = render(<DashboardHost key="a" view={VIEW} />);
     rerender(<DashboardHost key="b" view={{ team: "u10-blue", role: "parent" }} />);
     expect(seen.map((s) => s.asked)).toEqual([VIEW, { team: "u10-blue", role: "parent" }]);
+  });
+
+  it("the league page and the hub, for the same team in the same hat, in turn (Back and Forward): the hub asks with its view", () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {}))); // the league page's own requests never answer
+    const { rerender } = render(<LeaguePage view={VIEW} />);
+    expect(getPageView()).toEqual(VIEW);
+    rerender(<DashboardHost view={{ ...VIEW }} />);
+    rerender(<LeaguePage view={{ ...VIEW }} />);
+    expect(getPageView()).toEqual(VIEW);
+    rerender(<DashboardHost view={{ ...VIEW }} />);
+    expect(seen.map((s) => s.asked)).toEqual([VIEW, VIEW]);
+    expect(getPageView()).toEqual(VIEW);
   });
 
   it("leaving lets go of the view, and a page with none sets none", () => {

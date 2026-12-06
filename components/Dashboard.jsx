@@ -19,7 +19,7 @@ import {
 } from "@/lib/dashboardData";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
 import { saveQueue } from "@/lib/saveQueue";
-import { apiFetch, answerTeam } from "@/lib/pageView";
+import { apiFetch, answerTeam, headersFor } from "@/lib/pageView";
 import { parsePlayerImport, mergeImportedPlayers, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
 import { parseScheduleImport, onlyGroups, mergeSchedule, scheduleTemplate, stampImport, importBatches, removeImport } from "@/lib/scheduleImport";
 import { planResults, applyResults } from "@/lib/resultsImport";
@@ -1011,9 +1011,10 @@ button.sw{border:none;padding:0;cursor:pointer}
    narrow JSON route (team-settings, player-coach, plan).
 ============================================================ */
 // POST a JSON body; resolves to the parsed response and throws (with the
-// server's error message when it sent one) on a non-2xx status.
-async function fetchJson(url, body, { signal } = {}) {
-  const res = await apiFetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
+// server's error message when it sent one) on a non-2xx status. `named`: the
+// page headers to send (lib/pageView.js apiFetch), for a save waiting its turn.
+async function fetchJson(url, body, { signal, named } = {}) {
+  const res = await apiFetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...(signal ? { signal } : {}) }, named);
   let json = null;
   try { json = await res.json(); } catch {}
   if (!res.ok) {
@@ -1038,6 +1039,15 @@ const planRefusal = (status) => ({
 // A refusal (403: read-only view-as, or not a coach) carries a message written
 // for the user; anything else is a transient failure worth retrying.
 const saveErrorText = (e) => (e?.status === 403 && e.message ? e.message : SAVE_ERROR);
+// The words of a refusal written for the person (read only while viewing as
+// someone, or a page for a team or hat they can't use now: reload), or "".
+// A bare "forbidden" isn't written for anyone.
+const toldWhy = (e) => (e?.status === 403 && typeof e.said === "string" && e.said && e.said !== "forbidden" ? e.said : "");
+// A 403's words, read from the answer (only a 403's: the rest aren't shown).
+const refusalOf = async (res) => {
+  if (res.status !== 403) return "";
+  try { const json = await res.json(); return typeof json?.error === "string" ? json.error : ""; } catch { return ""; }
+};
 const MAX_RULES = 20;
 
 function Switch({ on, label, onClick, disabled }) {
@@ -1251,10 +1261,15 @@ export default function App({ view } = {}) {
   // Local-only patch: the narrow routes have already written the field, so
   // only React state needs to catch up (never a whole-document storage write).
   const patchLocal = useCallback((fn) => setData((d) => (d ? fn(d) : d)), []);
+  // A save that waits its turn (those queued below) can go after this page
+  // has been left (a client-side Back to the league page, say), when the
+  // page's view is another page's or none: each names this page's own team
+  // and hat, as the page was opened with them.
+  const [pageNamed] = useState(() => (view ? headersFor(view) : undefined));
   // The match format's saves are queued here rather than in its card, so they
   // outlive Team settings being left and opened again (formatSaveQueue).
   const formatSaves = useRef(null);
-  if (!formatSaves.current) formatSaves.current = formatSaveQueue(patchLocal);
+  if (!formatSaves.current) formatSaves.current = formatSaveQueue(patchLocal, pageNamed);
   // The other saves made on every tap (Parents can see, each player's ratings
   // and note, each game's plan) queue here too, one queue per thing saved
   // (lib/saveQueue.js), so a card or screen left and opened again joins the
@@ -1263,9 +1278,9 @@ export default function App({ view } = {}) {
   if (!queues.current) queues.current = new Map();
   const queueFor = useCallback((key, send, options) => {
     let q = queues.current.get(key);
-    if (!q) { q = saveQueue(send, options); queues.current.set(key, q); }
+    if (!q) { q = saveQueue((value, signal) => send(value, signal, pageNamed), options); queues.current.set(key, q); }
     return q;
-  }, []);
+  }, [pageNamed]);
   // The game whose planner is open, if any: while it is, the planner says
   // itself when its game's save fails and tries again, and the page keeps
   // quiet. A failure for another game waits until the planner is closed, as
@@ -1348,9 +1363,9 @@ export default function App({ view } = {}) {
   const savePlan = useCallback(async (fixtureId, plan, gk, { opening = false } = {}) => {
     if (me?.viewingAs || view?.viewingAs) { setNotice(`Read only while viewing as ${me?.viewingAs || "someone else"}.`); return null; }
     const setGame = (fn) => setData((d) => d ? { ...d, fixtures: (d.fixtures || []).map((f) => (f.id === fixtureId ? fn(f) : f)) } : d);
-    const q = queueFor("plan:" + fixtureId, async (body, signal) => {
-      const res = await apiFetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
-      if (!res.ok) throw Object.assign(new Error("plan save " + res.status), { status: res.status });
+    const q = queueFor("plan:" + fixtureId, async (body, signal, named) => {
+      const res = await apiFetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal }, named);
+      if (!res.ok) throw Object.assign(new Error("plan save " + res.status), { status: res.status, said: await refusalOf(res) });
       return true;
     }, { merge: (older, newer) => ({ ...newer, ...(newer.gk === undefined && older.gk !== undefined ? { gk: older.gk } : {}) }) });
     // What the server holds is read from the page once, before this game's
@@ -1373,7 +1388,8 @@ export default function App({ view } = {}) {
     }
     if (r.newer) return false;
     console.error("Could not save game plan:", r.error);
-    const reason = planRefusal(r.error?.status);
+    const why = toldWhy(r.error);
+    const reason = why || planRefusal(r.error?.status);
     if (plannerOpenRef.current === fixtureId && !reason) return false;
     setGame((f) => {
       const back = { ...f, plan: q.kept?.plan };
@@ -1385,7 +1401,8 @@ export default function App({ view } = {}) {
     // Only the plan as opened, never edited: put back without a word.
     if (!q.edited) return reason || false;
     if (plannerOpenRef.current !== fixtureId) {
-      const said = `Couldn't save the game plan${reason ? ` (${reason})` : ""} — it's back to the last one saved.`;
+      const said = why ? `Couldn't save the game plan — it's back to the last one saved. ${why}`
+        : `Couldn't save the game plan${reason ? ` (${reason})` : ""} — it's back to the last one saved.`;
       if (plannerOpenRef.current) heldNoticeRef.current = said; else setNotice(said);
     }
     return reason || false;
@@ -1676,11 +1693,11 @@ async function sendReply({ kind = "game", fixture, session, occ, playerId, statu
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
     });
-    if (!res.ok) throw new Error("rsvp " + res.status);
+    if (!res.ok) throw Object.assign(new Error("rsvp " + res.status), { status: res.status, said: await refusalOf(res) });
   } catch (e) {
     console.error("Could not save availability:", e);
     setAv(prev, true);
-    showToast(self ? "Couldn't save your reply. Try again." : `Couldn't save ${first}'s reply — try again.`);
+    showToast(toldWhy(e) || (self ? "Couldn't save your reply. Try again." : `Couldn't save ${first}'s reply — try again.`));
   }
 }
 
@@ -3536,7 +3553,7 @@ function CompetitionSquadsCard({ data, patchLocal }) {
 // shown; a failure puts back what the server last kept and says so.
 function ParentsSeeCard({ team, patchLocal, queueFor }) {
   const cur = teamParentsSee(team);
-  const q = queueFor("parentsSee", (next, signal) => fetchJson("/api/team-settings", { parentsSee: next }, { signal }));
+  const q = queueFor("parentsSee", (next, signal, named) => fetchJson("/api/team-settings", { parentsSee: next }, { signal, named }));
   // The words of a failure live on the queue, so the card on screen says them
   // even if it is not the one the switch was flipped on.
   const [err, setErr] = useState(() => q.error || "");
@@ -3611,7 +3628,7 @@ function FormatNumber({ value, min, max, onCommit }) {
 // under the coach's thumb and "Saved" is never said over a change still to be
 // sent. A failure puts back the last format the server kept. Leaving Team
 // settings inside the half second after a change sends it at once.
-function formatSaveQueue(patchLocal) {
+function formatSaveQueue(patchLocal, named) {
   const q = {
     busy: false,   // a save is out
     pending: null, // the newest format not yet sent
@@ -3628,7 +3645,7 @@ function formatSaveQueue(patchLocal) {
       const next = q.pending;
       q.pending = null;
       try {
-        const res = await fetchJson("/api/team-settings", { matchFormat: next });
+        const res = await fetchJson("/api/team-settings", { matchFormat: next }, { named });
         const mf = res?.team?.matchFormat || next;
         q.kept = mf;
         teamPatch(patchLocal, { matchFormat: mf });
@@ -4710,7 +4727,7 @@ const RATING_LINES = ["GK", "DEF", "MID", "FWD"];
 function RatingsCard({ player, patchLocal, queueFor }) {
   const coach = player.coach || {};
   const ratings = { GK: null, DEF: null, MID: null, FWD: null, ...(coach.ratings || {}) };
-  const q = queueFor("coach:" + player.id, (body, signal) => fetchJson("/api/player-coach", { playerId: player.id, ...body }, { signal }), { merge: (older, newer) => ({ ...older, ...newer }) });
+  const q = queueFor("coach:" + player.id, (body, signal, named) => fetchJson("/api/player-coach", { playerId: player.id, ...body }, { signal, named }), { merge: (older, newer) => ({ ...older, ...newer }) });
   // A note that was not kept lives on the queue (q.note), like the words of a
   // failure (see ParentsSeeCard), so the player's screen opened again still
   // has it in the box.

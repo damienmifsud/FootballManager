@@ -1906,6 +1906,33 @@ describe("S2 Home — Direction C cards", () => {
     expect(rsvpBodies()[1]).toEqual({ kind: "game", id: "f1", playerId: "p1", status: "in" });
   });
 
+  it("a reply refused with words for the parent (the page's team can't be used now) says them, not 'try again'", async () => {
+    const GONE = "This page is for a team or role you can't use now. Reload the page.";
+    fetch.mockImplementation((url) => {
+      if (String(url).includes("/api/me")) return Promise.resolve({ ok: true, json: async () => account("parent", ["p1"], ["Sam Smith"]) });
+      if (String(url).includes("/api/rsvp")) return Promise.resolve({ ok: false, status: 403, json: async () => ({ error: GONE }) });
+      return Promise.resolve({ ok: false, json: async () => ({}) });
+    });
+    await load(makeData({ fixtures: [game()] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
+    fireEvent.click(await sheet().findByRole("button", { name: "In" }));
+    expect(await screen.findByText(GONE)).toBeTruthy();
+    expect(screen.queryByText("Couldn't save Sam's reply — try again.")).toBeNull();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reply" })).toBeTruthy()); // undone
+  });
+
+  it("a reply refused with a bare 'forbidden' still says to try again", async () => {
+    fetch.mockImplementation((url) => {
+      if (String(url).includes("/api/me")) return Promise.resolve({ ok: true, json: async () => account("parent", ["p1"], ["Sam Smith"]) });
+      if (String(url).includes("/api/rsvp")) return Promise.resolve({ ok: false, status: 403, json: async () => ({ error: "forbidden" }) });
+      return Promise.resolve({ ok: false, json: async () => ({}) });
+    });
+    await load(makeData({ fixtures: [game()] }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reply" }));
+    fireEvent.click(await sheet().findByRole("button", { name: "In" }));
+    expect(await screen.findByText("Couldn't save Sam's reply — try again.")).toBeTruthy();
+  });
+
   it("a coach sees the counts pills and Who's in ›; the week row carries the tally", async () => {
     await load(makeData({ players: kids, fixtures: [game({ dateISO: daysFromNow(5), availability: { p1: { status: "in" }, p2: { status: "out" } } })] }));
     await enterCoachMode();
