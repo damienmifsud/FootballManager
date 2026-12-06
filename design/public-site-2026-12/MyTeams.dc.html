@@ -1,0 +1,205 @@
+<!doctype html>
+<meta charset="utf-8"><style data-dc-design-system-vars>@layer{:root{--pitch:#c8102e;--pitch-d:#7a0a1b;--lime:#ffffff;--ink:#1a1012;--muted:#6b5a5d;--paper:#f4f4f3;--card:#ffffff;--soft:#f1edee;--line:#e7e3e3;--win:#1e9e57;--red:#e5484d;--draw:#9aa3a6;--amber:#f6a623;--whatsapp:#25d366;--board-1:#2a0810;--board-2:#120406;--board-line:#45121d;--nav-bg:#18080cf2;--pos-gk-bg:#fff1da;--pos-gk-fg:#b3760a;--pos-def-bg:#e6f0ff;--pos-def-fg:#2563a8;--pos-mid-bg:#e6f6ec;--pos-mid-fg:#1f8a4c;--pos-fwd-bg:#ffe6e6;--pos-fwd-fg:#c0393d;--pitch-tint:#fdeaec;--amber-tint:#fff1da;--red-tint:#fdecec;--win-tint:#e6f6ec;--ev-game:#c8102e;--ev-training:#f6a623;--ev-event:#2563a8;--ev-birthday:#d6409f;--surface-page:#f4f4f3;--surface-card:#ffffff;--surface-inset:#f1edee;--text-body:#1a1012;--text-muted:#6b5a5d;--border-hairline:#e7e3e3;--accent:#c8102e;--accent-deep:#7a0a1b;--shadow-card:0 1px 2px rgba(10, 30, 18, 0.04);--shadow-nav:0 10px 30px rgba(20, 6, 10, 0.4);--shadow-crest:drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));--disp-hero:30px;--disp-score-lg:44px;--disp-stat:24px;--disp-score:20px;--disp-row:17px;--sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:20px;--sp-6:24px;--page-max:560px;--page-pad:16px;--nav-clearance:92px;--r-card:18px;--r-card-sm:16px;--r-hero:20px;--r-sheet:22px;--r-stat:14px;--r-btn:13px;--r-badge:12px;--r-input:11px;--r-icon:10px;--r-tag:6px;--r-chip:999px;--hit-min:44px;--ease-pop:cubic-bezier(0.2, 0.8, 0.2, 1);--dur-fast:0.18s;--dur-rise:0.26s;--header-grad:linear-gradient(160deg, #C8102E 0%, #7A0A1B 100%);--board-grad:linear-gradient(155deg, #2a0810, #120406);--page-glow:radial-gradient(circle at 50% 0, rgba(200, 16, 46, 0.06), transparent 60%);--text-md:15px;--text-sm:13px;--text-xs:12px;--text-2xs:11px;--label-tracking:0.14em;--label-weight:700;--leading-tight:1;--leading-body:1.5;--font-display:'Anton', 'Arial Narrow', sans-serif;--font-body:'DM Sans', system-ui, sans-serif;--font-mono:'DM Mono', ui-monospace, monospace;}}</style>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<title>My teams, working</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+<link rel="stylesheet" href="ds/olympicfcteamhubdesignsystem_40e7e1/tokens.css">
+<link rel="stylesheet" href="app.css">
+<script src="ds/olympicfcteamhubdesignsystem_40e7e1/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600;700&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=DM+Mono:wght@500&amp;family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700;9..40,800&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="fm-demo">
+<figure class="fm-phone" aria-label="A family's My teams page, working: two kids in two teams, in one list" style="zoom:var(--fm-ps,{{ scale }})">
+<div class="fm-bezel">
+<div class="fm-screen">
+<div class="auth demo">
+<div class="auth-scr" ref="{{ setScr }}">
+<div class="auth-col">
+<div class="auth-head">
+<img class="auth-crest" src="./assets/80634a4635d7f8283cf106c4d2b42a9c.png" alt="">
+<div class="auth-title">My teams</div>
+<div class="auth-sub">Signed in as kate.k@example.com</div>
+</div>
+
+<section class="auth-week" aria-label="My teams together">
+<div class="auth-seg" role="group" aria-label="How to see my teams" data-mark="seg">
+<button type="button" class="seg-btn {{ seg.togetherOn }}" aria-pressed="{{ seg.togetherPressed }}" onClick="{{ seg.together }}">Together</button>
+<button type="button" class="seg-btn {{ seg.separateOn }}" aria-pressed="{{ seg.separatePressed }}" onClick="{{ seg.separate }}">One team at a time</button>
+</div>
+<sc-if value="{{ seg.isSeparate }}" hint-placeholder-val="{{ false }}"><div class="auth-help auth-week-help">Open a team below. Together shows the next two weeks for all of them in one list.</div></sc-if>
+<sc-if value="{{ seg.isTogether }}" hint-placeholder-val="{{ true }}">
+<div class="auth-week-head"><span class="auth-label">Coming up</span><span class="auth-week-count" role="status">{{ toGive }}</span></div>
+<sc-for list="{{ days }}" as="d" hint-placeholder-count="5">
+<div class="auth-card auth-day">
+<div class="auth-day-head"><sc-if value="{{ d.hasNear }}" hint-placeholder-val="{{ false }}"><span>{{ d.near }}</span></sc-if>{{ d.label }}</div>
+<sc-for list="{{ d.items }}" as="it" hint-placeholder-count="1">
+<div class="auth-ev">
+<div class="auth-ev-top">
+<sc-if value="{{ it.isGame }}" hint-placeholder-val="{{ false }}"><span class="auth-ev-ic opp"><span class="auth-opp ph" aria-hidden="true">{{ it.ini }}</span></span></sc-if>
+<sc-if value="{{ it.isTraining }}" hint-placeholder-val="{{ true }}"><span class="auth-ev-ic training"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="clipboard-list" size="16"></x-import></span></sc-if>
+<sc-if value="{{ it.isCarnival }}" hint-placeholder-val="{{ false }}"><span class="auth-ev-ic carnival"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.21 15 2.66 7.14a2 2 0 0 1 .13-2.2L4.4 2.8A2 2 0 0 1 6 2h12a2 2 0 0 1 1.6.8l1.6 2.14a2 2 0 0 1 .14 2.2L16.79 15"/><path d="M11 12 5.12 2.2"/><path d="m13 12 5.88-9.8"/><path d="M8 7h8"/><circle cx="12" cy="17" r="5"/><path d="M12 18v-2h-.5"/></svg></span></sc-if>
+<div class="auth-ev-body">
+<div class="auth-ev-title">{{ it.title }}</div>
+<div class="auth-ev-meta"><b>{{ it.when }}</b> · {{ it.place }}</div>
+<div class="auth-ev-tags"><span class="auth-pill">{{ it.team }}</span><sc-if value="{{ it.hasLabel }}" hint-placeholder-val="{{ false }}"><span class="auth-ev-label">{{ it.label }}</span></sc-if></div>
+</div>
+</div>
+<div class="auth-reply">
+<span class="avatar" aria-hidden="true">{{ it.ini2 }}</span>
+<span class="who">{{ it.who }}</span>
+<button type="button" class="auth-rr {{ it.cls }} {{ it.pulse }}" aria-label="{{ it.aria }}" onClick="{{ it.open }}">{{ it.word }}</button>
+</div>
+</div>
+</sc-for>
+</div>
+</sc-for>
+</sc-if>
+</section>
+
+<div>
+<div class="auth-label auth-group">Open a team</div>
+<sc-for list="{{ teams }}" as="t" hint-placeholder-count="2">
+<button type="button" class="auth-team auth-team-btn auth-mine" aria-label="{{ t.aria }}" onClick="{{ notHere }}">
+<span class="auth-mine-top"><span class="auth-team-name">{{ t.name }}</span><span class="chev" style="display:inline-flex"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="chevron-right" size="18"></x-import></span></span>
+<span class="auth-pills"><span class="auth-pill family">{{ t.hat }}</span></span>
+</button>
+</sc-for>
+<button type="button" class="auth-btn soft auth-out" onClick="{{ notHere }}">Sign out</button>
+</div>
+</div>
+</div>
+
+<sc-if value="{{ sheet.open }}" hint-placeholder-val="{{ false }}">
+<div class="auth-ov">
+<button type="button" class="auth-ovx" aria-label="Close" onClick="{{ sheet.close }}"></button>
+<div class="auth-sheet" role="dialog" aria-modal="true" aria-label="{{ sheet.title }}">
+<div class="grab"></div>
+<div class="auth-sheet-title">{{ sheet.title }}</div>
+<div class="auth-brief">
+<div class="auth-ev-top">
+<sc-if value="{{ sheet.isGame }}" hint-placeholder-val="{{ false }}"><span class="auth-ev-ic opp"><span class="auth-opp ph" aria-hidden="true">{{ sheet.ini }}</span></span></sc-if>
+<sc-if value="{{ sheet.isTraining }}" hint-placeholder-val="{{ true }}"><span class="auth-ev-ic training"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="clipboard-list" size="16"></x-import></span></sc-if>
+<sc-if value="{{ sheet.isCarnival }}" hint-placeholder-val="{{ false }}"><span class="auth-ev-ic carnival"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.21 15 2.66 7.14a2 2 0 0 1 .13-2.2L4.4 2.8A2 2 0 0 1 6 2h12a2 2 0 0 1 1.6.8l1.6 2.14a2 2 0 0 1 .14 2.2L16.79 15"/><path d="M11 12 5.12 2.2"/><path d="m13 12 5.88-9.8"/><path d="M8 7h8"/><circle cx="12" cy="17" r="5"/><path d="M12 18v-2h-.5"/></svg></span></sc-if>
+<div class="auth-ev-body"><div class="auth-ev-title">{{ sheet.evTitle }}</div><div class="auth-ev-meta">{{ sheet.meta }}</div></div>
+</div>
+<div class="auth-brief-place"><span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="map-pin" size="12"></x-import><span>{{ sheet.place }}</span></span><button type="button" class="auth-dir" onClick="{{ notHere }}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>Directions</button></div>
+</div>
+<div class="auth-rs-grid">
+<button type="button" class="auth-rs in {{ sheet.inSel }} {{ sheet.pulse }}" aria-pressed="{{ sheet.inPressed }}" onClick="{{ sheet.sayIn }}"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="18"></x-import>In</button>
+<button type="button" class="auth-rs out {{ sheet.outSel }}" aria-pressed="{{ sheet.outPressed }}" onClick="{{ sheet.sayOut }}"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="x" size="18"></x-import>Out</button>
+</div>
+<input class="auth-input" type="text" value="{{ sheet.note }}" onChange="{{ sheet.setNote }}" placeholder="Add a note for coach (optional)" aria-label="Note for coach">
+<div class="auth-sheet-foot">{{ sheet.foot }}</div>
+<button type="button" class="auth-ghost" onClick="{{ sheet.close }}">Cancel</button>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}"><div class="auth-toast" role="status">{{ toast }}</div></sc-if>
+</div>
+</div>
+</div>
+</figure>
+<div class="fm-hintrow">
+<div class="fm-hint"><i></i><span>{{ hint }}</span></div>
+<button type="button" class="fm-ctl" onClick="{{ scroll.go }}">{{ scroll.label }}</button>
+<sc-if value="{{ changed }}" hint-placeholder-val="{{ false }}"><button type="button" class="fm-ctl" onClick="{{ reset }}">Start again</button></sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"scale":{"editor":"float","default":1,"min":0.4,"max":1,"step":0.02},"$preview":{"width":410,"height":990}}'>
+const TEAMS = [{"name": "Olympic FC U11 Blues", "short": "U11 Blues", "hat": "Parent of Tom"}, {"name": "Olympic FC U9 Reds", "short": "U9 Reds", "hat": "Parent of Mia"}];
+const ITEMS = [["2027-05-04", "U9 Reds", "training", "Training", "16:30", "17:30", "Oakwood Park", "", "", "", "Mia K.", "in"], ["2027-05-05", "U11 Blues", "training", "Training", "17:00", "18:15", "Oakwood Park", "", "", "", "Tom K.", "in"], ["2027-05-06", "U9 Reds", "training", "Training", "16:30", "17:30", "Oakwood Park", "", "", "", "Mia K.", null], ["2027-05-08", "U9 Reds", "game", "vs Bayside Rovers", "08:00", "", "Oakwood Park · Field 2", "Round 6", "Home", "BR", "Mia K.", null], ["2027-05-08", "U11 Blues", "game", "vs Northside City", "10:30", "", "Northside Reserve", "Round 6", "Away", "NC", "Tom K.", "in"], ["2027-05-11", "U9 Reds", "training", "Training", "16:30", "17:30", "Oakwood Park", "", "", "", "Mia K.", null], ["2027-05-12", "U11 Blues", "training", "Training", "17:00", "18:15", "Oakwood Park", "", "", "", "Tom K.", null], ["2027-05-13", "U9 Reds", "training", "Training", "16:30", "17:30", "Oakwood Park", "", "", "", "Mia K.", null], ["2027-05-15", "U9 Reds", "game", "vs Hillcrest United", "09:00", "", "Hillcrest Oval", "Round 7", "Away", "HU", "Mia K.", null], ["2027-05-15", "U11 Blues", "game", "vs Eastwood FC", "11:00", "", "Oakwood Park · Field 1", "Round 7", "Home", "EF", "Tom K.", null], ["2027-05-16", "U11 Blues", "carnival", "Bayside Winter Carnival", "08:00", "14:00", "Bayside Sports Park", "", "", "", "Tom K.", null]];
+const TODAY = '2027-05-03';
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dateOf = (iso) => new Date(iso + 'T00:00:00');
+const shortDay = (iso) => { const d = dateOf(iso); return DOW[d.getDay()] + ' ' + d.getDate() + ' ' + MONTHS[d.getMonth()]; };
+const nearDay = (iso) => { const gap = Math.round((dateOf(iso) - dateOf(TODAY)) / 86400000); return gap === 0 ? 'Today' : gap === 1 ? 'Tomorrow' : ''; };
+const first = (name) => String(name).split(' ')[0];
+const initials = (name) => String(name).split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+const word = (st) => (st === 'in' ? 'In' : st === 'out' ? 'Out' : 'Reply');
+const PULSE = 3; // Mia's reply for Saturday's game
+
+class Component extends DCLogic {
+  componentWillUnmount() { clearTimeout(this._tt); if (this._io) this._io.disconnect(); }
+  toast(text) { clearTimeout(this._tt); this.setState({ toast: text }); this._tt = setTimeout(() => this.setState({ toast: '' }), 2200); }
+  whenSeen(node, fn) {
+    if (typeof IntersectionObserver === 'undefined') { fn(); return; }
+    this._io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { this._io.disconnect(); fn(); } }, { threshold: 0.05 });
+    this._io.observe(node);
+  }
+  // the page opens on the list itself, with the Together / One team at a time switch at the top
+  toList(instant) {
+    setTimeout(() => {
+      const scr = this._scr; const el = scr && scr.querySelector('[data-mark="seg"]'); if (!el) return;
+      if (instant) { scr.style.scrollBehavior = 'auto'; setTimeout(() => { scr.style.scrollBehavior = ''; }, 200); }
+      let y = 0, n = el; while (n && n !== scr) { y += n.offsetTop; n = n.offsetParent; }
+      scr.scrollTop = Math.max(0, y - 12);
+    }, 60);
+  }
+  renderVals() {
+    const s = this.state || {};
+    const replies = ITEMS.map((it, i) => (s.replies && i in s.replies ? s.replies[i] : it[11]));
+    const choice = s.choice || 'together';
+    const open = s.open !== undefined && s.open !== null ? s.open : null;
+    const notHere = () => this.toast("That's in the app, not in this demo");
+    const whenOf = (it) => (it[5] ? it[4] + '–' + it[5] : it[4]);
+    const days = [];
+    ITEMS.forEach((it, i) => {
+      const last = days[days.length - 1];
+      const row = { isGame: it[2] === 'game', isTraining: it[2] === 'training', isCarnival: it[2] === 'carnival', ini: it[9], title: it[3], when: whenOf(it), place: it[6],
+        team: it[1], hasLabel: !!it[7], label: it[7], ini2: initials(it[10]), who: first(it[10]), cls: replies[i] || '', word: word(replies[i]),
+        pulse: !s.replies && i === PULSE ? 'fm-pulse' : '', aria: 'Reply for ' + first(it[10]) + ', ' + it[3] + ', ' + shortDay(it[0]) + ': ' + (replies[i] ? word(replies[i]) : 'not given'),
+        open: () => this.setState({ open: i, note: '' }) };
+      if (last && last.iso === it[0]) last.items.push(row);
+      else days.push({ iso: it[0], label: shortDay(it[0]), near: nearDay(it[0]), hasNear: !!nearDay(it[0]), items: [row] });
+    });
+    const toGive = replies.filter((r) => !r).length;
+    let sheet = { open: false, close: () => this.setState({ open: null }) };
+    if (open !== null) {
+      const it = ITEMS[open]; const cur = replies[open];
+      const send = (value) => () => {
+        const status = cur === value ? null : value;
+        this.setState({ replies: Object.assign({}, s.replies || {}, { [open]: status }), open: null });
+        const day = DAYS[dateOf(it[0]).getDay()];
+        this.toast(status === 'in' ? first(it[10]) + "'s in for " + day : status === 'out' ? first(it[10]) + "'s out for " + day : first(it[10]) + "'s reply cleared");
+      };
+      sheet = Object.assign(sheet, { open: true, title: 'Reply for ' + first(it[10]), isGame: it[2] === 'game', isTraining: it[2] === 'training', isCarnival: it[2] === 'carnival', ini: it[9],
+        evTitle: it[3], meta: [shortDay(it[0]), whenOf(it), it[1], it[8]].filter(Boolean).join(' · '), place: it[6],
+        inSel: cur === 'in' ? 'sel' : '', outSel: cur === 'out' ? 'sel' : '', inPressed: cur === 'in' ? 'true' : 'false', outPressed: cur === 'out' ? 'true' : 'false',
+        pulse: cur ? '' : 'fm-pulse', sayIn: send('in'), sayOut: send('out'), note: s.note || '', setNote: (e) => this.setState({ note: e.target.value }),
+        foot: 'The coach sees replies straight away. You can change it any time before ' + (it[2] === 'game' ? 'kick-off' : 'it starts') + '.' });
+    }
+    const down = !!s.down;
+    let hint = 'Try it: reply for Mia on Saturday';
+    if (sheet.open) hint = 'Now tap In or Out';
+    else if (choice === 'separate') hint = 'Tap Together to see both teams in one list';
+    else if (s.replies) hint = toGive ? 'Mia and Tom, two teams, one list. Keep going' : 'All replied, for both kids';
+    return {
+      seg: { togetherOn: choice === 'together' ? 'on' : '', separateOn: choice === 'separate' ? 'on' : '', togetherPressed: choice === 'together' ? 'true' : 'false',
+        separatePressed: choice === 'separate' ? 'true' : 'false', isTogether: choice === 'together', isSeparate: choice === 'separate',
+        together: () => this.setState({ choice: 'together' }), separate: () => this.setState({ choice: 'separate' }) },
+      toGive: toGive === 0 ? 'All replied' : toGive + (toGive === 1 ? ' reply' : ' replies') + ' to give',
+      days, teams: TEAMS.map((t) => ({ name: t.name, hat: t.hat, aria: t.name + ': ' + t.hat })),
+      sheet, notHere, hasToast: !!s.toast, toast: s.toast || '', hint,
+      scroll: { label: down ? 'Back to the list' : 'Scroll down', go: () => { const el = this._scr; if (!el) return; if (down) this.toList(false); else el.scrollTop = el.scrollHeight; this.setState({ down: !down }); } },
+      changed: !!(s.replies || s.choice), reset: () => { this.setState({ replies: undefined, choice: undefined, open: null, down: false, toast: '' }); this.toList(true); },
+      setScr: (el) => { if (!el) return; this._scr = el; if (!this._framed) { this._framed = true; this.whenSeen(el, () => this.toList(true)); } }
+    };
+  }
+}
+</script>
+</body>
+</html>

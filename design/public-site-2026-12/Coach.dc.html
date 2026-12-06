@@ -1,0 +1,394 @@
+<!doctype html>
+<meta charset="utf-8"><style data-dc-design-system-vars>@layer{:root{--pitch:#c8102e;--pitch-d:#7a0a1b;--lime:#ffffff;--ink:#1a1012;--muted:#6b5a5d;--paper:#f4f4f3;--card:#ffffff;--soft:#f1edee;--line:#e7e3e3;--win:#1e9e57;--red:#e5484d;--draw:#9aa3a6;--amber:#f6a623;--whatsapp:#25d366;--board-1:#2a0810;--board-2:#120406;--board-line:#45121d;--nav-bg:#18080cf2;--pos-gk-bg:#fff1da;--pos-gk-fg:#b3760a;--pos-def-bg:#e6f0ff;--pos-def-fg:#2563a8;--pos-mid-bg:#e6f6ec;--pos-mid-fg:#1f8a4c;--pos-fwd-bg:#ffe6e6;--pos-fwd-fg:#c0393d;--pitch-tint:#fdeaec;--amber-tint:#fff1da;--red-tint:#fdecec;--win-tint:#e6f6ec;--ev-game:#c8102e;--ev-training:#f6a623;--ev-event:#2563a8;--ev-birthday:#d6409f;--surface-page:#f4f4f3;--surface-card:#ffffff;--surface-inset:#f1edee;--text-body:#1a1012;--text-muted:#6b5a5d;--border-hairline:#e7e3e3;--accent:#c8102e;--accent-deep:#7a0a1b;--shadow-card:0 1px 2px rgba(10, 30, 18, 0.04);--shadow-nav:0 10px 30px rgba(20, 6, 10, 0.4);--shadow-crest:drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));--disp-hero:30px;--disp-score-lg:44px;--disp-stat:24px;--disp-score:20px;--disp-row:17px;--sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:20px;--sp-6:24px;--page-max:560px;--page-pad:16px;--nav-clearance:92px;--r-card:18px;--r-card-sm:16px;--r-hero:20px;--r-sheet:22px;--r-stat:14px;--r-btn:13px;--r-badge:12px;--r-input:11px;--r-icon:10px;--r-tag:6px;--r-chip:999px;--hit-min:44px;--ease-pop:cubic-bezier(0.2, 0.8, 0.2, 1);--dur-fast:0.18s;--dur-rise:0.26s;--header-grad:linear-gradient(160deg, #C8102E 0%, #7A0A1B 100%);--board-grad:linear-gradient(155deg, #2a0810, #120406);--page-glow:radial-gradient(circle at 50% 0, rgba(200, 16, 46, 0.06), transparent 60%);--text-md:15px;--text-sm:13px;--text-xs:12px;--text-2xs:11px;--label-tracking:0.14em;--label-weight:700;--leading-tight:1;--leading-body:1.5;--font-display:'Anton', 'Arial Narrow', sans-serif;--font-body:'DM Sans', system-ui, sans-serif;--font-mono:'DM Mono', ui-monospace, monospace;}}</style>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<title>Coaches · FootballMGR</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+<link rel="stylesheet" href="ds/olympicfcteamhubdesignsystem_40e7e1/tokens.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="site.css">
+<script src="ds/olympicfcteamhubdesignsystem_40e7e1/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600;700&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=DM+Mono:wght@500&amp;family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700;9..40,800&amp;display=swap">
+<style>
+html{scroll-behavior:smooth}
+body{margin:0;background:#0A2A1B}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</helmet>
+<div id="top" class="fm-root {{ flat }} {{ pricing }}" style="--fm-hi:{{ hi }};--fm-hi-ink:{{ hiInk }}">
+
+<header class="fm-top">
+<div class="fm-wrap fm-top-in">
+<a class="fm-logo" href="Main.dc.html" aria-label="FootballMGR home"><svg class="fm-mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#2E7D48"></rect><rect x="20" width="20" height="100" fill="#358952"></rect><rect x="60" width="20" height="100" fill="#358952"></rect><circle cx="50" cy="20" r="9" fill="#FFFFFF"></circle><circle cx="23" cy="42" r="9" fill="#FFFFFF"></circle><circle cx="50" cy="42" r="9" fill="#FFFFFF"></circle><circle cx="77" cy="42" r="9" fill="#FFFFFF"></circle><circle cx="36" cy="64" r="9" fill="#FFFFFF"></circle><circle cx="64" cy="64" r="9" fill="#FFFFFF"></circle><circle cx="50" cy="84" r="9" fill="var(--fm-hi,#F2C43D)"></circle></svg><span class="fm-word">Football<b>MGR</b></span></a>
+<nav class="fm-nav" aria-label="Who it's for">
+<a href="Club.dc.html">Clubs</a>
+<a href="Team.dc.html">Teams</a>
+<a href="Coach.dc.html" class="on" aria-current="page">Coaches</a>
+<a href="Manager.dc.html">Managers</a>
+<a href="Parent.dc.html">Parents</a>
+<a href="Player.dc.html">Players</a>
+<a href="#pricing">Pricing</a>
+</nav>
+<div class="fm-top-cta">
+<a class="fm-signin" href="https://footballmgr.au/login">Sign in</a>
+<a class="fm-btn fm-btn-hi fm-btn-sm" href="#register"><span class="fm-long">Register interest</span><span class="fm-short">Register</span></a>
+</div>
+</div>
+</header>
+<nav class="fm-subnav" aria-label="Who it's for, by page">
+<a href="Main.dc.html">Overview</a>
+<a href="Club.dc.html">Clubs</a>
+<a href="Team.dc.html">Teams</a>
+<a href="Coach.dc.html" class="on" aria-current="page">Coaches</a>
+<a href="Manager.dc.html">Managers</a>
+<a href="Parent.dc.html">Parents</a>
+<a href="Player.dc.html">Players</a>
+</nav>
+
+<section class="fm-hero fm-dark fm-stripes">
+<span class="fm-corner bl" aria-hidden="true"></span>
+<div class="fm-wrap fm-hero-in">
+<div class="fm-hero-copy">
+<div class="fm-eyebrow"><i></i>For coaches</div>
+<h1 class="fm-h1 l">Plan Saturday on Thursday night. <em>Run it from the sideline.</em></h1>
+<p class="fm-sub">Fair minutes worked out for you, lineups that follow your rules, and the game clock in your hand. Your ratings and notes stay yours.</p>
+
+<div class="fm-cta-row"><a class="fm-btn fm-btn-hi" href="#register">Register interest</a><a class="fm-btn fm-btn-line" href="#plan">Try the planner</a></div>
+<p class="fm-fine"><span class="p-on">A$99 per team per season.</span><span class="p-off">Pricing coming soon.</span> Families never pay.</p>
+</div>
+<div class="fm-hero-visual">
+<dc-import name="Planner" view="plan" start="filled" hint-size="344px,838px"></dc-import>
+<p class="fm-cap">The game plan for a 7-a-side game, and it works. Tap a block, a player or the tabs along the bottom.</p>
+</div>
+</div>
+</section>
+
+<section class="fm-facts" aria-label="The short version">
+<div class="fm-wrap fm-facts-in">
+<div class="fm-fact p-on"><b>A$99</b><span>per team, per season</span></div>
+<div class="fm-fact p-off"><b>TBA</b><span>team pricing, coming soon</span></div>
+<div class="fm-fact"><b>A$0</b><span>for families and players</span></div>
+<div class="fm-fact p-on"><b>30 days</b><span>free to try</span></div>
+<div class="fm-fact p-off"><b>2</b><span>taps to reply In or Out</span></div>
+<div class="fm-fact"><b>0</b><span>apps to download</span></div>
+</div>
+</section>
+
+<section id="week" class="fm-sec">
+<div class="fm-wrap">
+<div class="fm-head-c">
+<div class="fm-eyebrow"><i></i>Your week</div>
+<h2 class="fm-h2">How Saturday <em>comes together.</em></h2>
+<p class="fm-lead">Three steps, most of them done for you.</p>
+</div>
+<div class="fm-cards">
+<div class="fm-card"><span class="fm-num gk" aria-hidden="true">1</span><span class="fm-step-day">Thursday</span><h3 class="fm-h3">See who's in</h3><p>Replies land in one place, and anyone who hasn't replied gets a reminder 3 days before.</p></div>
+<div class="fm-card"><span class="fm-num" aria-hidden="true">2</span><span class="fm-step-day">Friday</span><h3 class="fm-h3">Auto-fill the plan</h3><p>Pick how strong the other team is, tap Auto-fill, and every block gets a fair lineup.</p></div>
+<div class="fm-card"><span class="fm-num" aria-hidden="true">3</span><span class="fm-step-day">Saturday</span><h3 class="fm-h3">Run the clock</h3><p>Start the clock at kick-off. It counts down to each change and shows who comes on and off.</p></div>
+</div>
+</div>
+</section>
+
+<section id="plan" class="fm-sec white">
+<div class="fm-wrap fm-feat">
+<div class="fm-feat-copy">
+<div class="fm-eyebrow"><i></i>Fair minutes</div>
+<h2 class="fm-h2">Fair minutes, <em>without the spreadsheet.</em></h2>
+<p class="fm-lead">Auto-fill shares the minutes across everyone available, block by block, and shows you which of your lineup rules it kept.</p>
+<ul class="fm-points">
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="sparkles" size="20"></x-import></span><div><b>One tap, every block</b><p>Auto-fill puts everyone on by fair minutes and only fills empty spots, so your own picks stay put.</p></div></li>
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="shield-check" size="20"></x-import></span><div><b>Rules you'd set yourself</b><p>Everyone plays in every half, the keeper changes only at the break, nobody sits out two blocks in a row, and more.</p></div></li>
+<li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg></span><div><b>Set for the opposition</b><p>Against a weaker side it mixes positions up. Against a much stronger one it keeps your strongest shape and rotates where it costs least.</p></div></li>
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="clock" size="20"></x-import></span><div><b>Blocks worked out for you</b><p>Set the halves and the sub interval, and the planner works out the blocks and each player's minutes.</p></div></li>
+</ul>
+
+</div>
+<div class="fm-stage">
+<dc-import name="Planner" view="plan" start="empty" hint-size="320px,786px"></dc-import>
+<p class="fm-stage-note">An empty plan. Tap Auto-fill, then check the Time tab.</p>
+</div>
+</div>
+</section>
+
+<section id="shape" class="fm-sec">
+<div class="fm-wrap fm-feat rev">
+<div class="fm-feat-copy">
+<div class="fm-eyebrow"><i></i>Shapes</div>
+<h2 class="fm-h2">Their shape, <em>your answer.</em></h2>
+<p class="fm-lead">Tell it what the other team is doing, and the shape card suggests how to defend or attack it, with the line to shout from the sideline.</p>
+<ul class="fm-points">
+<li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"></polyline><line x1="13" x2="19" y1="19" y2="13"></line><line x1="16" x2="20" y1="16" y2="20"></line><line x1="19" x2="21" y1="21" y2="19"></line><polyline points="14.5 6.5 18 3 21 3 21 6 17.5 9.5"></polyline><line x1="5" x2="9" y1="14" y2="18"></line><line x1="7" x2="4" y1="17" y2="20"></line><line x1="3" x2="5" y1="19" y2="21"></line></svg></span><div><b>Tap what you see</b><p>Three forwards, two strikers, a parked bus. Pick it, or pick their formation.</p></div></li>
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="shield-check" size="20"></x-import></span><div><b>Defend or attack</b><p>Each option shows where you win: your backs against their forwards, the middle, and your forwards against their backs.</p></div></li>
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="send" size="20"></x-import></span><div><b>The call to shout</b><p>One line your players can follow, like “Drop in: centre mid between the backs”.</p></div></li>
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="clipboard-list" size="20"></x-import></span><div><b>A shape for each half</b><p>Change shape at the break, and auto-fill refills that half.</p></div></li>
+</ul>
+
+</div>
+<div class="fm-stage">
+<dc-import name="Planner" view="shape" start="filled" hint-size="320px,786px"></dc-import>
+
+</div>
+</div>
+</section>
+
+<section id="live" class="fm-sec white">
+<div class="fm-wrap fm-feat">
+<div class="fm-feat-copy">
+<div class="fm-eyebrow"><i></i>Game day</div>
+<h2 class="fm-h2">The sideline, <em>sorted.</em></h2>
+<p class="fm-lead">Start the clock at kick-off and the planner does the counting: the next change, who comes on and who goes off.</p>
+<ul class="fm-points">
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="clock" size="20"></x-import></span><div><b>A clock you can trust</b><p>Pause it, nudge it a minute either way, and it keeps time if you close the app and come back.</p></div></li>
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="users" size="20"></x-import></span><div><b>Who's on, who's off</b><p>A countdown to the next change, with who comes on and who comes off, and half-time flagged.</p></div></li>
+<li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"></path><circle cx="12" cy="12" r="3"></circle></svg></span><div><b>Parents can follow along</b><p>If you allow it, families see the clock and who's on the pitch from their own phones.</p></div></li>
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="bar-chart" size="20"></x-import></span><div><b>Minutes you can check</b><p>The Time tab shows every player's minutes before a ball is kicked.</p></div></li>
+</ul>
+
+</div>
+<div class="fm-stage">
+<dc-import name="Planner" view="game" start="filled" hint-size="320px,786px"></dc-import>
+<p class="fm-stage-note">Press play. The next change is seconds away.</p>
+</div>
+</div>
+</section>
+
+<section id="replies" class="fm-sec">
+<div class="fm-wrap fm-feat rev">
+<div class="fm-feat-copy">
+<div class="fm-eyebrow"><i></i>Who's coming</div>
+<h2 class="fm-h2">Know who's coming <em>before you plan.</em></h2>
+<p class="fm-lead">Replies land on one screen, so you plan with the squad you'll actually have.</p>
+<ul class="fm-points">
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="users" size="20"></x-import></span><div><b>In, Out and No reply</b><p>Counts for every game and training, with each player's reply and any note from home.</p></div></li>
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="clock" size="20"></x-import></span><div><b>Reminders that chase for you</b><p>Families who haven't replied get a reminder 3 days before.</p></div></li>
+<li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path></svg></span><div><b>A nudge for the group chat</b><p>Copy a ready-made nudge for the families still to reply and paste it into WhatsApp.</p></div></li>
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="20"></x-import></span><div><b>Reply for anyone</b><p>Heard at training that Noah's out? Mark it yourself.</p></div></li>
+<li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg></span><div><b>No surprises</b><p>A player who hasn't replied stays in the plan with a red dot until you mark them out.</p></div></li>
+</ul>
+
+</div>
+<div class="fm-stage">
+<dc-import name="WhosIn" hint-size="320px,786px"></dc-import>
+<p class="fm-stage-note">Mark a reply, then tap Nudge.</p>
+</div>
+</div>
+</section>
+
+<section id="notes" class="fm-sec white">
+<div class="fm-wrap fm-feat">
+<div class="fm-feat-copy">
+<div class="fm-eyebrow"><i></i>Ratings and notes</div>
+<h2 class="fm-h2">Ratings and notes, <em>for coaches only.</em></h2>
+<p class="fm-lead">Rate each player for each line and keep your own notes. Families never see either.</p>
+<ul class="fm-points">
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="bar-chart" size="20"></x-import></span><div><b>Rate by line</b><p>0 to 5 for keeper, defence, midfield and attack. Auto-fill never puts a player in a spot they're rated 0.</p></div></li>
+<li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg></span><div><b>Private notes</b><p>A note on each player that only the coaches can read.</p></div></li>
+<li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path></svg></span><div><b>Family contacts, one tap away</b><p>Each player's family contacts, with a WhatsApp button.</p></div></li>
+<li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg></span><div><b>This week's focus</b><p>Pick one thing for the game, like passing or 1v1 defending. Families see the question and the points on the game.</p></div></li>
+</ul>
+
+</div>
+<div class="fm-stage">
+<dc-import name="Ratings" hint-size="320px,786px"></dc-import>
+<p class="fm-stage-note">Mia's page, as her coach sees it. Tap a dot.</p>
+</div>
+</div>
+</section>
+
+<section id="ask" class="fm-sec fm-dark fm-stripes fm-ask">
+<div class="fm-wrap fm-feat">
+<div class="fm-feat-copy">
+<div class="fm-eyebrow"><i></i>Ask, the team assistant</div>
+<h2 class="fm-h2">Families ask the assistant, <em>not you.</em></h2>
+<p class="fm-lead">Add the academy rules or a carnival's info pack as web pages or PDFs. Families get answers from those and the team's schedule.</p>
+<div class="fm-qs">
+<div class="fm-qs-label" id="ask-try">Tap a question and the phone answers</div>
+<div class="fm-qs-list" role="group" aria-labelledby="ask-try">
+<sc-for list="{{ askQs }}" as="q" hint-placeholder-count="3">
+<button type="button" class="fm-q {{ q.on }}" onClick="{{ q.tap }}">{{ q.q }}</button>
+</sc-for>
+</div>
+</div>
+<p class="fm-ask-fine">It answers from the team's schedule and the documents its coaches add, and it won't make up rules. Other families don't see what you ask. The club can see the questions and who asked them. No emails, phone numbers or birthdays are sent to it.</p>
+</div>
+<div class="fm-ask-visual" id="ask-phone">
+<dc-import name="App" who="parent" tab="ask" focus="ask" tries="off" ask="{{ askQ }}" ask-n="{{ askN }}" hint-size="320px,786px"></dc-import>
+</div>
+</div>
+</section>
+
+<section id="pricing" class="fm-sec">
+<div class="fm-wrap">
+<div class="fm-head-c">
+<div class="fm-eyebrow"><i></i>Pricing</div>
+<h2 class="fm-h2"><span class="p-on">Priced per team, <em>per season.</em></span><span class="p-off">Pricing, <em>coming soon.</em></span></h2>
+<p class="fm-lead">Coaches and team managers sign up, and families and players never pay. <span class="p-on">Try it free for 30 days.</span><span class="p-off">We'll announce pricing before sign-ups open.</span></p>
+</div>
+<div class="fm-prices one">
+<div class="fm-price top">
+<div class="fm-price-name">Team</div>
+<p class="fm-price-who"><span class="p-on">For a coach or team manager. Every team is the same price.</span><span class="p-off">For a coach or team manager.</span></p>
+<div class="fm-amount"><b><span class="p-on">A$99</span><span class="p-off">TBA</span></b><span class="fm-per"><span class="p-on">per team, per season</span><span class="p-off">pricing coming soon</span></span></div>
+<div class="fm-price-note"><span class="p-on">A$8.25 a family for a squad of 12.</span><span class="p-off">Families and players never pay.</span></div>
+<ul class="fm-ticks">
+<li><span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="18"></x-import></span>Draw sync from Squadi, Dribl or Majestri</li>
+<li><span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="18"></x-import></span>Replies, with reminders 3 days before</li>
+<li><span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="18"></x-import></span>Match day planner and game clock</li>
+<li><span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="18"></x-import></span>Duties, calendar and Ask</li>
+<li><span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="18"></x-import></span>Your club's colours and crest</li>
+<li class="p-on"><span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="18"></x-import></span>Every carnival you add, at no extra cost</li>
+<li class="p-off"><span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="18"></x-import></span>Add every carnival to the team's calendar</li>
+<li><span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="18"></x-import></span>A squad that plays as two teams counts as one</li>
+</ul>
+<div class="fm-price-cta"><a class="fm-btn fm-btn-block fm-btn-hi" href="#register">Register interest</a></div>
+</div>
+</div>
+<p class="fm-under"><span class="p-on">A season is the calendar year. It's the same price whenever you start, and every carnival you add is included.</span><span class="p-off">Pricing will be announced before sign-ups open.</span> Signing up a whole club? <a href="Club.dc.html">See the club plan</a></p>
+</div>
+</section>
+
+<section id="register" class="fm-sec fm-dark fm-stripes">
+<div class="fm-wrap fm-reg">
+<div class="fm-reg-copy">
+<div class="fm-eyebrow"><i></i>Register interest</div>
+<h2 class="fm-h2">Be first in line <em>for 2027.</em></h2>
+<p class="fm-lead">Tell us about your team and we'll be in touch when FootballMGR opens to new teams.</p>
+<ul class="fm-ticks" style="border-top:0;padding-top:6px">
+<li><span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="18"></x-import></span>Works with your draw on Squadi, Dribl or Majestri</li>
+<li><span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="18"></x-import></span>Your club's player list comes straight in</li>
+<li><span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="18"></x-import></span>Families sign in without a password</li>
+</ul>
+</div>
+<div class="fm-form">
+<sc-if value="{{ notSent }}" hint-placeholder-val="{{ true }}">
+<div class="fm-form-title">Tell us about your team</div>
+<label class="fm-field"><span>Your name</span><input type="text" value="{{ f.name }}" onChange="{{ f.setName }}" placeholder="Sam Walker" autocomplete="name"></label>
+<label class="fm-field"><span>Email</span><input type="email" value="{{ f.email }}" onChange="{{ f.setEmail }}" placeholder="you@example.com" autocomplete="email"></label>
+<label class="fm-field"><span>Club</span><input type="text" value="{{ f.club }}" onChange="{{ f.setClub }}" placeholder="Your club's name" autocomplete="organization"></label>
+<fieldset class="fm-choice"><legend>Your role</legend><div class="fm-chips">
+<sc-for list="{{ roles }}" as="c" hint-placeholder-count="4">
+<button type="button" class="fm-chip {{ c.on }}" aria-pressed="{{ c.pressed }}" onClick="{{ c.pick }}">{{ c.label }}</button>
+</sc-for>
+</div></fieldset>
+<fieldset class="fm-choice"><legend>How many teams?</legend><div class="fm-chips">
+<sc-for list="{{ teamSizes }}" as="c" hint-placeholder-count="4">
+<button type="button" class="fm-chip {{ c.on }}" aria-pressed="{{ c.pressed }}" onClick="{{ c.pick }}">{{ c.label }}</button>
+</sc-for>
+</div></fieldset>
+<sc-if value="{{ f.hasErr }}" hint-placeholder-val="{{ false }}"><p class="fm-err" role="alert">{{ f.err }}</p></sc-if>
+<button type="button" class="fm-btn fm-btn-pitch fm-btn-block" onClick="{{ submit }}">Register interest</button>
+<p class="fm-form-fine">We'll only use this to tell you when FootballMGR opens to new teams.</p>
+</sc-if>
+<sc-if value="{{ sent }}" hint-placeholder-val="{{ false }}">
+<div class="fm-done" role="status">
+<span class="fm-num gk" aria-hidden="true"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="28"></x-import></span>
+<b>You're on the list</b>
+<p>Thanks for registering your interest. We'll be in touch when FootballMGR opens to new teams.</p>
+<button type="button" class="fm-btn fm-btn-out" onClick="{{ reset }}">Register another team</button>
+</div>
+</sc-if>
+</div>
+</div>
+</section>
+
+<section id="faq" class="fm-sec white">
+<div class="fm-wrap fm-split">
+<div>
+<div class="fm-eyebrow"><i></i>Good to know</div>
+<h2 class="fm-h2">Questions, <em>answered.</em></h2>
+</div>
+<div class="fm-faq">
+<details><summary>Which formats does it handle?<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p>It starts from the age group: 4-a-side with no keeper at U6 and U7, 7-a-side at U8 and U9, and 9-a-side at U10 and U11. You can change the players on the pitch, the periods, the length and the sub interval for the team or for one game.</p></details>
+<details><summary>Can my assistant coach use it too?<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p>Yes. Add them to the team's staff with their email as an assistant coach or manager, and they get the coach's view.</p></details>
+<details><summary>Do parents see my ratings or notes?<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p>Never. Ratings, lineup rules and coach notes stay with the coaches, whatever else you let families see.</p></details>
+<details><summary>What happens to a player who hasn't replied?<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p>They're counted in with a red dot until you mark them out, so the plan never comes up short by surprise.</p></details>
+<details><summary>What does it cost?<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p><span class="p-on">A$99 per team per season, whenever you start: a season is the calendar year, and every carnival you add is included. Every team is the same price, and families never pay.</span><span class="p-off">We'll announce pricing before sign-ups open. Families never pay. Register your interest and you'll hear first.</span></p></details>
+</div>
+</div>
+</section>
+
+<section class="fm-close">
+<div class="fm-wrap fm-close-in">
+<h2 class="fm-h2">Spend Saturday coaching, <br>not counting minutes.</h2>
+<p>Register your interest and you'll hear first when FootballMGR opens to new teams.</p>
+<div class="fm-cta-row">
+<a class="fm-btn fm-btn-ink" href="#register">Register interest</a>
+<a class="fm-textlink" href="https://footballmgr.au/login">Already on a team? Sign in</a>
+</div>
+</div>
+</section>
+
+<footer class="fm-foot">
+<div class="fm-wrap fm-foot-in">
+<div class="fm-foot-top">
+<div>
+<div class="fm-logo"><svg class="fm-mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#2E7D48"></rect><rect x="20" width="20" height="100" fill="#358952"></rect><rect x="60" width="20" height="100" fill="#358952"></rect><circle cx="50" cy="20" r="9" fill="#FFFFFF"></circle><circle cx="23" cy="42" r="9" fill="#FFFFFF"></circle><circle cx="50" cy="42" r="9" fill="#FFFFFF"></circle><circle cx="77" cy="42" r="9" fill="#FFFFFF"></circle><circle cx="36" cy="64" r="9" fill="#FFFFFF"></circle><circle cx="64" cy="64" r="9" fill="#FFFFFF"></circle><circle cx="50" cy="84" r="9" fill="var(--fm-hi,#F2C43D)"></circle></svg><span class="fm-word">Football<b>MGR</b></span></div>
+<p>The team app for junior football: the draw, replies, fair minutes and duties in one link.</p>
+</div>
+<nav class="fm-foot-nav" aria-label="Footer">
+<a href="Main.dc.html">Overview</a>
+<a href="Club.dc.html">Clubs</a>
+<a href="Team.dc.html">Teams</a>
+<a href="Coach.dc.html">Coaches</a>
+<a href="Manager.dc.html">Managers</a>
+<a href="Parent.dc.html">Parents</a>
+<a href="Player.dc.html">Players</a>
+<a href="#pricing">Pricing</a>
+<a href="https://footballmgr.au/login">Sign in</a>
+</nav>
+</div>
+<div class="fm-foot-fine">
+<span>Built by a junior coach at Olympic FC, Brisbane.</span>
+<span>© 2026 FootballMGR · footballmgr.au</span>
+</div>
+</div>
+<span class="fm-foot-word" aria-hidden="true">FootballMGR</span>
+</footer>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"highlight":{"editor":"enum","options":["gold","volt","orange"],"default":"gold"},"stripes":{"editor":"enum","options":["on","off"],"default":"on"},"pricing":{"editor":"enum","options":["coming soon","A$99 a season"],"default":"coming soon"},"$preview":{"width":1440,"height":12022}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {}; const P = this.props;
+    const HI = { gold: ['#F2C43D', '#10201A'], volt: ['#D8F548', '#10201A'], orange: ['#FF8A3D', '#10201A'] };
+    const hi = HI[P.highlight] || HI.gold;
+    // the register form
+    const role = s.role || "Coach"; const teams = s.teams || "1";
+    const set = (k) => (e) => this.setState({ [k]: e.target.value, err: '' });
+    const f = { name: s.name || '', email: s.email || '', club: s.club || '', setName: set('name'), setEmail: set('email'), setClub: set('club'), err: s.err || '', hasErr: !!s.err };
+    const pickable = (list, cur, key) => list.map((label) => ({ label, on: label === cur ? 'on' : '', pressed: label === cur ? 'true' : 'false', pick: () => this.setState({ [key]: label }) }));
+    const submit = () => {
+      if (!/^\S+@\S+\.\S+$/.test(String(s.email || '').trim())) { this.setState({ err: 'Add your email address so we can reach you.' }); return; }
+      this.setState({ sent: true, err: '' });
+    };
+    // questions that drive the Ask phone
+    const QS = ["What time should we be there on Saturday?", "Who's on fruit this week?", "Is there offside at U9?"];
+    const askQs = QS.map((q) => ({ q, on: s.askQ === q ? 'on' : '', tap: () => {
+      this.setState({ askQ: q, askN: (s.askN || 0) + 1 });
+      const el = document.getElementById('ask-phone');
+      if (el) { const r = el.getBoundingClientRect(); if (r.top > window.innerHeight * 0.5 || r.bottom < 160) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    } }));
+    // the kit picker (Teams page)
+    const KITS = [['#C8102E', 'Red'], ['#1F4FD1', 'Royal blue'], ['#17703D', 'Green'], ['#111418', 'Black'], ['#6B3FB8', 'Purple'], ['#C2570C', 'Orange']];
+    const kitCol = s.kitCol || '#C8102E';
+    const kits = KITS.map(([hex, name]) => ({ hex, name, on: hex === kitCol ? 'on' : '', pressed: hex === kitCol ? 'true' : 'false', pick: () => this.setState({ kitCol: hex }) }));
+    return {
+      hi: hi[0], hiInk: hi[1], flat: P.stripes === 'off' ? 'fm-flat' : '', pricing: P.pricing === 'A$99 a season' ? 'pricing-on' : 'pricing-off',
+      f, roles: pickable(['Coach', 'Team manager', 'Club admin', 'Parent'], role, 'role'), teamSizes: pickable(['1', '2–3', '4–5', '6 or more'], teams, 'teams'),
+      sent: !!s.sent, notSent: !s.sent, submit, reset: () => this.setState({ sent: false, name: '', email: '', club: '' }),
+      askQs, askQ: s.askQ || '', askN: s.askN || 0,
+      kits, kitCol, kitName: s.kitName || '', setKitName: (e) => this.setState({ kitName: e.target.value })
+    };
+  }
+}
+</script>
+</body>
+</html>
