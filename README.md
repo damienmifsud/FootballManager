@@ -188,11 +188,29 @@ shows: the site's name and crest. The full name is also the page title.
 
 ## FootballMGR's own address (www.footballmgr.au)
 
-At `www.footballmgr.au` (and `footballmgr.au`, which Render sends to www), `/` is a page
-about the service (`components/Welcome.jsx`): what it does, a **Sign in** button and a
-link to each club's own hub. Anyone can open it; it shows no team's data. The same page
-is at `/welcome` on every address, which is where to look at it on a development site.
-Every other page at www still needs signing in, as anywhere else.
+At `www.footballmgr.au` (and `footballmgr.au`, which Render sends to www), `/` is the
+public site's overview. With it are six pages, one for each side of a team:
+`/for/clubs`, `/for/teams`, `/for/coaches`, `/for/managers`, `/for/parents` and
+`/for/players`. (Not `/teams`, which is the app's My teams page.) Anyone can open them,
+and they show no team's data, only demo phones. The overview is also at `/welcome` on
+every address, and the `/for` pages open on every address too. So on a development site,
+look at `/welcome`. Every other page at www still needs signing in, as anywhere else.
+
+**Built from the design canvas.** The pages come from the canvas "FootballMGR public
+site", exported into `design/public-site-2026-12`. `scripts/public-site/convert.mjs`
+turns each artboard into `components/site`, word for word, and its first lines say how
+to run it again when the canvas changes. Don't edit the generated files by hand. The
+phones are the canvas's, shown in their opening state; they don't answer a tap yet.
+The **register interest** form checks the email and says thanks, but saves nothing yet.
+
+**Prices stay off** until the server has `SHOW_PRICING=1`. Without it, every page shows
+its "coming soon" copy, and the priced copy isn't in the page at all. Set it and restart
+the server (no code change) to show the prices.
+
+**Search engines** may index `www.footballmgr.au` only. Its `/robots.txt` lets them in
+and names `/sitemap.xml`. A development site or a club's address turns them away, and
+its pages say `noindex`. A shared link shows the page's title and description over the
+logo tile (`/share.png`). There are no analytics.
 
 **Signing in works from either address.** Sign-in always finishes at `AUTH_URL`'s
 address (on the real site, `olympicfc.footballmgr.au`), so someone who signs in at
@@ -201,7 +219,7 @@ had started there. For Google and Microsoft that needs the one-time checks a sig
 leaves in cookies to reach the club's address, so when `AUTH_URL` is a `footballmgr.au`
 address they are kept for the whole domain (`lib/authCookies.js`). The sign-in itself
 (the session cookie) stays with the club's address, as before: someone signed in there
-who opens www sees this page, and the club's row takes them straight in.
+who opens www sees the public site, and **Sign in** there finishes in their team.
 
 ---
 

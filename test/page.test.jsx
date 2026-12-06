@@ -16,8 +16,8 @@ vi.mock("next/headers", () => ({
 }));
 function DashboardHostStub() { return null; }
 vi.mock("@/components/DashboardHost", () => ({ default: DashboardHostStub }));
-function WelcomeStub() { return null; }
-vi.mock("@/components/Welcome", () => ({ default: WelcomeStub }));
+function SitePageStub() { return null; }
+vi.mock("@/components/site/SitePage", () => ({ default: SitePageStub }));
 
 let savedSecret;
 beforeEach(() => {
@@ -232,7 +232,8 @@ describe("app/page at FootballMGR's own address", () => {
           auth.mockResolvedValue(session);
           const Page = await loadPage({ authOn });
           const el = await Page();
-          expect(el.type, JSON.stringify(headers)).toBe(WelcomeStub);
+          expect(el.type, JSON.stringify(headers)).toBe(SitePageStub);
+          expect(el.props.page.key).toBe("overview");
         }
       }
     }
