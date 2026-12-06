@@ -35,6 +35,17 @@ describe("clientStorage get", () => {
     releaseSync();
   });
 
+  it("passes on the team the server names for the document, and none when it names none", async () => {
+    const plain = global.fetch;
+    global.fetch = vi.fn(async (url, opts) => (String(url) === "/api/data"
+      ? { ...json(true, 200, { team: { name: "U9" } }), headers: new Headers({ "X-Team-Slug": "u9-blue" }) }
+      : plain(url, opts)));
+    expect(await storage.get("k", true)).toEqual({ value: JSON.stringify({ team: { name: "U9" } }), shared: true, team: "u9-blue" });
+    global.fetch = plain; // no X-Team-Slug at all
+    expect(await storage.get("k", true)).toEqual({ value: JSON.stringify({ team: { name: "U9" }, fixtures: [] }), shared: true });
+    releaseSync();
+  });
+
   it("asks Squadi's sync first and starts the Dribl one only once it has answered", async () => {
     await storage.get("k", true);
     await tick();

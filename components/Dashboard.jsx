@@ -1184,13 +1184,16 @@ export default function App() {
   // stable callbacks, so they read it through a ref rather than a dep).
   const dataRef = useRef(null);
   dataRef.current = data;
+  // The team this page loaded, as the server named it (lib/clientStorage),
+  // or null when it didn't say.
+  const teamRef = useRef(null);
 
   // load
   useEffect(() => {
     (async () => {
       try {
         const r = await window.storage.get(KEY, true);
-        if (r && r.value) setData(JSON.parse(r.value));
+        if (r && r.value) { teamRef.current = r.team || null; setData(JSON.parse(r.value)); }
         else { const s = sampleData(); setData(s); await window.storage.set(KEY, JSON.stringify(s), true); }
       } catch {
         const s = sampleData();
@@ -1274,21 +1277,32 @@ export default function App() {
   }, []);
   // A parent with a game's live lineup open follows it: the game's plan
   // (lineup, clock, live score) is re-fetched every 15 seconds and when they
-  // come back to the page, and only the plans are taken from it (lib/liveGame
-  // followPlans). Never for a coach: their planner is what everyone else
-  // follows. Fetched directly, not through window.storage, whose every read
-  // also kicks off a schedule sync.
+  // come back to the page, and only the plans, and who they can name, are
+  // taken from it (lib/liveGame followPlans). Never for a coach: their
+  // planner is what everyone else follows. Fetched directly, not through
+  // window.storage, whose every read also kicks off a schedule sync.
   const followingLive = modal?.type === "plan" && !isCoach && me !== undefined;
   useEffect(() => {
     if (!followingLive) return;
     let stopped = false;
+    // Requests can overlap on a weak signal: an answer older than one
+    // already taken is dropped, so the screen never steps back.
+    let asked = 0, taken = 0;
     const pull = async () => {
       if (document.visibilityState !== "visible") return;
+      const mine = ++asked;
       try {
         const res = await fetch("/api/data", { cache: "no-store" });
         if (!res.ok) return;
+        // The answer's team comes from cookies, which another tab can change
+        // (My teams, Viewing as). One for a team other than this page's is
+        // not taken, or that team's players and squads would join this one.
+        const team = res.headers?.get?.("X-Team-Slug");
+        if (team && teamRef.current && team !== teamRef.current) return;
         const fresh = await res.json();
-        if (!stopped) setData((d) => followPlans(d, fresh));
+        if (stopped || mine < taken) return;
+        taken = mine;
+        setData((d) => followPlans(d, fresh));
       } catch {}
     };
     pull();
