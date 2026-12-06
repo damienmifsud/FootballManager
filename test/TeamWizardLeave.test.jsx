@@ -16,20 +16,32 @@ const OWN_LOGO = "data:image/png;base64,b3du";
 
 const OTTERS = { slug: "u9-otters", name: "Riverside U9 Otters", ageGroup: "U9", password: "otter-code-1", calendarKey: "k1", coachEmails: [], source: "stored", hasLogo: true };
 const ROVERS = { slug: "u10-rovers", name: "Riverside U10 Rovers", ageGroup: "U10", password: "rover-code-2", calendarKey: "k2", coachEmails: [], source: "stored" };
+// A team whose season's draw is on Squadi, saved from its link (the list gives the team's id as a number).
+const SQ = "https://registration.squadi.com/liveScoreSeasonFixture?organisationKey=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee&yearId=8&competitionUniqueKey=11111111-2222-4333-8444-555555555555&divisionId=20001&teamId=300001";
+const HERONS = { slug: "u11-herons", name: "Riverside U11 Herons", ageGroup: "U11", password: "heron-code-3", calendarKey: "k3", coachEmails: [], source: "stored",
+  squadi: { competitionId: "777", divisionId: "20001", teamId: 300001, link: SQ } };
 
-let saves;
+let saves, teams, logoAnswer;
 beforeEach(() => {
   saves = [];
+  teams = [OTTERS, ROVERS, HERONS];
+  logoAnswer = () => Promise.resolve({ ok: true, json: async () => ({ logo: OWN_LOGO }) });
   fileToDataUrl.mockImplementation(async () => "data:image/jpeg;base64,cGljdHVyZQ==");
   fitLogo.mockImplementation(async () => FITTED);
   global.fetch = vi.fn((url, opts = {}) => {
     const method = opts.method || "GET";
+    if (String(url).includes("/api/feed-link")) {
+      return Promise.resolve({ ok: true, json: async () => ({ ok: true, provider: "squadi", link: SQ, squadi: { competitionId: "777", divisionId: "20001", teamId: 300001 },
+        found: { competition: "Metro Winter League", division: "Under 11", team: "Riverside FC U11 Herons", games: 3 } }) });
+    }
     if (method === "GET") {
       // ?logo=<slug>: the team's own logo, fetched once its form is open.
-      if (/[?&]logo=/.test(String(url))) return Promise.resolve({ ok: true, json: async () => ({ logo: OWN_LOGO }) });
-      return Promise.resolve({ ok: true, json: async () => ({ teams: [OTTERS, ROVERS] }) });
+      if (/[?&]logo=/.test(String(url))) return logoAnswer();
+      return Promise.resolve({ ok: true, json: async () => ({ teams: JSON.parse(JSON.stringify(teams)) }) });
     }
-    return new Promise((resolve) => saves.push({ body: JSON.parse(opts.body), fail: () => resolve({ ok: false, status: 400, json: async () => ({ error: "Couldn't save that team." }) }) }));
+    const body = JSON.parse(opts.body);
+    if (method === "DELETE") { teams = teams.filter((t) => t.slug !== body.slug); return Promise.resolve({ ok: true, json: async () => ({ ok: true }) }); }
+    return new Promise((resolve) => saves.push({ body, fail: () => resolve({ ok: false, status: 400, json: async () => ({ error: "Couldn't save that team." }) }) }));
   });
   vi.spyOn(window, "confirm").mockReturnValue(true);
 });
@@ -134,7 +146,7 @@ describe("TeamWizard — leaving a form with changes in it", () => {
     fireEvent.change(nameBox(), { target: { value: "Riverside U8 Kingfishers" } });
     window.confirm.mockReturnValueOnce(false);
     fireEvent.click(button(`Edit ${OTTERS.name}`));
-    expect(asked()).toEqual([`Discard the new team you started (Riverside U8 Kingfishers)?\n\nOK: discard them and edit ${OTTERS.name}.\nCancel: keep editing.`]);
+    expect(asked()).toEqual([`Discard the new team you started (Riverside U8 Kingfishers)?\n\nOK: discard it and edit ${OTTERS.name}.\nCancel: keep editing.`]);
     expect(nameBox().value).toBe("Riverside U8 Kingfishers");
   });
 
@@ -150,6 +162,75 @@ describe("TeamWizard — leaving a form with changes in it", () => {
     fireEvent.click(button(`Edit ${ROVERS.name}`));
     expect(asked()).toHaveLength(1);
     expect(nameBox().value).toBe("Riverside U9 Otters Blue");
+  });
+
+  it("a new logo still on its way counts: Edit asks", async () => {
+    const fits = [];
+    fitLogo.mockImplementation(() => new Promise((resolve) => fits.push(resolve)));
+    await open();
+    await editOtters();
+    fireEvent.change(document.querySelector(".lp input[type=file]"), { target: { files: [new File(["x"], "crest.jpg", { type: "image/jpeg" })] } });
+    await waitFor(() => expect(fits).toHaveLength(1));
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(button(`Edit ${ROVERS.name}`));
+    expect(asked()).toHaveLength(1);
+    await act(async () => { fits[0](FITTED); });
+    expect(document.querySelector(".lp-crest.lp-lg").getAttribute("src")).toBe(FITTED);
+  });
+
+  it("starting the same team again drops a logo still on its way, as the question says", async () => {
+    const fits = [];
+    fitLogo.mockImplementation(() => new Promise((resolve) => fits.push(resolve)));
+    await open();
+    fireEvent.click(button(`Edit ${ROVERS.name}`));
+    fireEvent.change(nameBox(), { target: { value: "Riverside U10 Rovers Gold" } });
+    fireEvent.change(document.querySelector(".lp input[type=file]"), { target: { files: [new File(["x"], "crest.jpg", { type: "image/jpeg" })] } });
+    await waitFor(() => expect(fits).toHaveLength(1));
+    fireEvent.click(button(`Edit ${ROVERS.name}`));
+    expect(asked()).toEqual([`Discard your changes to ${ROVERS.name}?\n\nOK: discard them and start again from what is saved.\nCancel: keep editing.`]);
+    expect(nameBox().value).toBe(ROVERS.name);
+    await act(async () => { fits[0](FITTED); });
+    expect(document.querySelector(".lp-crest.lp-lg").getAttribute("src")).not.toBe(FITTED);
+    fireEvent.click(button(`Edit ${OTTERS.name}`));
+    expect(asked()).toHaveLength(1); // nothing new to ask about
+  });
+
+  it("the team's own logo failing to load is not a change either", async () => {
+    logoAnswer = () => Promise.reject(new Error("offline"));
+    await open();
+    fireEvent.click(button(`Edit ${OTTERS.name}`));
+    await screen.findByText("This team has a logo of its own that couldn't be shown here. Upload or pick one to replace it.");
+    fireEvent.click(button(`Edit ${ROVERS.name}`));
+    expect(asked()).toEqual([]);
+  });
+
+  it("each form opened is compared with how it opened, not with the first", async () => {
+    await open();
+    await editOtters();
+    fireEvent.click(button(`Edit ${ROVERS.name}`));
+    await editOtters();
+    fireEvent.click(button(`Edit ${ROVERS.name}`));
+    expect(asked()).toEqual([]);
+  });
+
+  it("reading a saved link again, with nothing changed, is not a change", async () => {
+    await open();
+    fireEvent.click(button(`Edit ${HERONS.name}`));
+    fireEvent.click(button("Read link for Squadi"));
+    await screen.findByText(/3 games found/);
+    fireEvent.click(button(`Edit ${ROVERS.name}`));
+    expect(asked()).toEqual([]);
+  });
+
+  it("removing the team that is open in the form closes its form", async () => {
+    await open();
+    fireEvent.click(button(`Edit ${ROVERS.name}`));
+    fireEvent.change(nameBox(), { target: { value: "Riverside U10 Rovers Gold" } });
+    fireEvent.click(button(`Remove ${ROVERS.name}`)); // asks twice, as removing always does
+    await waitFor(() => expect(screen.queryByLabelText("Team name")).toBeNull());
+    expect(screen.queryByText(ROVERS.name)).toBeNull();
+    fireEvent.click(button(`Edit ${OTTERS.name}`));
+    expect(asked()).toHaveLength(2); // the removal's own two questions, nothing about discarding
   });
 
   it("Cancel throws the changes away without asking", async () => {

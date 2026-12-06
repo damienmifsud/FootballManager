@@ -190,9 +190,18 @@ export const NO_CONNECTION = "Couldn't reach the server. Check the connection an
 const teamsRequest = (opts) => fetch("/api/teams", opts).catch(() => { throw new Error(NO_CONNECTION); });
 
 // A form as it stands, for telling whether anything has been changed since it
-// opened. The team's own logo arriving after the form opens is not a change;
-// a logo chosen in the form is.
-const formShape = (f) => JSON.stringify({ ...f, logo: f.logoState === "changed" ? f.logo : "", logoState: f.logoState === "changed" ? "changed" : "" });
+// opened. What arrives on its own is not a change: the team's own logo loading
+// after the form opens, and what reading a link says about it (its note, the
+// competition's list of teams, the same ids as text where the list gave
+// numbers). A logo chosen in the form is a change, and so is anything a read
+// fills in that differs.
+const idsAsText = (s) => ({ ...s, competitionId: String(s.competitionId ?? ""), divisionId: String(s.divisionId ?? ""), teamId: String(s.teamId ?? "") });
+const formShape = (f) => JSON.stringify({
+  ...f,
+  logo: f.logoState === "changed" ? f.logo : "", logoState: f.logoState === "changed" ? "changed" : "",
+  squadi: f.squadi.map(({ note, ...r }) => idsAsText(r)),
+  competitions: f.competitions.map(({ note, teams, ...c }) => ({ ...c, squadi: idsAsText(c.squadi) }))
+});
 const STILL_SAVING_MS = 20_000;
 export const DRIBL_BY_HAND = "The link is kept. To sync this draw, its fixtures request can still be pasted in the Dribl box by hand (see the note below).";
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -402,7 +411,10 @@ export default function TeamWizard({ onTeamsChanged }) {
   // The open form as it was when it opened (formShape), so leaving it with
   // changes in it can ask first.
   const asOpened = useRef("");
-  const showForm = (f) => { asOpened.current = formShape(f); setForm(f); };
+  // Each opening draws the form afresh (it keys the form), even for the team
+  // already open, so nothing on its way to the form as it was reaches it.
+  const [opens, setOpens] = useState(0);
+  const showForm = (f) => { asOpened.current = formShape(f); setOpens((n) => n + 1); setForm(f); };
   const openCreate = () => { setCreated(null); setFormErr(""); setEditSlug(null); showForm({ ...BLANK, squadi: [squadiRow()], season: { ...BLANK_SEASON }, features: { ...DEFAULT_FEATURES }, suggestCoaches: [], parentsSee: { ...DEFAULT_PARENTS_SEE }, training: [], competitions: [], password: friendlyCode() }); };
   const openEdit = (t) => {
     setCreated(null); setFormErr(""); setEditSlug(t.slug);
@@ -424,12 +436,13 @@ export default function TeamWizard({ onTeamsChanged }) {
 
   // Opening another team's form, starting this one again, or leaving the page
   // with Open would throw away what has been typed: if anything has been
-  // changed, ask first. `then` is what OK goes on to do.
+  // changed, or a new logo is on its way, ask first. `then` is what OK goes on
+  // to do ("edit Riverside U9 Otters").
   const mayLeaveForm = (then) => {
-    if (!form || formShape(form) === asOpened.current) return true;
+    if (!form || (!logoBusy && formShape(form) === asOpened.current)) return true;
     const saved = editSlug ? (teams || []).find((t) => t.slug === editSlug)?.name || editSlug : "";
     const ask = editSlug ? `Discard your changes to ${saved}?` : `Discard the new team you started${form.name.trim() ? ` (${form.name.trim()})` : ""}?`;
-    return window.confirm(`${ask}\n\nOK: ${then}.\nCancel: keep editing.`);
+    return window.confirm(`${ask}\n\nOK: ${editSlug ? "discard them" : "discard it"} and ${then}.\nCancel: keep editing.`);
   };
 
   // As super admin you're a coach on every team — jump straight into one.
@@ -645,6 +658,8 @@ export default function TeamWizard({ onTeamsChanged }) {
       const r = await teamsRequest({ method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug, purgeData }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "delete failed");
+      // The team open in the form is gone: so is its form.
+      if (slug === editSlug) { setForm(null); setEditSlug(null); setFormErr(""); }
       await load();
       onTeamsChanged?.();
     } catch (e) { setErr(String(e.message || e)); }
@@ -708,9 +723,9 @@ export default function TeamWizard({ onTeamsChanged }) {
               </div>
               <div className="adm-team-acts">
                 <button disabled={busy} className="adm-btn sm" aria-label={`Open ${t.name}`}
-                  onClick={() => { if (mayLeaveForm(`discard them and open ${t.name}`)) openDashboard(t); }}>Open</button>
+                  onClick={() => { if (mayLeaveForm(`open ${t.name}`)) openDashboard(t); }}>Open</button>
                 <button disabled={busy} className="adm-btn soft sm" aria-label={`Edit ${t.name}`}
-                  onClick={() => { if (mayLeaveForm(t.slug === editSlug ? `discard them and start again from what is saved` : `discard them and edit ${t.name}`)) openEdit(t); }}>Edit</button>
+                  onClick={() => { if (mayLeaveForm(t.slug === editSlug ? "start again from what is saved" : `edit ${t.name}`)) openEdit(t); }}>Edit</button>
                 {t.calendarKey && (
                   <button className="adm-btn soft sm" aria-label={`Copy the calendar link for ${t.name}`}
                     onClick={() => copy(feedUrl(t), "cal" + t.slug)}>{copied === "cal" + t.slug ? "Calendar link copied" : "Copy calendar link"}</button>
@@ -728,9 +743,10 @@ export default function TeamWizard({ onTeamsChanged }) {
       {!form ? (
         <button className="adm-btn" style={{ marginTop: 14 }} onClick={openCreate}><Plus size={16} aria-hidden="true" />Add a team</button>
       ) : (
-        // Keyed by the team, so a form swapped for another team's starts afresh,
-        // pickers and all, and nothing on its way to the old one reaches it.
-        <div className="adm-wizard" key={editSlug || "new-team"}>
+        // Keyed by each opening, so a form opened afresh (another team's, or the
+        // same team's started again) starts with fresh pickers, and nothing on
+        // its way to the form as it was reaches it.
+        <div className="adm-wizard" key={opens}>
           <h3 className="adm-wizard-title">{editSlug ? `Edit ${editing?.name || editSlug}` : "New team"}</h3>
           <fieldset className="adm-fieldset" disabled={saving} aria-busy={saving}>
 

@@ -1175,9 +1175,12 @@ be opened, edited or removed. After 20 seconds it says it is still waiting for t
 server. Save waits for a new logo that is still being fitted or fetched from the club's
 site, and says so. A failed save is said just above the form's buttons, with the form
 left as it was typed; other failures, such as removing a team, are said at the top by
-the team rows. With changes in the form, Edit on a team (another, or the same one, which
-starts the form again) and Open ask before throwing them away; the team's own logo
-loading after the form opens is not a change. Cancel throws them away without asking.
+the team rows. With changes in the form, or a new logo on its way, Edit on a team
+(another, or the same one, which starts the form again) and Open ask before throwing
+them away; the team's own logo loading after the form opens, and reading a saved link
+again, are not changes. Cancel throws them away without asking, and so, for now, do the
+other ways off the page: the back arrow, the League page, View as, Sign out, the
+phone's back gesture and reloading.
 
 ## Honest limits (unchanged by going to a website)
 
