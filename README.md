@@ -116,7 +116,8 @@ Setting it up, once:
    - `ANTHROPIC_API_KEY`, for Ask, if wanted
    - `SITE_CLUB` = `olympic-fc`, to see a club's name and icon when the site is put on a
      phone's home screen (the development address is no club's), or `none` to see
-     FootballMGR's. See "On the home screen".
+     FootballMGR's. See "On the home screen". It picks the sign-in page too: the club's
+     version with `olympic-fc`, www's without it (see "The sign-in page").
    - Leave out `RESEND_API_KEY` and `NOTIFY_EMAILS`. Set up no sync job, and leave the
      Dribl workflow's `SITE_URL` on the real site.
    - To try the register interest emails there: `REGISTER_INTEREST_EMAILS` and the four
@@ -254,6 +255,35 @@ leaves in cookies to reach the club's address, so when `AUTH_URL` is a `football
 address they are kept for the whole domain (`lib/authCookies.js`). The sign-in itself
 (the session cookie) stays with the club's address, as before: someone signed in there
 who opens www sees the public site, and **Sign in** there finishes in their team.
+
+**The sign-in page** (`/login`) has the public site's look: the canvas's two sign-in
+artboards, `Login.dc.html` and `LoginClub.dc.html` (`components/site/SignInPage.jsx`, with
+the card in `SignInCard.jsx`). Which one shows depends only on the address
+(`lib/signInSite.js`), so it looks the same however someone arrives there:
+- At `www.footballmgr.au`, and any address that isn't a club's: the site's header and
+  footer, and an optional "Your club" list of the clubs in `lib/clubs.js` that have a
+  `site`. Picking one brands the card in place, and "Change club" undoes it. Picking
+  changes only the look: sign-in finishes at `AUTH_URL`'s address either way.
+- At a club's own address: a slim top bar and footer, and the club on the card: its crest
+  ringed in its `colour` from `lib/clubs.js`, its name and address, a band of the colour
+  across the top and the email button in it (FootballMGR's green for a club with no
+  `colour`). "About FootballMGR" goes to www's overview and "Not Olympic FC?" to
+  `www.footballmgr.au/login`; on a development site both stay on it.
+
+The card shows the sign-in form (Google and Microsoft when they're set up, and the email
+link; the team code in team-code mode), then "Check your email" once a link is sent.
+A sign-in link used or out of date comes back as `/login?error=Verification`
+(`pages.error` in `auth.config.js`), which shows "That link has expired", and "Send a new
+link" goes back to the form. Any other `?error=` shows the form with "That sign-in didn't
+work. Try again." Someone signed in who is on no team sees "No team for this email" at
+`/`, with Sign out (a super admin viewing as them sees the view-as words), and a club or
+super admin of a club with no teams yet sees "No teams yet", with the way to club admin.
+My teams and the admin pages keep the app's own look (`components/AuthShell.jsx`).
+
+The converter brings these artboards' styles into `fm.css` but not their markup, which
+is written to match them. `test/signInCanvas.test.jsx` runs each artboard's own script
+in every state it shows and compares the page with it, element by element, so after a
+new export it says what changed.
 
 ---
 

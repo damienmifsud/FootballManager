@@ -1,6 +1,7 @@
 import { SiteState } from "@/components/site/useSiteState";
 import { SITE_CSS } from "@/components/site/content";
 import { FONT_VARIABLES } from "@/components/site/fonts";
+import { HIGHLIGHT } from "@/components/site/highlight";
 import { showPricing, overviewPath } from "@/lib/publicSite";
 import Overview from "@/components/site/pages/Overview";
 import Clubs from "@/components/site/pages/Clubs";
@@ -11,9 +12,6 @@ import Parents from "@/components/site/pages/Parents";
 import Players from "@/components/site/pages/Players";
 
 const BODIES = { overview: Overview, clubs: Clubs, teams: Teams, coaches: Coaches, managers: Managers, parents: Parents, players: Players };
-
-// The canvas's highlight, gold (its "highlight" setting, left at its default).
-const HIGHLIGHT = { "--fm-hi": "#F2C43D", "--fm-hi-ink": "#10201A" };
 
 // A page of FootballMGR's public site (lib/publicSite.js): the canvas's
 // .fm-root around the page's own markup (components/site/pages), with its

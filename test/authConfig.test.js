@@ -57,10 +57,11 @@ describe("auth.config — provider wiring", () => {
     expect(cfg.providers).toHaveLength(2);
   });
 
-  it("uses JWT sessions and the custom login page", async () => {
+  it("uses JWT sessions and the custom login page, which is also where a sign-in that went wrong comes back to", async () => {
     const cfg = await loadConfig();
     expect(cfg.session).toEqual({ strategy: "jwt" });
-    expect(cfg.pages).toEqual({ signIn: "/login" });
+    // An expired or used sign-in link lands on /login?error=Verification, the card's "That link has expired".
+    expect(cfg.pages).toEqual({ signIn: "/login", error: "/login" });
     expect(cfg.trustHost).toBe(true);
   });
 });

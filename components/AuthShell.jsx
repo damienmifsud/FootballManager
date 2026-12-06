@@ -1,14 +1,15 @@
 "use client";
 import { useState } from "react";
-import { signOut } from "next-auth/react";
 import { OUR_CREST } from "@/lib/clubs";
+import { signOutClean } from "@/lib/signOut";
 
-// The shell the three pre-dashboard pages share (S10, Direction C): the
-// sign-in page, My teams and the empty-club splash. Same tokens
+// The shell My teams and club admin share (S10, Direction C). Same tokens
 // as the dashboard's CSS block, same DM Sans, same card / input / button /
 // sheet-row values as the prototype (Team Hub App.dc.html 663–697, 785–800),
-// lifted into classes so the three pages never drift apart. Dashboard.jsx
-// keeps its own stylesheet; nothing here is imported there.
+// lifted into classes so the pages never drift apart. Dashboard.jsx
+// keeps its own stylesheet; nothing here is imported there. (The sign-in page,
+// and the cards for someone on no team, have the public site's look instead:
+// components/site/SignInPage.jsx.)
 
 export const FONT_HREF = "https://fonts.googleapis.com/css2?family=Anton&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700;9..40,800&family=DM+Mono:wght@500&display=swap";
 
@@ -224,15 +225,7 @@ export function AuthFooter() {
 }
 
 // Account-mode sign out: drop the team / hat cookies the browser set so the
-// next login starts clean, then end the Auth.js session.
-const clearCookie = (name) => {
-  document.cookie = `${name}=; path=/; max-age=0; samesite=lax`;
-};
+// next login starts clean, then end the Auth.js session (lib/signOut.js).
 export function SignOutButton({ className = "auth-btn soft auth-out" }) {
-  const logout = () => {
-    clearCookie("team_slug");
-    clearCookie("act_as");
-    signOut({ callbackUrl: "/login" });
-  };
-  return <button className={className} onClick={logout}>Sign out</button>;
+  return <button className={className} onClick={() => signOutClean()}>Sign out</button>;
 }

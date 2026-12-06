@@ -14,6 +14,8 @@ Anything left out is listed below.
 - `Manager.dc.html` — Team managers
 - `Parent.dc.html` — Parents
 - `Player.dc.html` — Players
+- `Login.dc.html` — Sign in
+- `LoginClub.dc.html` — Sign in at olympicfc.footballmgr.au
 
 ### App demos
 
