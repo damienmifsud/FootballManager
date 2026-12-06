@@ -22,6 +22,10 @@ import { signOutClean } from "@/lib/signOut";
 // can be picked from `clubs` ("Your club"), which brands the card the same way
 // until "Change club". Picking changes only the look: sign-in still finishes
 // at AUTH_URL's address (lib/authCookies.js).
+// Each word the canvas fills in (the club's name and address, the help line's
+// club, the email) sits in a <span> of its own, as the canvas draws it. The
+// canvas's stylesheet styles some of those spans: `.fm-si-club-t span` sets
+// the club's name and address on the card at 15px, as the canvas shows them.
 
 const looksLikeEmail = (s) => /\S+@\S+/.test(String(s || "").trim());
 
@@ -95,14 +99,14 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
     <>
       <div className="fm-si-head">
         <div className="fm-eyebrow"><i />Already on a team?</div>
-        <h1 className="fm-h1 l">{club ? <>Sign in to <em>{club.name}.</em></> : <>Sign in to <em>your team.</em></>}</h1>
+        <h1 className="fm-h1 l">{club ? <>Sign in to <em><span>{club.name}</span>.</em></> : <>Sign in to <em>your team.</em></>}</h1>
         <p className="fm-sub">Everyone on the team signs in here: families, players and coaches. There&apos;s no password to remember.</p>
       </div>
       <div className={`fm-form fm-si-card ${club ? "club-on" : "club-off"}`} style={{ "--club": club ? club.colour || "var(--fm-deep)" : "transparent" }}>
         {club && (
           <div className="fm-si-club">
             <img src={club.crest} alt="" />
-            <div className="fm-si-club-t"><b>{club.name}</b><span>Team hub</span><small>{club.address}</small></div>
+            <div className="fm-si-club-t"><b><span>{club.name}</span></b><span>Team hub</span><small><span>{club.address}</span></small></div>
             {own
               ? <a className="fm-si-change" href={change}>Not {club.name}?</a>
               : <button type="button" className="fm-si-change" onClick={() => pick("")}>Change club</button>}
@@ -145,7 +149,7 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
                 onKeyDown={(e) => e.key === "Enter" && sendLink()} placeholder="you@example.com" autoComplete="email" inputMode="email" /></label>
               {failedLine}
               <button type="button" className={`fm-btn fm-btn-hi fm-btn-block fm-si-send ${ready ? "ready" : "wait"}`} onClick={sendLink} disabled={!ready}>Email me a sign-in link</button>
-              <p className="fm-form-fine">No password. Use the email {club ? club.name : "the club or coach"} has for you, and we&apos;ll send a link that signs you in on this phone.</p>
+              <p className="fm-form-fine">No password. Use the email <span>{club ? club.name : "the club or coach"}</span> has for you, and we&apos;ll send a link that signs you in on this phone.</p>
             </>) : failedLine}
           </>)}
 
@@ -162,7 +166,7 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
           <div className="fm-done" role="status">
             <span className="fm-num gk" aria-hidden="true"><Icon name="check" size={28} /></span>
             <b>Check your email</b>
-            <p>We sent a sign-in link to <span className="fm-si-mail">{email.trim()}</span>. It signs you in on this phone.</p>
+            <p>We sent a sign-in link to <span className="fm-si-mail"><span>{email.trim()}</span></span>. It signs you in on this phone.</p>
             <button type="button" className="fm-btn fm-btn-out" onClick={() => setView("form")}>Use a different email</button>
           </div>
         )}
@@ -182,7 +186,7 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
             <b>No team for this email</b>
             {viewAs
               ? <p>You&apos;re viewing as <span className="fm-si-mail">{who}</span>, who has no team access. Head back to <a href="/admin" style={{ color: "var(--fm-ink)", fontWeight: 800 }}>/admin</a> to exit view-as.</p>
-              : <p><span className="fm-si-mail">{who}</span> isn&apos;t on a team{club ? " at " + club.name : ""} yet. Ask your coach to add it to your child&apos;s record, or to your own if you play, then sign in again.</p>}
+              : <p><span className="fm-si-mail"><span>{who}</span></span> isn&apos;t on a team{club && <span>{" at " + club.name}</span>} yet. Ask your coach to add it to your child&apos;s record, or to your own if you play, then sign in again.</p>}
             {viewAs
               ? <a className="fm-btn fm-btn-out" href="/admin">Back to club admin</a>
               : <button type="button" className="fm-btn fm-btn-out" onClick={() => signOutClean()}>Sign out</button>}

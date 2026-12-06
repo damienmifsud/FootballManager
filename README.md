@@ -283,7 +283,10 @@ My teams and the admin pages keep the app's own look (`components/AuthShell.jsx`
 The converter brings these artboards' styles into `fm.css` but not their markup, which
 is written to match them. `test/signInCanvas.test.jsx` runs each artboard's own script
 in every state it shows and compares the page with it, element by element, so after a
-new export it says what changed.
+new export it says what changed. It compares what the canvas draws, not only its
+template: the canvas puts each word it fills in (the club's name and address, the email)
+in a `<span>` of its own, and its CSS can style those spans, as `.fm-si-club-t span` does
+the club's name and address on the card. The page has the same spans.
 
 ---
 
