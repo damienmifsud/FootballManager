@@ -25,7 +25,12 @@ module.exports = {
   // HTTPS-only for good.
   async headers() {
     return [
-      { source: "/:path*", headers: [{ key: "Strict-Transport-Security", value: "max-age=31536000" }] }
+      { source: "/:path*", headers: [{ key: "Strict-Transport-Security", value: "max-age=31536000" }] },
+      // The page where a person lets an AI assistant act for them, and
+      // /connect, where personal tokens are shown: never inside another
+      // site's frame, so no one can dress them up and trick a click.
+      { source: "/oauth/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }, { key: "Content-Security-Policy", value: "frame-ancestors 'none'" }, { key: "Referrer-Policy", value: "same-origin" }] },
+      { source: "/connect", headers: [{ key: "X-Frame-Options", value: "DENY" }, { key: "Content-Security-Policy", value: "frame-ancestors 'none'" }, { key: "Referrer-Policy", value: "same-origin" }] }
     ];
   }
 };

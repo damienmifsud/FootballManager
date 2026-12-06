@@ -1,0 +1,96 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import fs from "fs";
+import path from "path";
+
+// While an AI assistant's tool call runs, auth() answers with the person the
+// assistant's token belongs to (lib/mcp/caller.js), and never reads the
+// cookies of the request being served; outside a tool call it is Auth.js's
+// own. NextAuth itself is a stand-in here, so only the wrapper is tested.
+// Every address is made up.
+const { nextAuthAuth } = vi.hoisted(() => ({ nextAuthAuth: vi.fn() }));
+vi.mock("next-auth", () => ({ default: () => ({ handlers: { GET: vi.fn(), POST: vi.fn() }, auth: nextAuthAuth, signIn: vi.fn(), signOut: vi.fn() }) }));
+vi.mock("next-auth/providers/resend", () => ({ default: vi.fn() }));
+vi.mock("@auth/upstash-redis-adapter", () => ({ UpstashRedisAdapter: vi.fn() }));
+vi.mock("@upstash/redis", () => ({ Redis: class {} }));
+
+beforeEach(() => {
+  nextAuthAuth.mockReset();
+  nextAuthAuth.mockResolvedValue({ user: { email: "cookie-owner@example.com" } });
+});
+
+describe("auth() and the tool caller", () => {
+  it("outside a tool call is Auth.js's own answer", async () => {
+    const { auth } = await import("@/auth");
+    expect(await auth()).toEqual({ user: { email: "cookie-owner@example.com" } });
+    expect(nextAuthAuth).toHaveBeenCalledTimes(1);
+  });
+
+  it("inside a tool call answers with the caller and never asks Auth.js", async () => {
+    const { auth } = await import("@/auth");
+    const { runAsCaller } = await import("@/lib/mcp/caller");
+    const session = await runAsCaller({ email: "parent@example.com" }, () => auth());
+    expect(session).toEqual({ user: { email: "parent@example.com" } });
+    expect(nextAuthAuth).not.toHaveBeenCalled();
+  });
+
+  it("a team-code caller (no email) is nobody signed in, whatever cookies the request carries", async () => {
+    const { auth } = await import("@/auth");
+    const { runAsCaller } = await import("@/lib/mcp/caller");
+    expect(await runAsCaller({ email: null }, () => auth())).toBeNull();
+    expect(nextAuthAuth).not.toHaveBeenCalled();
+  });
+
+  it("calls with arguments (the wrapper and request forms) always go to Auth.js", async () => {
+    const { auth } = await import("@/auth");
+    const { runAsCaller } = await import("@/lib/mcp/caller");
+    await runAsCaller({ email: "parent@example.com" }, () => auth({ some: "request" }));
+    expect(nextAuthAuth).toHaveBeenCalledWith({ some: "request" });
+  });
+
+  it("the caller is gone once the tool call is over, even for a promise made inside it", async () => {
+    const { auth } = await import("@/auth");
+    const { runAsCaller, currentCaller } = await import("@/lib/mcp/caller");
+    let later;
+    await runAsCaller({ email: "parent@example.com" }, async () => { later = Promise.resolve(); });
+    await later;
+    expect(currentCaller()).toBeUndefined();
+    expect(await auth()).toEqual({ user: { email: "cookie-owner@example.com" } });
+  });
+
+  it("two tool calls running at once each see only their own caller", async () => {
+    const { auth } = await import("@/auth");
+    const { runAsCaller } = await import("@/lib/mcp/caller");
+    const tick = () => new Promise((r) => setTimeout(r, 5));
+    const one = runAsCaller({ email: "one@example.com" }, async () => { await tick(); return (await auth()).user.email; });
+    const two = runAsCaller({ email: "two@example.com" }, async () => { await tick(); return (await auth()).user.email; });
+    expect(await Promise.all([one, two])).toEqual(["one@example.com", "two@example.com"]);
+  });
+
+  it("a caller can't be changed by whoever holds it", async () => {
+    const { runAsCaller, currentCaller } = await import("@/lib/mcp/caller");
+    await runAsCaller({ email: "a@example.com" }, async () => {
+      expect(() => { currentCaller().email = "admin@example.com"; }).toThrow();
+      expect(currentCaller().email).toBe("a@example.com");
+    });
+  });
+});
+
+// The wrapper is the only thing between a tool call and the outer request's
+// cookies. A route or lib that read next/headers itself would see the
+// assistant's request instead of the person's, so none may.
+describe("no route or lib reads next/headers", () => {
+  const roots = ["app/api", "lib"].map((d) => path.join(process.cwd(), d));
+  const files = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p); else if (/\.(js|jsx|mjs)$/.test(e.name)) files.push(p);
+    }
+  };
+  roots.forEach(walk);
+  it("finds the files", () => expect(files.length).toBeGreaterThan(20));
+  it.each(files.map((f) => [path.relative(process.cwd(), f)]))("%s", (rel) => {
+    const src = fs.readFileSync(path.join(process.cwd(), rel), "utf8");
+    expect(src).not.toMatch(/from\s+["']next\/headers["']|import\(\s*["']next\/headers["']\s*\)/);
+  });
+});

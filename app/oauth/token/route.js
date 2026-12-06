@@ -1,0 +1,73 @@
+import { mcpEnabled, findClient, keepClient, clientSecretOk, clientCredentials, pkceMatches, ourResource, senderOf } from "@/lib/mcp/oauth";
+import { takeCode, takeRefresh, createGrant, getGrant, issueTokens, identityStillValid, cleanScopes, codeMadeGrant, rememberRefreshAnswer, sha256 } from "@/lib/mcp/grants";
+import { json, notFound, preflight, oauthError, readForm } from "@/lib/mcp/http";
+import { countHit, peekCount } from "@/lib/store";
+
+export const dynamic = "force-dynamic";
+
+// Failed tries per app and address (ten minutes), and refreshes per
+// connection (an hour). Never counted on the app's id alone: ChatGPT's, say,
+// is the same for everyone, and anyone could use it up.
+const FAILS_PER_10_MIN = 30;
+const REFRESHES_PER_HOUR = 30;
+
+// The token endpoint (OAuth 2.1): a one-time code from the consent page, or
+// a refresh token, for an access token (an hour) and a new refresh token (30
+// days from now; the old one stops working). Every code needs its PKCE
+// verifier and must come back from the app it was made for. An app known by
+// its metadata document isn't read here: its codes and refresh tokens are
+// already bound to its id, and only the consent page reads its details.
+export async function POST(req) {
+  if (!mcpEnabled()) return notFound();
+  const form = await readForm(req);
+  if (!form) return oauthError("invalid_request", "The request couldn't be read.");
+  const { clientId, secret, basic } = clientCredentials(req, form);
+  if (!clientId) return oauthError("invalid_client", "client_id is required.", 401);
+  const failKey = `mcp:tokenfail:${sha256(clientId + "|" + senderOf(req)).slice(0, 24)}`;
+  const fail = async (...args) => { await countHit(failKey, 600).catch(() => 0); return oauthError(...args); };
+  if ((await peekCount(failKey).catch(() => 0)) >= FAILS_PER_10_MIN) return oauthError("slow_down", "Too many failed tries. Try again in a few minutes.", 429, { "retry-after": "600" });
+
+  const client = await findClient(clientId, { fetch: false });
+  if (client.error || !clientSecretOk(client, secret) || form.get("client_assertion")) {
+    return fail("invalid_client", "The app's credentials weren't accepted.", 401, basic ? { "www-authenticate": 'Basic realm="Football MGR"' } : {});
+  }
+
+  const grantType = form.get("grant_type");
+  if (grantType === "authorization_code") {
+    const code = await takeCode(form.get("code") || "");
+    if (!code) return fail("invalid_grant", "The code is wrong, used or out of date. Sign in again.");
+    if (code.clientId !== clientId) return fail("invalid_grant", "The code was made for another app.");
+    if (form.has("redirect_uri") && form.get("redirect_uri") !== code.redirectUri) return fail("invalid_grant", "redirect_uri doesn't match the sign-in.");
+    if (!pkceMatches(form.get("code_verifier") || "", code.codeChallenge)) return fail("invalid_grant", "code_verifier doesn't match.");
+    if (form.get("resource") && ourResource(form.get("resource"), req) !== code.resource) return fail("invalid_target", "resource doesn't match the sign-in.");
+    if (!(await identityStillValid(code.identity))) return fail("invalid_grant", "That sign-in is no longer valid. Sign in again.");
+    const grant = await createGrant({ identity: code.identity, kind: "oauth", clientId, clientName: code.clientName || client.clientName, scopes: code.scopes, resource: code.resource });
+    await codeMadeGrant(code.hash, grant.id);
+    await keepClient(client);
+    return json(await issueTokens(grant));
+  }
+
+  if (grantType === "refresh_token") {
+    const presented = form.get("refresh_token") || "";
+    const rt = await takeRefresh(presented);
+    // The same refresh token again within two minutes (two calls racing, or
+    // an answer lost on the way): the same answer as the first time.
+    if (rt?.answer) return rt.clientId === clientId ? json(rt.answer) : fail("invalid_grant", "The refresh token was made for another app.");
+    if (!rt) return fail("invalid_grant", "The refresh token is wrong, used or out of date. Sign in again.");
+    if (rt.clientId !== clientId) return fail("invalid_grant", "The refresh token was made for another app.");
+    const grant = await getGrant(rt.grantId);
+    if (!grant || !(await identityStillValid(grant.identity))) return fail("invalid_grant", "This connection was removed or is no longer valid. Sign in again.");
+    if (form.get("resource") && ourResource(form.get("resource"), req) !== (rt.resource || grant.resource)) return fail("invalid_target", "resource doesn't match the sign-in.");
+    if ((await countHit(`mcp:refresh:${grant.id}`, 3600).catch(() => 0)) > REFRESHES_PER_HOUR) return oauthError("slow_down", "Too many refreshes. Try again later.", 429, { "retry-after": "600" });
+    // A refresh may ask for less than it had, never more.
+    const asked = form.get("scope");
+    const scopes = asked ? cleanScopes(asked, grant.identity).filter((s) => rt.scopes.includes(s)) : rt.scopes;
+    const answer = await issueTokens(grant, { scopes, resource: rt.resource });
+    await rememberRefreshAnswer(presented, { clientId, answer });
+    await keepClient(client);
+    return json(answer);
+  }
+
+  return fail("unsupported_grant_type", "grant_type must be authorization_code or refresh_token.");
+}
+export const OPTIONS = preflight;

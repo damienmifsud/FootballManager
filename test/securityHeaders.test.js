@@ -13,9 +13,26 @@ describe("Strict-Transport-Security", () => {
   // browsers' own list for months. Both are hard to undo, so adding either
   // is a decision for the owner (next.config.js says why), not a tidy-up.
   it("is sent for a year, for the address it came from only, and is not offered for preloading", async () => {
-    expect(await (await config()).headers()).toEqual([
-      { source: "/:path*", headers: [{ key: "Strict-Transport-Security", value: "max-age=31536000" }] }
-    ]);
+    const all = await (await config()).headers();
+    expect(all[0]).toEqual({ source: "/:path*", headers: [{ key: "Strict-Transport-Security", value: "max-age=31536000" }] });
+    expect(all.flatMap((h) => h.headers).filter((x) => x.key === "Strict-Transport-Security")).toHaveLength(1);
+  });
+
+  // Where a person lets an AI assistant act for them (/oauth/authorize) and
+  // where personal tokens are shown (/connect): never inside another site's
+  // frame. Nothing else gets these, so no other page changes.
+  it("keeps the AI sign-in and connection pages out of other sites' frames, and only those", async () => {
+    const all = await (await config()).headers();
+    const framed = all.filter((h) => h.headers.some((x) => x.key === "X-Frame-Options"));
+    expect(framed.map((h) => h.source).sort()).toEqual(["/connect", "/oauth/:path*"]);
+    for (const h of framed) {
+      expect(h.headers).toContainEqual({ key: "X-Frame-Options", value: "DENY" });
+      expect(h.headers).toContainEqual({ key: "Content-Security-Policy", value: "frame-ancestors 'none'" });
+    }
+    const match = (source) => getPathMatch(source, { strict: true, removeUnnamedParams: true, regexModifier: (re) => modifyRouteRegex(re) });
+    expect(match("/oauth/:path*")("/oauth/authorize")).not.toBe(false);
+    expect(match("/connect")("/connect")).not.toBe(false);
+    expect(match("/connect")("/connections")).toBe(false);
   });
 
   // Matched the way Next matches a headers() source (its router-utils/

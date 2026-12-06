@@ -451,6 +451,79 @@ extract — use a text PDF or paste the text).
 
 ---
 
+## Connect an AI assistant (MCP)
+
+People can use the site from their own AI assistant, by chat or by voice: Claude, ChatGPT,
+Grok, or anything else that speaks MCP (the Model Context Protocol). "Is Sam in for
+Saturday?", "Mark Mia out of training on Thursday, she's sick", "Who's on fruit this
+week?", "How many goals has Levi scored?" The assistant works **as the person who
+connected it**: it sees only their teams, with the role they have there, and every
+change goes through the same route code a browser uses, so it can do nothing their
+login can't do on the site. A parent can answer only for their own child.
+
+**What it can do now:** read the schedule, any game, training or event (kick-off,
+arrive-by, venue, kit, result, duties, who's in), duties, the squad, season stats, the
+team overview and the team's documents. Changes: replies (in or out, with a reason) and
+duties (taking or handing back fruit and jersey washing; coaches also assign duties and
+goalkeeper). Adding or changing games, training and players, lineups and match day, and
+club admin are still done on the site.
+
+**Switching it on.** It needs account sign-in (`AUTH_SECRET`); with only a team code it
+stays off, since a shared code says nothing about who is asking. Then:
+
+- `MCP_ENABLED` = `true` turns it on, `false` turns it off. Left unset, it is **on for
+  the development site only** (`APP_ENV=development`), so the real site sends nothing
+  to any AI company until the club decides it should.
+- Off, `/api/mcp`, `/oauth/...`, `/.well-known/oauth-...` and `/connect` all answer 404,
+  and no token works.
+- `AUTH_URL` must be the site's own address: sign-in for assistants happens there.
+- The address people give their assistant is that address plus `/api/mcp`, exactly
+  (no final slash), e.g. `https://olympicfc.footballmgr.au/api/mcp`. `/connect` shows it
+  with a Copy button and how to add it to Claude, ChatGPT and Grok. A club's own
+  address works too; for a club on a domain of its own, add the host name to
+  `MCP_HOSTS` (comma-separated).
+
+**Signing in.** An assistant that adds a server by its address (Claude's connectors,
+ChatGPT's developer mode, Grok's connectors, Claude Code, Cursor) registers itself and
+sends the person here to sign in and choose Allow (OAuth 2.1 with PKCE; apps register
+by dynamic client registration or a client metadata document). The person chooses
+whether it may make changes, and a club admin whether it may use that role. Its access
+lasts a day and renews itself for up to 90 days of use; then the person allows it again.
+Voice agents, bots and scripts that take a key instead (the xAI and OpenAI APIs,
+ElevenLabs, Vapi, n8n) use a **personal token** made on `/connect`, for 30, 90 or 365
+days, shown once, sent as `Authorization: Bearer <token>`.
+
+**Ending it.** Each person sees their connections on `/connect`, with a Disconnect each.
+A super admin can end every connection on the site at once from the same page. Each
+connection may make 120 calls and 30 changes a minute. Every change an assistant
+makes is logged (which connection, which team, what), as are new connections and
+ended ones; refused tokens go to the server's log.
+
+**Children's data.** What a person asks about goes to the AI company they chose, under
+their own account with it, as anything they type there would. The tools send the
+least that answers: no contact details or coach notes unless asked for, a reason for
+being away only to a coach or about the person's own child, never the calendar key,
+photos or video links. A team document is passed on marked as information to read,
+not instructions to follow. Tell families in the club's privacy notice before
+turning it on for the real site.
+
+**On the development site.** The free Render plan sleeps after 15 minutes idle and takes
+about a minute to wake, which can be longer than an assistant waits when it connects.
+Open the site in a browser first, or keep it awake with a free scheduled ping (e.g.
+cron-job.org, every 10 minutes, to `/robots.txt`).
+
+**Checking a site from outside:**
+
+```bash
+node scripts/mcp-smoke.mjs https://YOUR-SITE/api/mcp
+MCP_TOKEN=fmgr_pat_... node scripts/mcp-smoke.mjs https://YOUR-SITE/api/mcp   # also lists the tools
+```
+
+The code is in `app/api/mcp` (the endpoint), `lib/mcp/tools` (what an assistant can do),
+`lib/mcp/oauth.js` and `app/oauth` (signing in), and `app/connect` (the page).
+
+---
+
 ## Account login and roles (Google / Microsoft / magic-link)
 
 Set `AUTH_SECRET` to switch the site from team-code mode to account login. Each

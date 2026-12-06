@@ -173,4 +173,14 @@ describe("FootballMGR's own address", () => {
     for (const base of signedOut) for (const pathname of open) expect(decideAccess({ ...base, pathname }), pathname).toBe("allow");
     for (const p of ["/teams", "/form", "/forms", "/for-clubs", "/site-assetsX", "/share.pngX", "/api/for", "/robots.txt.bak", "/api/register-interests", "/api/register"]) expect(isPublicPath(p), p).toBe(false);
   });
+
+  // AI assistants (lib/mcp): the MCP endpoint checks its own Bearer token, the
+  // sign-in details are public, and the consent page checks sign-in itself.
+  // The page for managing connections (/connect) and its API need sign-in.
+  it("the MCP endpoint and the AI sign-in addresses are open; /connect is not", () => {
+    const open = ["/api/mcp", "/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/api/mcp",
+      "/.well-known/oauth-authorization-server", "/oauth/authorize", "/oauth/authorize/decide", "/oauth/token", "/oauth/register", "/oauth/revoke"];
+    for (const base of signedOut) for (const pathname of open) expect(decideAccess({ ...base, pathname }), pathname).toBe("allow");
+    for (const p of ["/connect", "/api/mcp-tokens", "/api/mcpx", "/oauthx", "/.well-knownx"]) expect(isPublicPath(p), p).toBe(false);
+  });
 });
