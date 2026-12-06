@@ -191,6 +191,16 @@ describe("board names", () => {
     expect(boardNames([{ id: "a", name: "Leo Park" }, { id: "b", name: "leo van der Marsh" }, { id: "c", name: "Leo" }]))
       .toEqual({ a: "Leo P.", b: "leo M.", c: "Leo" });
   });
+
+  it("two who still read the same get their shirt numbers; a tag after the name is not an initial", () => {
+    expect(boardNames([{ id: "a", name: "Leo Kelly", number: "2" }, { id: "b", name: "Leo King", number: "3" }, { id: "c", name: "Sam Smith", number: "1" }]))
+      .toEqual({ a: "Leo K. (2)", b: "Leo K. (3)", c: "Sam" });
+    // The coach's own way of telling them apart collapses to the same initial too.
+    expect(boardNames([{ id: "a", name: "Leo Ke.", number: "2" }, { id: "b", name: "Leo Ki.", number: "" }]))
+      .toEqual({ a: "Leo K. (2)", b: "Leo K." });
+    expect(boardNames([{ id: "a", name: "Leo K. (GK)", number: "4" }, { id: "b", name: "Leo M. \u{1F9E4}", number: "5" }, { id: "c", name: "Leo (sub)" }]))
+      .toEqual({ a: "Leo K.", b: "Leo M.", c: "Leo" });
+  });
 });
 
 describe("followPlans: what a parent's copy takes from a fresh one", () => {
@@ -223,6 +233,20 @@ describe("followPlans: what a parent's copy takes from a fresh one", () => {
     expect("plan" in out.fixtures[0]).toBe(false);
     expect(out.fixtures[0].availability).toEqual({ p1: { status: "in" } });
     expect(out.team).toEqual({ name: "A", parentsSee: { liveScore: false } });
+  });
+
+  it("adds players who joined the squad since, touching nobody already there, and takes the competition squads", () => {
+    const mine = { ...local(), competitionSquads: { cup: ["p1"] } };
+    const fresh = { ...JSON.parse(JSON.stringify(mine)), players: [{ id: "p1", name: "CHANGED" }, { id: "p9", name: "Fill-in" }], competitionSquads: { cup: ["p1", "p9"] } };
+    const out = followPlans(mine, fresh);
+    expect(out.players).toEqual([{ id: "p1" }, { id: "p9", name: "Fill-in" }]);
+    expect(out.players[0]).toBe(mine.players[0]);
+    expect(out.competitionSquads).toEqual({ cup: ["p1", "p9"] });
+    expect(out.fixtures).toEqual(mine.fixtures);
+    // Squads the server no longer sends go; players are never removed.
+    const gone = followPlans(mine, { ...JSON.parse(JSON.stringify(mine)), players: [], competitionSquads: undefined });
+    expect("competitionSquads" in gone).toBe(false);
+    expect(gone.players).toBe(mine.players);
   });
 
   it("is the same object when nothing changed, and tolerates junk", () => {
