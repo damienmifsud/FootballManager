@@ -1250,9 +1250,10 @@ export default function App() {
     plannerOpenRef.current = modal?.type === "plan" ? (modal.payload?.id ?? null) : null;
     if (!plannerOpenRef.current && heldNoticeRef.current) { setNotice(heldNoticeRef.current); heldNoticeRef.current = ""; }
   }, [modal]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A plan save for this game is out or waiting (the planner opened again
-  // while one is out sends what it shows, behind it, and hears its own answer).
-  const planSaving = useCallback((fixtureId) => !!queues.current.get("plan:" + fixtureId)?.pending(), []);
+  // A plan save with an edit in it is out or waiting for this game (the
+  // planner opened again while one is out sends what it shows, behind it, and
+  // hears its own answer). A save of the plan as opened does not count.
+  const planSaving = useCallback((fixtureId) => { const q = queues.current.get("plan:" + fixtureId); return !!(q?.pending() && q.edited); }, []);
 
   // Game-plan autosave: update local state and write ONLY this fixture's plan
   // through the narrow /api/plan endpoint (never the whole team document, so a
@@ -1307,7 +1308,7 @@ export default function App() {
   // sends it again, so the page leaves it be (a refusal aside, which is not
   // sent again). Otherwise only that game's plan, and its keeper if the save
   // carried one, go back to what the server last kept, and the page says so.
-  const savePlan = useCallback(async (fixtureId, plan, gk) => {
+  const savePlan = useCallback(async (fixtureId, plan, gk, { opening = false } = {}) => {
     if (me?.viewingAs) { setNotice(`Read only while viewing as ${me.viewingAs}.`); return null; }
     const setGame = (fn) => setData((d) => d ? { ...d, fixtures: (d.fixtures || []).map((f) => (f.id === fixtureId ? fn(f) : f)) } : d);
     const q = queueFor("plan:" + fixtureId, async (body, signal) => {
@@ -1322,6 +1323,9 @@ export default function App() {
       const f = (dataRef.current?.fixtures || []).find((x) => x.id === fixtureId);
       q.kept = { plan: f?.plan, gk: f?.gk, hasGk: !!f && "gk" in f };
     }
+    // Whether a save out or waiting for this game carries an edit, not only the
+    // plan as a planner opened it (a phone that only looks).
+    q.edited = (q.pending() && q.edited) || !opening;
     setGame((f) => ({ ...f, plan, ...(gk !== undefined ? { gk } : {}) }));
     const r = await q.save({ fixtureId, plan, ...(gk !== undefined ? { gk } : {}) });
     if (r.ok) {
@@ -1339,6 +1343,8 @@ export default function App() {
       delete back.gk;
       return back;
     });
+    // Only the plan as opened, never edited: put back without a word.
+    if (!q.edited) return reason || false;
     if (plannerOpenRef.current !== fixtureId) {
       const said = `Couldn't save the game plan${reason ? ` (${reason})` : ""} — it's back to the last one saved.`;
       if (plannerOpenRef.current) heldNoticeRef.current = said; else setNotice(said);
@@ -4679,7 +4685,9 @@ function RatingsCard({ player, patchLocal, queueFor }) {
   };
   const setRating = (k, n) => {
     const next = { ...ratings, [k]: ratings[k] === n ? 0 : n };
-    save({ ratings: next }, { ...coach, ratings: next });
+    // A note that was not kept goes with the rating, so it is never left looking saved.
+    const withNote = noteUnsaved.current ? { note: note.trim().slice(0, 400) } : {};
+    save({ ratings: next, ...withNote }, { ...coach, ratings: next, ...withNote });
   };
   const saveNote = () => {
     const t = note.trim().slice(0, 400);

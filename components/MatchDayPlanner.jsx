@@ -38,9 +38,10 @@ import {
    player with no RSVP counts as in and carries a small red dot wherever
    they render. The plan itself lives on the fixture (fixture.plan) and
    autosaves through the narrow /api/plan endpoint via
-   onSavePlan(fixtureId, plan, gk?) — the third arg is the block-1 keeper's
-   id when it differs from fixture.gk (the in-goal duty), so saving a plan
-   writes the keeper back to the fixture; it is undefined when unchanged.
+   onSavePlan(fixtureId, plan, gk?, { opening }) — the third arg is the
+   block-1 keeper's id when it differs from fixture.gk (the in-goal duty), so
+   saving a plan writes the keeper back to the fixture; it is undefined when
+   unchanged. `opening` is true for the save made on opening, with no edit.
    onSavePlan resolves true once the server has kept the plan: "Saved" shows
    only then. False when it has not: the header says "Not saved yet. Trying
    again…" and the plan is sent again after a few seconds (longer each time),
@@ -49,10 +50,11 @@ import {
    the header says why and it is not sent again until the next edit. Null when
    nothing here can be saved (viewing as someone): the header says read only.
    A save the planner made on opening, with no edit, is not sent again if it
-   fails: a phone that only looks must not later overwrite the one running
-   the game. planSaving(fixtureId) says a save for this game is still out
-   (the planner was closed and opened again): the planner then counts what it
-   shows as unsaved and sends it behind that save, so its own answer speaks.
+   fails, and nothing is said: a phone that only looks must not later
+   overwrite the one running the game. planSaving(fixtureId) says a save with
+   an edit in it is still out for this game (the planner was closed and opened
+   again): the planner then counts what it shows as unsaved and sends it
+   behind that save, so its own answer speaks.
    The Format tab changes this game only; the team default lives in the
    dashboard's Settings tab. Coaches get the full Plan / Time / Game / Format
    tabs; parents get the read-only live Game view.
@@ -314,7 +316,7 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, pl
       const writeBack = !!gkFirst && !!format.hasGK && (
         (changed && gkFirst !== (fixture.gk || "")) || pendingGkRef.current === gkFirst
       );
-      const sent = onSavePlan(fixture.id, { ...payload, updatedAt: Date.now() }, writeBack ? gkFirst : undefined);
+      const sent = onSavePlan(fixture.id, { ...payload, updatedAt: Date.now() }, writeBack ? gkFirst : undefined, { opening });
       Promise.resolve(sent).then((kept) => {
         const ok = kept !== false && kept !== null && typeof kept !== "string";
         // Every plan kept is what the server has now, in the order sent.
@@ -336,8 +338,9 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, pl
         gkBaseRef.current = keptGkRef.current;
         if (gkFirst !== keptGkRef.current && format.hasGK) pendingGkRef.current = gkFirst;
         if (kept === null) { lastSavedRef.current = json; setNotSaved({ why: "read only" }); return; }
-        // The opening save, with no edit: put back quietly, never sent again.
-        if (opening) { openJsonRef.current = json; return; }
+        // The opening save, with no edit: put back quietly, never sent again,
+        // and what is shown counts as saved (a clock that stops itself sends nothing).
+        if (opening) { openJsonRef.current = json; lastSavedRef.current = json; return; }
         if (typeof kept === "string") { lastSavedRef.current = json; setNotSaved({ why: "refused", reason: kept }); return; }
         // Send it again after a wait, or with the next edit, or on closing,
         // whichever comes first; and say so meanwhile.

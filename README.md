@@ -1129,7 +1129,8 @@ an answer to an older save never puts back a newer tap:
   carried (a note behind a rating, a keeper change behind a plan) goes with the newer
   one. A save with no answer after 15 seconds counts as failed. Only the last answer is
   shown: a failure puts back what the server last kept and says so. A coach note that
-  was not kept stays in the box; tapping in and out of it sends it again.
+  was not kept stays in the box and goes with the next rating, or when the box is
+  tapped in and out of again.
 - **Match format** has its own queue that works the same way.
 - **Competition squads** also sends one save at a time; a failure puts back what is
   stored, drops any tick waiting behind it, and says so on the competition.
@@ -1139,10 +1140,12 @@ header says "Not saved yet. Trying again…" and the plan is sent again after a 
 wait (5 seconds, then longer), with the next edit, or when the planner is closed,
 whichever comes first. A save the server refuses (signed out, no longer allowed, the
 game removed) is not sent again: the header says why. While viewing as someone else
-the header says "Read only: not saved". While that game's planner is open, the page
-leaves the plan alone; if the save made on closing fails too, the page says so and only
-that game's plan goes back to the last one kept. If another game's planner is open by
-then, the message waits until it is closed.
+the header says "Read only: not saved". A planner only opened, with nothing changed,
+never sends its plan again and says nothing if that save fails, so a phone that only
+looks cannot later overwrite the one running the game. While that game's planner is
+open, the page leaves the plan alone unless the server refused it; if the save made on
+closing fails too, the page says so and only that game's plan goes back to the last one
+kept. If another game's planner is open by then, the message waits until it is closed.
 
 ## Honest limits (unchanged by going to a website)
 
