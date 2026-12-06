@@ -184,6 +184,10 @@ export const DRIBL_IN_SEASON = "The season's games come from Squadi. For a draw 
 export const LINK_BEING_READ = "A link is still being read. Give it a moment, then save.";
 export const LOGO_BEING_READY = "The new logo isn't ready yet. Give it a moment, then save.";
 export const STILL_SAVING = "Still waiting for the server. Keep this page open.";
+// A request that never reached the server (no signal, say) is said in plain
+// words, not in the browser's own ("Failed to fetch", "Load failed").
+export const NO_CONNECTION = "Couldn't reach the server. Check the connection and try again.";
+const teamsRequest = (opts) => fetch("/api/teams", opts).catch(() => { throw new Error(NO_CONNECTION); });
 const STILL_SAVING_MS = 20_000;
 export const DRIBL_BY_HAND = "The link is kept. To sync this draw, its fixtures request can still be pasted in the Dribl box by hand (see the note below).";
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -378,7 +382,7 @@ export default function TeamWizard({ onTeamsChanged }) {
 
   const load = useCallback(async () => {
     try {
-      const r = await fetch("/api/teams", { cache: "no-store" });
+      const r = await teamsRequest({ cache: "no-store" });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "load failed");
       setTeams((await r.json()).teams);
     } catch (e) { setErr(String(e.message || e)); }
@@ -423,7 +427,7 @@ export default function TeamWizard({ onTeamsChanged }) {
     if (!window.confirm("Rotate the calendar key? Every existing calendar subscription stops updating until people re-subscribe with the new link.")) return;
     setBusy(true); setErr("");
     try {
-      const r = await fetch("/api/teams", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug, rotateCalendarKey: true }) });
+      const r = await teamsRequest({ method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug, rotateCalendarKey: true }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "rotate failed");
       await load();
@@ -599,7 +603,7 @@ export default function TeamWizard({ onTeamsChanged }) {
       ...(editSlug ? { slug: editSlug } : {})
     };
     try {
-      const r = await fetch("/api/teams", {
+      const r = await teamsRequest({
         method: editSlug ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload)
@@ -619,7 +623,7 @@ export default function TeamWizard({ onTeamsChanged }) {
     const purgeData = window.confirm(`Also wipe its stored data (players, fixtures, replies, duties)?\n\nOK: wipe it, so re-adding "${slug}" starts fresh.\nCancel: keep it, so re-adding "${slug}" restores it.`);
     setBusy(true); setErr("");
     try {
-      const r = await fetch("/api/teams", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug, purgeData }) });
+      const r = await teamsRequest({ method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug, purgeData }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "delete failed");
       await load();

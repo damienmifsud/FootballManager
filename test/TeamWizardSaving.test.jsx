@@ -41,13 +41,14 @@ beforeEach(() => {
       if (body.action === "image") return Promise.resolve(answer({ picture: "data:image/png;base64,c2l0ZQ==" }));
       return new Promise((resolve) => siteReads.push(() => resolve(answer({ site: "https://valleywanderers.example/", candidates: [{ url: "https://valleywanderers.example/crest.png", kind: "logo" }] }))));
     }
-    return new Promise((resolve) => gates.push({
+    return new Promise((resolve, reject) => gates.push({
       method, body,
       answer: () => {
         if (method === "PATCH" && body.name) teams = teams.map((t) => (t.slug === body.slug ? { ...t, name: body.name } : t));
         resolve({ ok: true, json: async () => ({ ok: true }) });
       },
-      fail: (error = "Couldn't save that team.") => resolve({ ok: false, status: 400, json: async () => ({ error }) })
+      fail: (error = "Couldn't save that team.") => resolve({ ok: false, status: 400, json: async () => ({ error }) }),
+      drop: () => reject(new TypeError("Failed to fetch")) // never reached the server
     }));
   });
   vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -268,6 +269,26 @@ describe("TeamWizard — a save that fails", () => {
     await waitFor(() => expect(gates).toHaveLength(2));
     expect(gates[1].body).toMatchObject({ slug: OTTERS.slug, name: "Riverside U9 Otters Blue", password: "otter-code-9" });
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("no connection is said in plain words, by the form's buttons, and the form is left as typed", async () => {
+    await startSaving();
+    await act(async () => { gates[0].drop(); });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Couldn't reach the server. Check the connection and try again.");
+    expect(alert.closest(".adm-wizard")).toBeTruthy();
+    expect(nameBox().value).toBe("Riverside U9 Otters Blue");
+    expect(off(button("Save changes"))).toBe(false);
+  });
+
+  it("no connection when removing a team is said in plain words at the top", async () => {
+    await open();
+    fireEvent.click(button(`Remove ${ROVERS.name}`));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    await act(async () => { gates[0].drop(); });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("Couldn't reach the server. Check the connection and try again.");
+    expect(alert.closest(".adm-wizard")).toBeNull();
   });
 
   it("Cancel after a failure closes the form, and the failure goes with it", async () => {
