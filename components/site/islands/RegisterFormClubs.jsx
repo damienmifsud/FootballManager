@@ -4,11 +4,11 @@
 import { useSiteState } from "@/components/site/useSiteState";
 import Icon from "@/components/site/Icon";
 
-export default function RegisterFormClubs(props) {
-  const v = useSiteState(props);
+export default function RegisterFormClubs() {
+  const v = useSiteState();
   return (
     <div className="fm-form">
-      {v.notSent && (<>
+      {!!v.notSent && (<>
         <div className="fm-form-title">Tell us about your club</div>
         <label className="fm-field">
           <span>Your name</span>
@@ -25,22 +25,22 @@ export default function RegisterFormClubs(props) {
         <fieldset className="fm-choice">
           <legend>Your role</legend>
           <div className="fm-chips">
-            {v.roles.map((c, i) => (<button key={i} type="button" className={`fm-chip ${c.on}`} aria-pressed={c.pressed} onClick={c.pick}>{c.label}</button>))}
+            {v.roles.map((c, i) => (<button key={i} type="button" className={`fm-chip ${c.on ?? ""}`} aria-pressed={c.pressed} onClick={c.pick}>{c.label}</button>))}
           </div>
         </fieldset>
         <fieldset className="fm-choice">
           <legend>How many teams?</legend>
           <div className="fm-chips">
-            {v.teamSizes.map((c, i) => (<button key={i} type="button" className={`fm-chip ${c.on}`} aria-pressed={c.pressed} onClick={c.pick}>{c.label}</button>))}
+            {v.teamSizes.map((c, i) => (<button key={i} type="button" className={`fm-chip ${c.on ?? ""}`} aria-pressed={c.pressed} onClick={c.pick}>{c.label}</button>))}
           </div>
         </fieldset>
-        {v.f.hasErr && (<>
+        {!!v.f.hasErr && (<>
           <p className="fm-err" role="alert">{v.f.err}</p>
         </>)}
         <button type="button" className="fm-btn fm-btn-pitch fm-btn-block" onClick={v.submit}>Register interest</button>
         <p className="fm-form-fine">We'll only use this to tell you when FootballMGR opens to new clubs.</p>
       </>)}
-      {v.sent && (<>
+      {!!v.sent && (<>
         <div className="fm-done" role="status">
           <span className="fm-num gk" aria-hidden="true">
             <Icon name="check" size={28} />

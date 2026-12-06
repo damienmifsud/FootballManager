@@ -200,7 +200,9 @@ look at `/welcome`. Every other page at www still needs signing in, as anywhere 
 site", exported into `design/public-site-2026-12`. `scripts/public-site/convert.mjs`
 turns each artboard into `components/site`, word for word, and its first lines say how
 to run it again when the canvas changes. Don't edit the generated files by hand. The
-phones are the canvas's, shown in their opening state; they don't answer a tap yet.
+phones work as they do on the canvas: each runs the canvas component's own logic, with
+its demo data, and answers taps (Who's in, the planner, the Ask questions, the kit picker).
+Nothing a visitor does on a phone is saved or sent.
 The **register interest** form checks the email and says thanks, but saves nothing yet.
 
 **Prices stay off** until the server has `SHOW_PRICING=1`. Without it, every page shows

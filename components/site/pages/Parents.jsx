@@ -2,14 +2,14 @@
 // change the canvas, export it into design/public-site-2026-12 and run the script.
 
 import Icon from "@/components/site/Icon";
-import Phone from "@/components/site/Phone";
+import App from "@/components/site/phones/App";
+import MyTeams from "@/components/site/phones/MyTeams";
 import AskQuestions from "@/components/site/islands/AskQuestions";
 
 // Parents: Parents · FootballMGR.
 // priced - show the priced copy (SHOW_PRICING=1), else the "coming soon" copy
 // home   - where the overview is: "/" on FootballMGR's own address, else /welcome
-// form   - the register form's and the Ask questions' starting state (content.js)
-export default function ParentsPage({ priced = false, home = "/", form }) {
+export default function ParentsPage({ priced = false, home = "/" }) {
   return (
     <>
       <header className="fm-top">
@@ -74,7 +74,7 @@ export default function ParentsPage({ priced = false, home = "/", form }) {
             <p className="fm-fine">Free for families. Your coach or team manager signs the team up.</p>
           </div>
           <div className="fm-hero-visual">
-            <Phone id="app-reply" />
+            <App focus="reply" />
             <p className="fm-cap">The home screen a parent sees, and it works. Tap Reply. Shown as Olympic FC U9 Reds, the team it was built for.</p>
           </div>
         </div>
@@ -148,7 +148,7 @@ export default function ParentsPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="myteams" />
+            <MyTeams />
             <p className="fm-stage-note">Mia and Tom, two teams, one list. Tap Reply for Mia on Saturday.</p>
           </div>
         </div>
@@ -202,7 +202,7 @@ export default function ParentsPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="app-open-reply" />
+            <App sheet="open" focus="reply" />
             <p className="fm-stage-note">Tap In or Out. Tap it again to change your mind.</p>
           </div>
         </div>
@@ -261,7 +261,7 @@ export default function ParentsPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="app-calendar-calendar" />
+            <App tab="calendar" focus="calendar" />
             <p className="fm-stage-note">Tap a game day or a training day.</p>
           </div>
         </div>
@@ -277,12 +277,12 @@ export default function ParentsPage({ priced = false, home = "/", form }) {
             <p className="fm-lead">Find answers without scrolling back through the group chat. And the question you'd rather not put to the whole group? Ask the assistant.</p>
             <div className="fm-qs">
               <div className="fm-qs-label" id="ask-try">Tap a question and the phone answers</div>
-              <AskQuestions {...form} />
+              <AskQuestions />
             </div>
             <p className="fm-ask-fine">It answers from the team's schedule and the documents its coaches add, and it won't make up rules. Other families don't see what you ask. The club can see the questions and who asked them. No emails, phone numbers or birthdays are sent to it.</p>
           </div>
           <div className="fm-ask-visual" id="ask-phone">
-            <Phone id="app-parent-ask-ask-off" />
+            <App who="parent" tab="ask" focus="ask" tries="off" bind={{ ask: "askQ", askN: "askN" }} />
           </div>
         </div>
       </section>
@@ -326,7 +326,7 @@ export default function ParentsPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="app-duties" />
+            <App screen="duties" />
             <p className="fm-stage-note">Round 7 is open. Tap I'll do it.</p>
           </div>
         </div>

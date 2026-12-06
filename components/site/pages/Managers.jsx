@@ -2,15 +2,15 @@
 // change the canvas, export it into design/public-site-2026-12 and run the script.
 
 import Icon from "@/components/site/Icon";
-import Phone from "@/components/site/Phone";
+import WhosIn from "@/components/site/phones/WhosIn";
+import App from "@/components/site/phones/App";
 import AskQuestions from "@/components/site/islands/AskQuestions";
 import RegisterForm from "@/components/site/islands/RegisterForm";
 
 // Managers: Team managers · FootballMGR.
 // priced - show the priced copy (SHOW_PRICING=1), else the "coming soon" copy
 // home   - where the overview is: "/" on FootballMGR's own address, else /welcome
-// form   - the register form's and the Ask questions' starting state (content.js)
-export default function ManagersPage({ priced = false, home = "/", form }) {
+export default function ManagersPage({ priced = false, home = "/" }) {
   return (
     <>
       <header className="fm-top">
@@ -78,7 +78,7 @@ export default function ManagersPage({ priced = false, home = "/", form }) {
             </p>
           </div>
           <div className="fm-hero-visual">
-            <Phone id="whosin-manager" />
+            <WhosIn role="Manager" />
             <p className="fm-cap">Replies for Saturday's game, and it works. Mark a reply, then tap Nudge.</p>
           </div>
         </div>
@@ -165,7 +165,7 @@ export default function ManagersPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="app-calendar-calendar" />
+            <App tab="calendar" focus="calendar" />
             <p className="fm-stage-note">The team calendar. Tap a game day.</p>
           </div>
         </div>
@@ -267,7 +267,7 @@ export default function ManagersPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="app-open-reply" />
+            <App sheet="open" focus="reply" />
             <p className="fm-stage-note">The family's side: two taps. Tap In or Out.</p>
           </div>
         </div>
@@ -321,7 +321,7 @@ export default function ManagersPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="app-duties-coach-manager" />
+            <App screen="duties" as="coach" chip="Manager" />
             <p className="fm-stage-note">The duty roster, as you see it. Tap Assign or Change.</p>
           </div>
         </div>
@@ -372,12 +372,12 @@ export default function ManagersPage({ priced = false, home = "/", form }) {
             <p className="fm-lead">Families ask the team assistant instead of messaging you. It answers from the team's schedule and the documents the coaches add.</p>
             <div className="fm-qs">
               <div className="fm-qs-label" id="ask-try">Tap a question and the phone answers</div>
-              <AskQuestions {...form} />
+              <AskQuestions />
             </div>
             <p className="fm-ask-fine">It answers from the team's schedule and the documents its coaches add, and it won't make up rules. Other families don't see what you ask. The club can see the questions and who asked them. No emails, phone numbers or birthdays are sent to it.</p>
           </div>
           <div className="fm-ask-visual" id="ask-phone">
-            <Phone id="app-parent-ask-ask-off" />
+            <App who="parent" tab="ask" focus="ask" tries="off" bind={{ ask: "askQ", askN: "askN" }} />
           </div>
         </div>
       </section>
@@ -499,7 +499,7 @@ export default function ManagersPage({ priced = false, home = "/", form }) {
               </li>
             </ul>
           </div>
-          <RegisterForm {...form} />
+          <RegisterForm />
         </div>
       </section>
       <section id="faq" className="fm-sec white">

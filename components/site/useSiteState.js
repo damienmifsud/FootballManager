@@ -1,11 +1,14 @@
 "use client";
-import { useState } from "react";
+import { createContext, createElement, useContext, useState } from "react";
 
 // The public site's page state, as the design canvas's pages keep it (their
-// renderVals, design/public-site-2026-12/*.dc.html), for the parts of a page a
-// visitor can tap (components/site/islands). Each island keeps its own.
+// renderVals, design/public-site-2026-12/*.dc.html): the register form, the
+// Ask questions and the Teams page's kit picker. One per page, shared by the
+// parts of the page a visitor can tap (components/site/islands) and the phones
+// they drive (an Ask question is answered by the phone beside it, the kit
+// picker dresses its phone): <SiteState> holds it, useSiteState() reads it.
 //
-// Props, per page (components/site/content.js, read from the page's logic):
+// `form`, per page (components/site/content.js, read from the page's logic):
 //   role, teams      - the register form's starting choices
 //   roles, teamSizes - the choices on offer
 //   questions        - the Ask questions, for a page that has them
@@ -18,10 +21,22 @@ export const EMAIL_MISSING = "Add your email address so we can reach you.";
 
 const KITS = [["#C8102E", "Red"], ["#1F4FD1", "Royal blue"], ["#17703D", "Green"], ["#111418", "Black"], ["#6B3FB8", "Purple"], ["#C2570C", "Orange"]];
 
-export function useSiteState({ role: role0 = "Coach", teams: teams0 = "1", roles = [], teamSizes = [], questions = [] } = {}) {
-  const [s, setS] = useState({});
-  const setState = (patch) => setS((prev) => ({ ...prev, ...patch }));
+const Context = createContext(null);
 
+export function SiteState({ form, children }) {
+  const [s, setS] = useState({});
+  return createElement(Context.Provider, { value: pageValues(form || {}, s, (patch) => setS((prev) => ({ ...prev, ...patch }))) }, children);
+}
+
+// `optional`: a phone, which can stand on its own, gets null outside a page.
+export function useSiteState({ optional = false } = {}) {
+  const v = useContext(Context);
+  if (!v && !optional) throw new Error("useSiteState needs <SiteState> around the page");
+  return v;
+}
+
+// The page's values, as the canvas's renderVals gives them.
+function pageValues({ role: role0 = "Coach", teams: teams0 = "1", roles = [], teamSizes = [], questions = [] }, s, setState) {
   const role = s.role || role0;
   const teams = s.teams || teams0;
   const set = (k) => (e) => setState({ [k]: e.target.value, err: "" });
@@ -39,8 +54,7 @@ export function useSiteState({ role: role0 = "Coach", teams: teams0 = "1", roles
     setState({ sent: true, err: "" });
   };
 
-  // A question tapped brings its phone into view (the phone answering it is the
-  // second stage of the build: for now the phones are their opening screens).
+  // A question tapped is asked on the phone beside it, brought into view.
   const askQs = questions.map((q) => ({
     q, on: s.askQ === q ? "on" : "",
     tap: () => {

@@ -2,15 +2,17 @@
 // change the canvas, export it into design/public-site-2026-12 and run the script.
 
 import Icon from "@/components/site/Icon";
-import Phone from "@/components/site/Phone";
+import Planner from "@/components/site/phones/Planner";
+import WhosIn from "@/components/site/phones/WhosIn";
+import Ratings from "@/components/site/phones/Ratings";
 import AskQuestions from "@/components/site/islands/AskQuestions";
+import App from "@/components/site/phones/App";
 import RegisterForm from "@/components/site/islands/RegisterForm";
 
 // Coaches: Coaches · FootballMGR.
 // priced - show the priced copy (SHOW_PRICING=1), else the "coming soon" copy
 // home   - where the overview is: "/" on FootballMGR's own address, else /welcome
-// form   - the register form's and the Ask questions' starting state (content.js)
-export default function CoachesPage({ priced = false, home = "/", form }) {
+export default function CoachesPage({ priced = false, home = "/" }) {
   return (
     <>
       <header className="fm-top">
@@ -78,7 +80,7 @@ export default function CoachesPage({ priced = false, home = "/", form }) {
             </p>
           </div>
           <div className="fm-hero-visual">
-            <Phone id="planner-plan-filled" />
+            <Planner view="plan" start="filled" />
             <p className="fm-cap">The game plan for a 7-a-side game, and it works. Tap a block, a player or the tabs along the bottom.</p>
           </div>
         </div>
@@ -196,7 +198,7 @@ export default function CoachesPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="planner-plan-empty" />
+            <Planner view="plan" start="empty" />
             <p className="fm-stage-note">An empty plan. Tap Auto-fill, then check the Time tab.</p>
           </div>
         </div>
@@ -259,7 +261,7 @@ export default function CoachesPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="planner-shape-filled" />
+            <Planner view="shape" start="filled" />
           </div>
         </div>
       </section>
@@ -315,7 +317,7 @@ export default function CoachesPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="planner-game-filled" />
+            <Planner view="game" start="filled" />
             <p className="fm-stage-note">Press play. The next change is seconds away.</p>
           </div>
         </div>
@@ -384,7 +386,7 @@ export default function CoachesPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="whosin" />
+            <WhosIn />
             <p className="fm-stage-note">Mark a reply, then tap Nudge.</p>
           </div>
         </div>
@@ -447,7 +449,7 @@ export default function CoachesPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="ratings" />
+            <Ratings />
             <p className="fm-stage-note">Mia's page, as her coach sees it. Tap a dot.</p>
           </div>
         </div>
@@ -463,12 +465,12 @@ export default function CoachesPage({ priced = false, home = "/", form }) {
             <p className="fm-lead">Add the academy rules or a carnival's info pack as web pages or PDFs. Families get answers from those and the team's schedule.</p>
             <div className="fm-qs">
               <div className="fm-qs-label" id="ask-try">Tap a question and the phone answers</div>
-              <AskQuestions {...form} />
+              <AskQuestions />
             </div>
             <p className="fm-ask-fine">It answers from the team's schedule and the documents its coaches add, and it won't make up rules. Other families don't see what you ask. The club can see the questions and who asked them. No emails, phone numbers or birthdays are sent to it.</p>
           </div>
           <div className="fm-ask-visual" id="ask-phone">
-            <Phone id="app-parent-ask-ask-off" />
+            <App who="parent" tab="ask" focus="ask" tries="off" bind={{ ask: "askQ", askN: "askN" }} />
           </div>
         </div>
       </section>
@@ -590,7 +592,7 @@ export default function CoachesPage({ priced = false, home = "/", form }) {
               </li>
             </ul>
           </div>
-          <RegisterForm {...form} />
+          <RegisterForm />
         </div>
       </section>
       <section id="faq" className="fm-sec white">

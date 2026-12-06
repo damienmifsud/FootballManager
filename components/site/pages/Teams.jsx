@@ -2,15 +2,14 @@
 // change the canvas, export it into design/public-site-2026-12 and run the script.
 
 import Icon from "@/components/site/Icon";
-import Phone from "@/components/site/Phone";
 import KitPicker from "@/components/site/islands/KitPicker";
+import App from "@/components/site/phones/App";
 import RegisterForm from "@/components/site/islands/RegisterForm";
 
 // Teams: Teams · FootballMGR.
 // priced - show the priced copy (SHOW_PRICING=1), else the "coming soon" copy
 // home   - where the overview is: "/" on FootballMGR's own address, else /welcome
-// form   - the register form's and the Ask questions' starting state (content.js)
-export default function TeamsPage({ priced = false, home = "/", form }) {
+export default function TeamsPage({ priced = false, home = "/" }) {
   return (
     <>
       <header className="fm-top">
@@ -68,7 +67,7 @@ export default function TeamsPage({ priced = false, home = "/", form }) {
             <h1 className="fm-h1 ">{"Your team's own app, "}
               <em>in your club's colours.</em></h1>
             <p className="fm-sub">One link for everyone on the team: the draw, training, replies, duties, results and an assistant that answers questions. Coaches and managers run it. Families and players use it free.</p>
-            <KitPicker {...form} />
+            <KitPicker />
             <div className="fm-cta-row">
               <a className="fm-btn fm-btn-hi" href="#register">Register interest</a>
               <a className="fm-btn fm-btn-line" href="#shared">See what's included</a>
@@ -79,7 +78,7 @@ export default function TeamsPage({ priced = false, home = "/", form }) {
             </p>
           </div>
           <div className="fm-hero-visual">
-            <Phone id="app-reply" />
+            <App focus="reply" bind={{ teamName: "kitName", primary: "kitCol" }} />
             <p className="fm-cap">Type a name or pick a colour and the phone changes with you.</p>
           </div>
         </div>
@@ -220,7 +219,7 @@ export default function TeamsPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="app-results-none" />
+            <App tab="results" focus="none" />
             <p className="fm-stage-note">Results and fixtures, as families see them.</p>
           </div>
         </div>
@@ -443,7 +442,7 @@ export default function TeamsPage({ priced = false, home = "/", form }) {
               </li>
             </ul>
           </div>
-          <RegisterForm {...form} />
+          <RegisterForm />
         </div>
       </section>
       <section id="faq" className="fm-sec white">

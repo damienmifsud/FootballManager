@@ -2,15 +2,15 @@
 // change the canvas, export it into design/public-site-2026-12 and run the script.
 
 import Icon from "@/components/site/Icon";
-import Phone from "@/components/site/Phone";
+import App from "@/components/site/phones/App";
 import AskQuestions from "@/components/site/islands/AskQuestions";
+import Planner from "@/components/site/phones/Planner";
 import RegisterForm from "@/components/site/islands/RegisterForm";
 
 // Overview: FootballMGR · Saturday, sorted.
 // priced - show the priced copy (SHOW_PRICING=1), else the "coming soon" copy
 // home   - where the overview is: "/" on FootballMGR's own address, else /welcome
-// form   - the register form's and the Ask questions' starting state (content.js)
-export default function OverviewPage({ priced = false, home = "/", form }) {
+export default function OverviewPage({ priced = false, home = "/" }) {
   return (
     <>
       <header className="fm-top">
@@ -75,7 +75,7 @@ export default function OverviewPage({ priced = false, home = "/", form }) {
               <a href="/login" style={{ fontWeight: "800" }}>Already on a team? Sign in</a></p>
           </div>
           <div className="fm-hero-visual">
-            <Phone id="app-reply" />
+            <App focus="reply" />
             <p className="fm-cap">This phone works. Tap Reply, then try the tabs. Shown as Olympic FC U9 Reds, the team it was built for.</p>
           </div>
         </div>
@@ -136,12 +136,12 @@ export default function OverviewPage({ priced = false, home = "/", form }) {
             <p className="fm-lead">Families find answers without scrolling back through the group chat. And the question you'd rather not put to the whole group? Ask the assistant instead.</p>
             <div className="fm-qs">
               <div className="fm-qs-label" id="ask-try">Tap a question and the phone answers</div>
-              <AskQuestions {...form} />
+              <AskQuestions />
             </div>
             <p className="fm-ask-fine">It answers from the team's schedule and the documents its coaches add, and it won't make up rules. Other families don't see what you ask. The club can see the questions and who asked them. No emails, phone numbers or birthdays are sent to it.</p>
           </div>
           <div className="fm-ask-visual" id="ask-phone">
-            <Phone id="app-parent-ask-ask-off" />
+            <App who="parent" tab="ask" focus="ask" tries="off" bind={{ ask: "askQ", askN: "askN" }} />
           </div>
         </div>
       </section>
@@ -188,7 +188,7 @@ export default function OverviewPage({ priced = false, home = "/", form }) {
             </div>
           </div>
           <div className="fm-stage">
-            <Phone id="planner-plan-empty" />
+            <Planner view="plan" start="empty" />
             <p className="fm-stage-note">This is the coach's planner, and it works. Tap Auto-fill.</p>
           </div>
         </div>
@@ -484,7 +484,7 @@ export default function OverviewPage({ priced = false, home = "/", form }) {
               </li>
             </ul>
           </div>
-          <RegisterForm {...form} />
+          <RegisterForm />
         </div>
       </section>
       <section id="faq" className="fm-sec white">

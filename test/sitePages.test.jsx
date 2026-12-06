@@ -2,21 +2,20 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within, waitFor } from "@testing-library/react";
 
 // next/font only works inside a Next build: the pages need only its class names.
 vi.mock("@/components/site/fonts", () => ({ FONT_VARIABLES: "fonts" }));
 
 import SitePage from "@/components/site/SitePage";
 import { SITE_PAGES } from "@/components/site/content";
-import { PHONES } from "@/components/site/phones";
 
 // The public site's pages (components/site), built from the design canvas by
 // scripts/public-site/convert.mjs. The canvas is the source of the words.
 afterEach(cleanup);
 
-// jsdom draws nothing, so has no scrolling: the phones' opening scroll
-// (components/site/PhoneScroll.jsx) and an Ask question's scroll to its phone.
+// jsdom draws nothing, so has no scrolling: the phones scroll to where they
+// open, and an Ask question scrolls to its phone.
 Element.prototype.scrollTo = function () {};
 Element.prototype.scrollIntoView = function () {};
 
@@ -85,14 +84,14 @@ describe.each(SITE_PAGES.map((p) => [p.key, p]))("the %s page", (key, page) => {
     expect(elsewhere.every((h) => h === "/welcome")).toBe(true);
   });
 
-  it("shows its phones as their opening screens, which can't be tapped yet", () => {
+  it("shows the canvas's phones, working: they can be tapped", () => {
     const { container } = show(page);
     const phones = container.querySelectorAll(".fm-phone-host");
-    expect(phones.length).toBeGreaterThan(0);
+    expect(phones.length).toBe(fs.readFileSync(path.join(DESIGN, FILES[key] + ".dc.html"), "utf8").match(/<dc-import /g).length);
     for (const p of phones) {
-      expect(Object.hasOwn(PHONES, p.dataset.phone)).toBe(true);
-      expect(p.hasAttribute("inert")).toBe(true);
-      expect(p.querySelector(".fm-phone, figure")).toBeTruthy();
+      expect(["App", "Planner", "WhosIn", "Ratings", "MyTeams"]).toContain(p.dataset.phone);
+      expect(p.closest("[inert]")).toBeNull();
+      expect(p.querySelector("figure.fm-phone button")).toBeTruthy();
     }
   });
 });
@@ -137,11 +136,13 @@ describe("the register form", () => {
 });
 
 describe("the page's other taps", () => {
-  it("an Ask question shows as picked", () => {
+  it("an Ask question shows as picked, and the phone beside it answers it", async () => {
     const { container } = show(SITE_PAGES.find((p) => p.key === "parents"));
     const q = container.querySelector(".fm-q");
     fireEvent.click(q);
     expect(q.className).toMatch(/\bon\b/);
+    const phone = container.querySelector("#ask-phone");
+    await waitFor(() => expect(phone.textContent).toContain(q.textContent), { timeout: 3000 });
   });
 
   it("the Teams page's kit picker takes a colour and a name", () => {
@@ -151,5 +152,36 @@ describe("the page's other taps", () => {
     const name = screen.getByLabelText("Try it with your team's name");
     fireEvent.change(name, { target: { value: "Southbank United U11" } });
     expect(name.value).toBe("Southbank United U11");
+    // and the phone beside it wears them
+    const phone = container.querySelector('.fm-phone-host[data-phone="App"]');
+    expect(phone.textContent).toContain("Southbank United U11");
+    expect(phone.innerHTML).toMatch(/#17703D/i);
+  });
+});
+
+describe("the phones", () => {
+  it("Who's in: a coach marks a player In, then Nudge writes the reminder for the group", () => {
+    const { container } = show(SITE_PAGES.find((p) => p.key === "managers"));
+    const phone = container.querySelector('.fm-phone-host[data-phone="WhosIn"]');
+    const p = within(phone);
+    const tiles = () => [...phone.querySelectorAll(".wi-tile .v")].map((t) => t.textContent);
+    expect(tiles()).toEqual(["7", "1", "2"]);
+    fireEvent.click(phone.querySelector(".av-seg button.in.fm-pulse"));
+    expect(tiles()).toEqual(["8", "1", "1"]);
+    expect(p.getByRole("status").textContent).toMatch(/'s in for Saturday$/);
+    fireEvent.click(p.getByRole("button", { name: /^Nudge the 1 who hasn't replied$/ }));
+    expect(phone.querySelector(".fm-copied").textContent).toContain("Still need In or Out from Zara.");
+    fireEvent.click(p.getByRole("button", { name: "Start again" }));
+    expect(tiles()).toEqual(["7", "1", "2"]);
+  });
+
+  it("each keeps its own state: two of the same phone on a page don't move together", () => {
+    const { container } = show(SITE_PAGES.find((p) => p.key === "coaches"));
+    const planners = container.querySelectorAll('.fm-phone-host[data-phone="Planner"]');
+    expect(planners.length).toBeGreaterThan(1);
+    const other = planners[1].innerHTML;
+    const btn = [...planners[0].querySelectorAll(".fm-screen button")].find((b) => !/Back/.test(b.getAttribute("aria-label") || ""));
+    fireEvent.click(btn);
+    expect(planners[1].innerHTML).toBe(other);
   });
 });

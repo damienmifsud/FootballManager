@@ -3,11 +3,11 @@
 "use client";
 import { useSiteState } from "@/components/site/useSiteState";
 
-export default function AskQuestions(props) {
-  const v = useSiteState(props);
+export default function AskQuestions() {
+  const v = useSiteState();
   return (
     <div className="fm-qs-list" role="group" aria-labelledby="ask-try">
-      {v.askQs.map((q, i) => (<button key={i} type="button" className={`fm-q ${q.on}`} onClick={q.tap}>{q.q}</button>))}
+      {v.askQs.map((q, i) => (<button key={i} type="button" className={`fm-q ${q.on ?? ""}`} onClick={q.tap}>{q.q}</button>))}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import PhoneScroll from "@/components/site/PhoneScroll";
+import { SiteState } from "@/components/site/useSiteState";
 import { SITE_CSS } from "@/components/site/content";
 import { FONT_VARIABLES } from "@/components/site/fonts";
 import { showPricing, overviewPath } from "@/lib/publicSite";
@@ -17,7 +17,8 @@ const HIGHLIGHT = { "--fm-hi": "#F2C43D", "--fm-hi-ink": "#10201A" };
 
 // A page of FootballMGR's public site (lib/publicSite.js): the canvas's
 // .fm-root around the page's own markup (components/site/pages), with its
-// stylesheet and fonts. Open to anyone (PUBLIC_PATHS, lib/access.js): no
+// stylesheet and fonts, and the page's state (SiteState: its form, its Ask
+// questions, its kit picker), which its phones share. Open to anyone (PUBLIC_PATHS, lib/access.js): no
 // team's data, only the demo data the canvas's phones carry.
 //
 // `host` is the address asked for: it says where the overview is, for the
@@ -29,8 +30,9 @@ export default function SitePage({ page, host, env = process.env }) {
     <>
       <link rel="stylesheet" href={SITE_CSS} precedence="fm-site" />
       <div id="top" className={`fm-root ${priced ? "pricing-on" : "pricing-off"} ${FONT_VARIABLES}`} style={HIGHLIGHT}>
-        <Body priced={priced} home={overviewPath(host)} form={page.form} />
-        <PhoneScroll />
+        <SiteState form={page.form}>
+          <Body priced={priced} home={overviewPath(host)} />
+        </SiteState>
       </div>
     </>
   );

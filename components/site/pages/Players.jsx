@@ -2,14 +2,13 @@
 // change the canvas, export it into design/public-site-2026-12 and run the script.
 
 import Icon from "@/components/site/Icon";
-import Phone from "@/components/site/Phone";
+import App from "@/components/site/phones/App";
 import AskQuestions from "@/components/site/islands/AskQuestions";
 
 // Players: Players · FootballMGR.
 // priced - show the priced copy (SHOW_PRICING=1), else the "coming soon" copy
 // home   - where the overview is: "/" on FootballMGR's own address, else /welcome
-// form   - the register form's and the Ask questions' starting state (content.js)
-export default function PlayersPage({ priced = false, home = "/", form }) {
+export default function PlayersPage({ priced = false, home = "/" }) {
   return (
     <>
       <header className="fm-top">
@@ -74,7 +73,7 @@ export default function PlayersPage({ priced = false, home = "/", form }) {
             <p className="fm-fine">Free for players. Your coach or team manager signs the team up.</p>
           </div>
           <div className="fm-hero-visual">
-            <Phone id="app-player-reply" />
+            <App who="player" focus="reply" />
             <p className="fm-cap">A senior player's home screen, and it works. Tap Reply.</p>
           </div>
         </div>
@@ -139,7 +138,7 @@ export default function PlayersPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="app-player-open-reply" />
+            <App who="player" sheet="open" focus="reply" />
             <p className="fm-stage-note">Tap In or Out.</p>
           </div>
         </div>
@@ -237,7 +236,7 @@ export default function PlayersPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="app-player-stats-none" />
+            <App who="player" screen="stats" focus="none" />
             <p className="fm-stage-note">The Stats screen, as the team sees it.</p>
           </div>
         </div>
@@ -253,12 +252,12 @@ export default function PlayersPage({ priced = false, home = "/", form }) {
             <p className="fm-lead">Questions about games, kit, duties and the rules, answered from the team's schedule and the coach's documents.</p>
             <div className="fm-qs">
               <div className="fm-qs-label" id="ask-try">Tap a question and the phone answers</div>
-              <AskQuestions {...form} />
+              <AskQuestions />
             </div>
             <p className="fm-ask-fine">It answers from the team's schedule and the documents its coaches add, and it won't make up rules. Other families don't see what you ask. The club can see the questions and who asked them. No emails, phone numbers or birthdays are sent to it.</p>
           </div>
           <div className="fm-ask-visual" id="ask-phone">
-            <Phone id="app-player-ask-ask-off" />
+            <App who="player" tab="ask" focus="ask" tries="off" bind={{ ask: "askQ", askN: "askN" }} />
           </div>
         </div>
       </section>

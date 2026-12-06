@@ -2,14 +2,13 @@
 // change the canvas, export it into design/public-site-2026-12 and run the script.
 
 import Icon from "@/components/site/Icon";
-import Phone from "@/components/site/Phone";
+import App from "@/components/site/phones/App";
 import RegisterFormClubs from "@/components/site/islands/RegisterFormClubs";
 
 // Clubs: Clubs · FootballMGR.
 // priced - show the priced copy (SHOW_PRICING=1), else the "coming soon" copy
 // home   - where the overview is: "/" on FootballMGR's own address, else /welcome
-// form   - the register form's and the Ask questions' starting state (content.js)
-export default function ClubsPage({ priced = false, home = "/", form }) {
+export default function ClubsPage({ priced = false, home = "/" }) {
   return (
     <>
       <header className="fm-top">
@@ -468,7 +467,7 @@ export default function ClubsPage({ priced = false, home = "/", form }) {
             </ul>
           </div>
           <div className="fm-stage">
-            <Phone id="app-results-none" />
+            <App tab="results" focus="none" />
             <p className="fm-stage-note">One team, opened from club admin. Try the tabs.</p>
           </div>
         </div>
@@ -566,7 +565,7 @@ export default function ClubsPage({ priced = false, home = "/", form }) {
               </li>
             </ul>
           </div>
-          <RegisterFormClubs {...form} />
+          <RegisterFormClubs />
         </div>
       </section>
       <section id="faq" className="fm-sec white">

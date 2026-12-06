@@ -3,8 +3,8 @@
 "use client";
 import { useSiteState } from "@/components/site/useSiteState";
 
-export default function KitPicker(props) {
-  const v = useSiteState(props);
+export default function KitPicker() {
+  const v = useSiteState();
   return (
     <div className="fm-kit">
       <label className="fm-field">
@@ -13,7 +13,7 @@ export default function KitPicker(props) {
       </label>
       <span className="fm-kit-label" id="kit-colour">And your club's colour</span>
       <div className="fm-swatches" role="group" aria-labelledby="kit-colour">
-        {v.kits.map((c, i) => (<button key={i} type="button" className={`fm-swatch ${c.on}`} aria-label={c.name} aria-pressed={c.pressed} onClick={c.pick} style={{ background: c.hex }} />))}
+        {v.kits.map((c, i) => (<button key={i} type="button" className={`fm-swatch ${c.on ?? ""}`} aria-label={c.name} aria-pressed={c.pressed} onClick={c.pick} style={{ background: c.hex }} />))}
       </div>
     </div>
   );
