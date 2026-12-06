@@ -91,9 +91,9 @@ its own database: a change goes there first and is tried out, and only then reac
 real site. Set with `APP_ENV=development`, it shows a strip across the top of every page
 ("Development site, for testing…") and **sends no emails about the schedule**, whatever
 email settings it has (`lib/siteEnv.js`), so settings copied over from the real site
-can't message families. Sign-in links are the only emails it sends, and a copy of a
-public-site register interest entry to you if you set that up (see "FootballMGR's own
-address"); that copy's subject starts "[Development site]".
+can't message families. Sign-in links are the only emails it sends, and, if you set
+them up, the register interest emails from its copy of the public site (see
+"FootballMGR's own address"): their subjects start "[Development site]".
 
 Setting it up, once:
 
@@ -116,9 +116,13 @@ Setting it up, once:
    - `ANTHROPIC_API_KEY`, for Ask, if wanted
    - `SITE_CLUB` = `olympic-fc`, to see a club's name and icon when the site is put on a
      phone's home screen (the development address is no club's), or `none` to see
-     FootballMGR's. See "On the home screen".
+     FootballMGR's. See "On the home screen". It picks the sign-in page too: the club's
+     version with `olympic-fc`, www's without it (see "The sign-in page").
    - Leave out `RESEND_API_KEY` and `NOTIFY_EMAILS`. Set up no sync job, and leave the
      Dribl workflow's `SITE_URL` on the real site.
+   - To try the register interest emails there: `REGISTER_INTEREST_EMAILS` and the four
+     `M365_` settings, copied as they are (see "Email from Microsoft 365"). It still sends
+     nothing about the schedule.
 5. **Its data:** it starts empty. Sign in and set a team up from Club admin, as on the
    real site.
 
@@ -209,17 +213,30 @@ The **register interest** form sends each entry to `/api/register-interest`
 (`lib/registerInterest.js`). The site keeps it (in the app's own database, the newest
 5,000) and emails a copy, and only then tells the visitor "You're on the list". If it can
 be neither kept nor emailed, the form says it didn't go through and keeps what was
-typed. To get the copies, set:
-- `REGISTER_INTEREST_EMAILS`: who gets them (comma-separated). A reply goes straight to
-  the person who registered.
-- `RESEND_API_KEY`, and `NOTIFY_FROM` for the sender (an address on a domain verified
-  in Resend, like `FootballMGR <hello@footballmgr.au>`), as for the change emails.
+typed. Once it has gone through, the person who registered is emailed to say so, and
+that there's no need to register again. Settings:
+- `REGISTER_INTEREST_EMAILS`: who gets a copy of each entry (comma-separated). A reply
+  goes straight to the person who registered.
+- A way to send: FootballMGR's own mailbox in Microsoft 365, the four `M365_` settings
+  (see "Email from Microsoft 365"), or `RESEND_API_KEY`, as for the change emails.
+- Through Resend only, `REGISTER_INTEREST_FROM`: who the confirmation comes from, an
+  address on a domain verified in Resend, like `FootballMGR <hello@footballmgr.au>`.
+  Without it, the change emails' `NOTIFY_FROM` is used; with neither, no confirmation
+  goes. (Resend's test sender can only write to its own account, so it can't send
+  confirmations.) Through Microsoft 365, both emails come from `M365_MAILBOX`.
+- `REGISTER_INTEREST_REPLY_TO` (optional): where replies to a confirmation go, else to
+  its sender. Make sure one of the two is read: the confirmation says to reply to be
+  taken off the list.
 
-Without them, entries are still kept. The super admin downloads every entry as a
-spreadsheet at `/api/register-interest` on the address they sign in at. One address can
-send 5 entries in 10 minutes, and at most 100 copies are emailed a day; entries past that
-are still kept. There's no Privacy Policy page yet: the form's fine print says what an
-entry is used for.
+The confirmation holds none of the words typed into the form, only the role and number
+of teams picked, since anyone can type anyone's address there. It goes to an address at
+most once a day, however often it registers.
+
+Without these settings, entries are still kept. The super admin downloads every entry as
+a spreadsheet at `/api/register-interest` on the address they sign in at. One address
+can send 5 entries in 10 minutes. At most 100 copies and 100 confirmations are emailed a
+day; entries past that are still kept. There's no Privacy Policy page yet: the form's
+fine print says what an entry is used for.
 
 **Prices stay off** until the server has `SHOW_PRICING=1`. Without it, every page shows
 its "coming soon" copy, and the priced copy isn't in the page at all. Set it and restart
@@ -238,6 +255,85 @@ leaves in cookies to reach the club's address, so when `AUTH_URL` is a `football
 address they are kept for the whole domain (`lib/authCookies.js`). The sign-in itself
 (the session cookie) stays with the club's address, as before: someone signed in there
 who opens www sees the public site, and **Sign in** there finishes in their team.
+
+**The sign-in page** (`/login`) has the public site's look: the canvas's two sign-in
+artboards, `Login.dc.html` and `LoginClub.dc.html` (`components/site/SignInPage.jsx`, with
+the card in `SignInCard.jsx`). Which one shows depends only on the address
+(`lib/signInSite.js`), so it looks the same however someone arrives there:
+- At `www.footballmgr.au`, and any address that isn't a club's: the site's header and
+  footer, and an optional "Your club" list of the clubs in `lib/clubs.js` that have a
+  `site`. Picking one brands the card in place, and "Change club" undoes it. Picking
+  changes only the look: sign-in finishes at `AUTH_URL`'s address either way.
+- At a club's own address: a slim top bar and footer, and the club on the card: its crest
+  ringed in its `colour` from `lib/clubs.js`, its name and address, a band of the colour
+  across the top and the email button in it (FootballMGR's green for a club with no
+  `colour`). "About FootballMGR" goes to www's overview and "Not Olympic FC?" to
+  `www.footballmgr.au/login`; on a development site both stay on it.
+
+The card shows the sign-in form (Google and Microsoft when they're set up, and the email
+link; the team code in team-code mode), then "Check your email" once a link is sent.
+A sign-in link used or out of date comes back as `/login?error=Verification`
+(`pages.error` in `auth.config.js`), which shows "That link has expired", and "Send a new
+link" goes back to the form. Any other `?error=` shows the form with "That sign-in didn't
+work. Try again." Someone signed in who is on no team sees "No team for this email" at
+`/`, with Sign out (a super admin viewing as them sees the view-as words), and a club or
+super admin of a club with no teams yet sees "No teams yet", with the way to club admin.
+My teams and the admin pages keep the app's own look (`components/AuthShell.jsx`).
+
+The converter brings these artboards' styles into `fm.css` but not their markup, which
+is written to match them. `test/signInCanvas.test.jsx` runs each artboard's own script
+in every state it shows and compares the page with it, element by element, so after a
+new export it says what changed.
+
+---
+
+## Email from Microsoft 365 (FootballMGR's own mailbox)
+
+The site's emails (the register interest copies and confirmations, and the change
+emails) can come from FootballMGR's own mailbox in Microsoft 365 rather than through
+Resend (`lib/mail.js`). With these four settings, Microsoft 365 sends them and Resend
+isn't used for them; without all four, Resend is used as before. Sign-in links still go
+through Resend (`AUTH_RESEND_KEY`).
+
+- `M365_TENANT_ID`: the Microsoft 365 organisation's Directory (tenant) ID
+- `M365_CLIENT_ID`: the app registration "FootballMGR server", its Application (client) ID
+- `M365_CLIENT_SECRET`: its client secret
+- `M365_MAILBOX`: the address the site sends from, like `hello@footballmgr.au`
+
+The emails come from that mailbox under its own name ("FootballMGR"), and a copy of
+each is kept in its Sent Items. `NOTIFY_FROM` and `REGISTER_INTEREST_FROM` are for Resend
+only.
+
+**The site can send from that one mailbox, and do nothing else in Microsoft 365.** The
+app registration has no permissions in Microsoft Entra. Exchange Online gives it one
+role, "Application Mail.Send", over a management scope that holds just that mailbox
+(RBAC for Applications). Never add Mail.Send, or any other permission, to it in Entra:
+a permission given there reaches every mailbox in the organisation, past the scope.
+
+**Setting it up, once.** `scripts/m365/setup-mail.ps1` makes the app registration, the
+shared mailbox (free: a shared mailbox needs no licence) and the permission, checks that
+the app can send from that mailbox and not from yours, and prints the settings. Run it
+in PowerShell as a Microsoft 365 admin:
+
+    ./scripts/m365/setup-mail.ps1 -Mailbox hello@footballmgr.au -Owner you@yourdomain
+
+`-Owner` gets full access to the mailbox and can send as it, so it shows in their
+Outlook. If the address is an alias on the owner's own mailbox, the script moves it to
+the shared mailbox. If it's nobody's address yet but the owner has others on the same
+domain, the script stops before changing anything, in case one of those was meant: add
+`-NewAddress` to make it as a new address and leave those where they are. It signs in
+twice, to Exchange Online and to Microsoft Entra, each time with a code entered at
+microsoft.com/devicelogin on any device within 15 minutes, and changes nothing until
+both are done. It is safe to run again.
+
+The script makes no client secret. Make one in the Microsoft Entra admin center
+(Applications, App registrations, FootballMGR server, Certificates & secrets, New client
+secret) and paste its value straight into Render, on the real site and the development
+site. A secret lasts two years at most: make a new one before its date (on that page),
+or the site's emails stop. A failed send is logged with Microsoft's reason, like
+`invalid_client` for a wrong or expired secret, or `ErrorAccessDenied` for a missing
+permission. After the permission is first given, Exchange can take up to two hours to
+let the app send.
 
 ---
 
@@ -690,8 +786,9 @@ Ways it runs:
 - **Faster polling on the free plan:** point cron-job.org (free) at
   `https://YOUR-DOMAIN/api/sync?key=YOUR_CRON_SECRET` every 15–30 minutes.
 
-**Change emails (optional):** create a free resend.com account, set `RESEND_API_KEY`
-and `NOTIFY_EMAILS` (comma-separated). When the sync detects changes it emails the list,
+**Change emails (optional):** set `NOTIFY_EMAILS` (comma-separated) and a way to send:
+FootballMGR's own mailbox in Microsoft 365 (see "Email from Microsoft 365"), or a free
+resend.com account's `RESEND_API_KEY`. When the sync detects changes it emails the list,
 e.g. "Round 7 vs Oxley United: time Sat 13 Jun 08:00 → 09:30". The first bulk import is
 deliberately not emailed.
 

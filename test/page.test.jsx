@@ -18,6 +18,9 @@ function DashboardHostStub() { return null; }
 vi.mock("@/components/DashboardHost", () => ({ default: DashboardHostStub }));
 function SitePageStub() { return null; }
 vi.mock("@/components/site/SitePage", () => ({ default: SitePageStub }));
+// The sign-in page's card for an account on no team: what it shows is test/login.test.jsx's.
+function SignInPageStub() { return null; }
+vi.mock("@/components/site/SignInPage", () => ({ default: SignInPageStub }));
 
 let savedSecret;
 beforeEach(() => {
@@ -40,21 +43,6 @@ async function loadPage({ authOn = true } = {}) {
   if (authOn) process.env.AUTH_SECRET = "test-secret"; else delete process.env.AUTH_SECRET;
   vi.resetModules();
   return (await import("@/app/page")).default;
-}
-
-// Flatten every string in a React element tree.
-function textOf(el) {
-  if (el == null || typeof el === "boolean") return "";
-  if (typeof el === "string" || typeof el === "number") return String(el);
-  if (Array.isArray(el)) return el.map(textOf).join("");
-  return textOf(el.props?.children);
-}
-// First element (depth-first) matching a predicate.
-function findEl(el, pred) {
-  if (el == null || typeof el !== "object") return null;
-  if (Array.isArray(el)) { for (const c of el) { const f = findEl(c, pred); if (f) return f; } return null; }
-  if (pred(el)) return el;
-  return findEl(el.props?.children, pred);
 }
 
 const A_COACH = { teamSlug: "a", teamName: "Team A", role: "coach" };
@@ -142,52 +130,51 @@ describe("app/page (account mode)", () => {
     expect(el.props.canSwitch).toBe(true);
   });
 
-  it("empty club + super admin -> 'No teams yet' with an Open club admin link", async () => {
+  // An account on no team gets the sign-in page's card in this address's
+  // version (components/site/SignInPage.jsx): `host` picks the version.
+  it("empty club + super admin -> the card's 'No teams yet', for the super admin, at the address asked", async () => {
     auth.mockResolvedValue({ user: { email: "boss@dam.fund" } });
     isAdminEmail.mockImplementation((e) => e === "boss@dam.fund");
     membershipsForEmail.mockResolvedValue({ memberships: [] });
+    asked.headers = { host: "olympicfc.footballmgr.au" };
     const Page = await loadPage();
     const el = await Page();
-    const text = textOf(el);
-    expect(text).toContain("No teams yet");
-    expect(text).toContain("You're the club's super admin. Create the first team to get started.");
-    const link = findEl(el, (n) => n.type === "a" && n.props.href === "/admin");
-    expect(link).toBeTruthy();
-    expect(textOf(link)).toBe("Open club admin");
+    expect(el.type).toBe(SignInPageStub);
+    expect(el.props).toEqual({ host: "olympicfc.footballmgr.au", screen: "noteams", admin: "super" });
   });
 
-  it("empty club + club admin -> the same create-first-team page, worded for a club admin", async () => {
+  it("empty club + club admin -> the same 'No teams yet' card, worded for a club admin", async () => {
     auth.mockResolvedValue({ user: { email: "td@club.com" } });
     isClubAdminEmail.mockResolvedValue(true);
     membershipsForEmail.mockResolvedValue({ memberships: [] });
     const Page = await loadPage();
     const el = await Page();
-    const text = textOf(el);
-    expect(text).toContain("No teams yet");
-    expect(text).toContain("You're a club admin. Create the first team to get started.");
-    expect(findEl(el, (n) => n.type === "a" && n.props.href === "/admin")).toBeTruthy();
+    expect(el.type).toBe(SignInPageStub);
+    expect(el.props).toMatchObject({ screen: "noteams", admin: "club" });
   });
 
-  it("empty memberships for a plain user keeps the 'No team linked' message", async () => {
+  it("empty memberships for a plain user -> the card's 'No team for this email', with their email, on whichever address", async () => {
     membershipsForEmail.mockResolvedValue({ memberships: [] });
-    const Page = await loadPage();
-    const text = textOf(await Page());
-    expect(text).toContain("No team linked to me@a.com");
-    expect(text).toContain("Ask your coach to add this email to your child's record, or to your own if you play, then sign in again.");
-    expect(text).not.toContain("Open club admin");
+    for (const host of ["olympicfc.footballmgr.au", "team-dashboard-dev.onrender.com"]) {
+      asked.headers = { host };
+      const Page = await loadPage();
+      const el = await Page();
+      expect(el.type, host).toBe(SignInPageStub);
+      expect(el.props, host).toEqual({ host, screen: "noteam", email: "me@a.com", viewAs: false });
+    }
+    expect(redirect).not.toHaveBeenCalled();
   });
 
-  it("a super admin viewing as someone with no access sees the view-as variant, not the admin splash", async () => {
+  it("a super admin viewing as someone with no access gets the view-as card, not the admin's", async () => {
     auth.mockResolvedValue({ user: { email: "boss@dam.fund" } });
     isAdminEmail.mockImplementation((e) => e === "boss@dam.fund");
     cookieJar.values.view_as = encodeURIComponent("nobody@x.com");
     membershipsForEmail.mockResolvedValue({ memberships: [] });
     const Page = await loadPage();
-    const text = textOf(await Page());
+    const el = await Page();
     expect(membershipsForEmail).toHaveBeenCalledWith("nobody@x.com");
-    expect(text).toContain("No team linked to nobody@x.com");
-    expect(text).toContain("exit view-as");
-    expect(text).not.toContain("No teams yet");
+    expect(el.type).toBe(SignInPageStub);
+    expect(el.props).toMatchObject({ screen: "noteam", email: "nobody@x.com", viewAs: true });
   });
 
   it("view-as resolves the other person's teams: two of theirs -> My teams", async () => {

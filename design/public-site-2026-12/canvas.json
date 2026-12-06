@@ -78,6 +78,28 @@
       "is_interactive": true
     },
     {
+      "file": "Login.dc.html",
+      "x": 10640,
+      "y": 0,
+      "w": 1440,
+      "h": 1500,
+      "title": "Sign in",
+      "expand": "fill",
+      "page": "site",
+      "is_interactive": true
+    },
+    {
+      "file": "LoginClub.dc.html",
+      "x": 12160,
+      "y": 0,
+      "w": 1440,
+      "h": 1300,
+      "title": "Sign in at olympicfc.footballmgr.au",
+      "expand": "fill",
+      "page": "site",
+      "is_interactive": true
+    },
+    {
       "file": "App.dc.html",
       "x": 0,
       "y": 0,
