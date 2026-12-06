@@ -1,8 +1,9 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   interestEntry, emailSetting, interestEmail, emailInterest, interestCsv, whenRegistered,
   confirmSetting, confirmationEmail, confirmInterest
 } from "@/lib/registerInterest";
+import { forgetToken } from "@/lib/mail";
 
 // Register interest on the public site (lib/registerInterest.js): what the form
 // sends, made into an entry; the copy emailed; the spreadsheet the super admin
@@ -127,6 +128,51 @@ describe("the confirmation to the person who registered", () => {
     const never = vi.fn();
     expect(await confirmInterest(ENTRY, { RESEND_API_KEY: "re_test" }, never)).toBe("confirmation not configured");
     expect(never).not.toHaveBeenCalled();
+  });
+});
+
+describe("the copy and the confirmation through Microsoft 365", () => {
+  const MS = { M365_TENANT_ID: "tenant-1111", M365_CLIENT_ID: "client-2222", M365_CLIENT_SECRET: "secret-3333", M365_MAILBOX: "hello@example.com" };
+  // Microsoft's stand-in: a token, then Graph accepting each email.
+  const microsoft = (token = { ok: true, status: 200, body: { access_token: "token-1", expires_in: 3600 } }) => vi.fn(async (url) =>
+    String(url).startsWith("https://login.microsoftonline.com/")
+      ? { ok: token.ok, status: token.status, json: async () => token.body }
+      : { ok: true, status: 202, json: async () => ({}) });
+  const sent = (f) => f.mock.calls.filter(([url]) => String(url).startsWith("https://graph.microsoft.com/")).map(([url, init]) => [url, JSON.parse(init.body).message]);
+  beforeEach(() => { forgetToken(); vi.spyOn(console, "warn").mockImplementation(() => {}); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("need no Resend key or sender: both come from FootballMGR's mailbox", () => {
+    expect(emailSetting({ ...MS, REGISTER_INTEREST_EMAILS: "owner@example.com" })).toEqual({ on: true, to: ["owner@example.com"] });
+    expect(confirmSetting(MS)).toEqual({ on: true, from: "hello@example.com", replyTo: "" });
+    expect(confirmSetting({ ...MS, REGISTER_INTEREST_FROM: "Other <other@example.com>", REGISTER_INTEREST_REPLY_TO: "owner@example.com" })).toEqual({ on: true, from: "hello@example.com", replyTo: "owner@example.com" });
+    expect(emailSetting({ ...MS, M365_CLIENT_SECRET: "", REGISTER_INTEREST_EMAILS: "owner@example.com" }).on).toBe(false);
+  });
+
+  it("go through Graph from the mailbox: the copy to the people listed, the confirmation to the person who registered", async () => {
+    const f = microsoft();
+    expect(await emailInterest(ENTRY, { ...MS, REGISTER_INTEREST_EMAILS: "owner@example.com" }, f)).toBe("emailed");
+    expect(await confirmInterest(ENTRY, { ...MS, REGISTER_INTEREST_REPLY_TO: "owner@example.com" }, f)).toBe("confirmed");
+    const [copy, confirmation] = sent(f);
+    expect(copy[0]).toBe("https://graph.microsoft.com/v1.0/users/hello%40example.com/sendMail");
+    expect(copy[1]).toMatchObject({
+      subject: "Register interest: Sam Walker · Coach · 2–3 teams",
+      toRecipients: [{ emailAddress: { address: "owner@example.com" } }],
+      replyTo: [{ emailAddress: { address: "sam@example.com" } }]
+    });
+    expect(confirmation[1]).toMatchObject({
+      subject: "You're on the list for FootballMGR",
+      toRecipients: [{ emailAddress: { address: "sam@example.com" } }],
+      replyTo: [{ emailAddress: { address: "owner@example.com" } }]
+    });
+    expect(f.mock.calls.filter(([url]) => String(url).startsWith("https://api.resend.com"))).toHaveLength(0);
+  });
+
+  it("say what went wrong when Microsoft won't let the app in", async () => {
+    const f = microsoft({ ok: false, status: 400, body: { error: "invalid_client" } });
+    expect(await emailInterest(ENTRY, { ...MS, REGISTER_INTEREST_EMAILS: "owner@example.com" }, f)).toBe("email failed (sign-in 400)");
+    expect(await confirmInterest(ENTRY, MS, f)).toBe("confirmation failed (sign-in 400)");
+    expect(sent(f)).toHaveLength(0);
   });
 });
 

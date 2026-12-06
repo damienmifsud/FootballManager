@@ -14,7 +14,8 @@ vi.mock("@/lib/directory", () => ({ isAdminEmail }));
 vi.mock("@/lib/store", () => ({ addInterest, getInterest, countHit }));
 
 const FORM = { name: "Sam Walker", email: "sam@example.com", club: "Southbank United", role: "Coach", teams: "1", page: "overview" };
-const KEYS = ["AUTH_SECRET", "RESEND_API_KEY", "REGISTER_INTEREST_EMAILS", "NOTIFY_FROM", "APP_ENV", "REGISTER_INTEREST_FROM", "REGISTER_INTEREST_REPLY_TO"];
+const KEYS = ["AUTH_SECRET", "RESEND_API_KEY", "REGISTER_INTEREST_EMAILS", "NOTIFY_FROM", "APP_ENV", "REGISTER_INTEREST_FROM", "REGISTER_INTEREST_REPLY_TO",
+  "M365_TENANT_ID", "M365_CLIENT_ID", "M365_CLIENT_SECRET", "M365_MAILBOX"];
 let saved, counts, resend;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -170,6 +171,23 @@ describe("POST /api/register-interest: the confirmation to the person who regist
     delete process.env.REGISTER_INTEREST_FROM;
     expect((await post(FORM)).status).toBe(200);
     expect(sentTo()).toEqual(["owner@example.com"]);
+  });
+});
+
+describe("POST /api/register-interest through Microsoft 365", () => {
+  it("sends the copy and the confirmation from FootballMGR's mailbox, with one sign-in, and nothing through Resend", async () => {
+    Object.assign(process.env, { M365_TENANT_ID: "tenant-1111", M365_CLIENT_ID: "client-2222", M365_CLIENT_SECRET: "secret-3333", M365_MAILBOX: "hello@example.com" });
+    const f = vi.fn(async (url) => (String(url).startsWith("https://login.microsoftonline.com/")
+      ? { ok: true, status: 200, json: async () => ({ access_token: "token-1", expires_in: 3600 }) }
+      : { ok: true, status: 202, json: async () => ({}) }));
+    globalThis.fetch.mockImplementation(f);
+    expect(await answer(await post(FORM))).toEqual([200, { ok: true }]);
+    const urls = f.mock.calls.map(([url]) => String(url));
+    expect(urls.filter((u) => u.startsWith("https://login.microsoftonline.com/tenant-1111/"))).toHaveLength(1);
+    expect(urls.filter((u) => u === "https://graph.microsoft.com/v1.0/users/hello%40example.com/sendMail")).toHaveLength(2);
+    expect(urls.filter((u) => u.startsWith("https://api.resend.com"))).toHaveLength(0);
+    const to = f.mock.calls.filter(([url]) => String(url).startsWith("https://graph")).map(([, init]) => JSON.parse(init.body).message.toRecipients[0].emailAddress.address);
+    expect(to.sort()).toEqual(["owner@example.com", "sam@example.com"]);
   });
 });
 

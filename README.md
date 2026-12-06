@@ -119,6 +119,9 @@ Setting it up, once:
      FootballMGR's. See "On the home screen".
    - Leave out `RESEND_API_KEY` and `NOTIFY_EMAILS`. Set up no sync job, and leave the
      Dribl workflow's `SITE_URL` on the real site.
+   - To try the register interest emails there: `REGISTER_INTEREST_EMAILS` and the four
+     `M365_` settings, copied as they are (see "Email from Microsoft 365"). It still sends
+     nothing about the schedule.
 5. **Its data:** it starts empty. Sign in and set a team up from Club admin, as on the
    real site.
 
@@ -213,11 +216,13 @@ typed. Once it has gone through, the person who registered is emailed to say so,
 that there's no need to register again. Settings:
 - `REGISTER_INTEREST_EMAILS`: who gets a copy of each entry (comma-separated). A reply
   goes straight to the person who registered.
-- `RESEND_API_KEY`, as for the change emails.
-- `REGISTER_INTEREST_FROM`: who the confirmation comes from, an address on a domain
-  verified in Resend, like `FootballMGR <hello@footballmgr.au>`. Without it, the change
-  emails' `NOTIFY_FROM` is used; with neither, no confirmation goes. (Resend's test
-  sender can only write to its own account, so it can't send confirmations.)
+- A way to send: FootballMGR's own mailbox in Microsoft 365, the four `M365_` settings
+  (see "Email from Microsoft 365"), or `RESEND_API_KEY`, as for the change emails.
+- Through Resend only, `REGISTER_INTEREST_FROM`: who the confirmation comes from, an
+  address on a domain verified in Resend, like `FootballMGR <hello@footballmgr.au>`.
+  Without it, the change emails' `NOTIFY_FROM` is used; with neither, no confirmation
+  goes. (Resend's test sender can only write to its own account, so it can't send
+  confirmations.) Through Microsoft 365, both emails come from `M365_MAILBOX`.
 - `REGISTER_INTEREST_REPLY_TO` (optional): where replies to a confirmation go, else to
   its sender. Make sure one of the two is read: the confirmation says to reply to be
   taken off the list.
@@ -249,6 +254,52 @@ leaves in cookies to reach the club's address, so when `AUTH_URL` is a `football
 address they are kept for the whole domain (`lib/authCookies.js`). The sign-in itself
 (the session cookie) stays with the club's address, as before: someone signed in there
 who opens www sees the public site, and **Sign in** there finishes in their team.
+
+---
+
+## Email from Microsoft 365 (FootballMGR's own mailbox)
+
+The site's emails (the register interest copies and confirmations, and the change
+emails) can come from FootballMGR's own mailbox in Microsoft 365 rather than through
+Resend (`lib/mail.js`). With these four settings, Microsoft 365 sends them and Resend
+isn't used for them; without all four, Resend is used as before. Sign-in links still go
+through Resend (`AUTH_RESEND_KEY`).
+
+- `M365_TENANT_ID`: the Microsoft 365 organisation's Directory (tenant) ID
+- `M365_CLIENT_ID`: the app registration "FootballMGR server", its Application (client) ID
+- `M365_CLIENT_SECRET`: its client secret
+- `M365_MAILBOX`: the address the site sends from, like `hello@footballmgr.au`
+
+The emails come from that mailbox under its own name ("FootballMGR"), and a copy of
+each is kept in its Sent Items. `NOTIFY_FROM` and `REGISTER_INTEREST_FROM` are for Resend
+only.
+
+**The site can send from that one mailbox, and do nothing else in Microsoft 365.** The
+app registration has no permissions in Microsoft Entra. Exchange Online gives it one
+role, "Application Mail.Send", over a management scope that holds just that mailbox
+(RBAC for Applications). Never add Mail.Send, or any other permission, to it in Entra:
+a permission given there reaches every mailbox in the organisation, past the scope.
+
+**Setting it up, once.** `scripts/m365/setup-mail.ps1` makes the app registration, the
+shared mailbox (free: a shared mailbox needs no licence) and the permission, checks that
+the app can send from that mailbox and not from yours, and prints the settings. Run it
+in PowerShell as a Microsoft 365 admin:
+
+    ./scripts/m365/setup-mail.ps1 -Mailbox hello@footballmgr.au -Owner you@yourdomain
+
+`-Owner` gets full access to the mailbox and can send as it, so it shows in their
+Outlook. If the address is an alias on the owner's own mailbox, the script moves it to
+the shared mailbox. Add `-DeviceCode` to sign in with a code from another device. It
+is safe to run again.
+
+The script makes no client secret. Make one in the Microsoft Entra admin center
+(Applications, App registrations, FootballMGR server, Certificates & secrets, New client
+secret) and paste its value straight into Render, on the real site and the development
+site. A secret lasts two years at most: make a new one before its date (on that page),
+or the site's emails stop. A failed send is logged with Microsoft's reason, like
+`invalid_client` for a wrong or expired secret, or `ErrorAccessDenied` for a missing
+permission. After the permission is first given, Exchange can take up to two hours to
+let the app send.
 
 ---
 
@@ -701,8 +752,9 @@ Ways it runs:
 - **Faster polling on the free plan:** point cron-job.org (free) at
   `https://YOUR-DOMAIN/api/sync?key=YOUR_CRON_SECRET` every 15–30 minutes.
 
-**Change emails (optional):** create a free resend.com account, set `RESEND_API_KEY`
-and `NOTIFY_EMAILS` (comma-separated). When the sync detects changes it emails the list,
+**Change emails (optional):** set `NOTIFY_EMAILS` (comma-separated) and a way to send:
+FootballMGR's own mailbox in Microsoft 365 (see "Email from Microsoft 365"), or a free
+resend.com account's `RESEND_API_KEY`. When the sync detects changes it emails the list,
 e.g. "Round 7 vs Oxley United: time Sat 13 Jun 08:00 → 09:30". The first bulk import is
 deliberately not emailed.
 
