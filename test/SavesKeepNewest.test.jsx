@@ -367,6 +367,63 @@ describe("Ratings: a rating tapped while a save is out", () => {
     expect(sent()[1]).toEqual({ playerId: "p1", ratings: { GK: 3, DEF: null, MID: null, FWD: null } });
   });
 
+  it("a note not kept is still in the box when the player's screen is opened again, and goes with the next rating", async () => {
+    await load();
+    await openPlayer();
+    const box = screen.getByLabelText("Coach note");
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "Calm on the ball" } });
+    fireEvent.blur(box);
+    await act(async () => { gates[0].fail(); });
+    await screen.findByText("Couldn't save — try again.");
+    back(); // leaving sends it again
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ playerId: "p1", note: "Calm on the ball" });
+    await act(async () => { gates[1].fail(); });
+    fireEvent.click(await screen.findByText("Sam Smith"));
+    await screen.findByText("Ratings");
+    expect(screen.getByLabelText("Coach note").value).toBe("Calm on the ball");
+    expect(screen.getByText("Couldn't save — try again.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "GK 3" }));
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2]).toEqual({ playerId: "p1", ratings: { GK: 3, DEF: null, MID: null, FWD: null }, note: "Calm on the ball" });
+    await act(async () => { gates[2].answer(); });
+    await waitFor(() => expect(server.coach.p1.note).toBe("Calm on the ball"));
+  });
+
+  it("a note save that fails after the player's screen was opened again leaves the note in the new box", async () => {
+    await load();
+    await openPlayer();
+    const box = screen.getByLabelText("Coach note");
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "Calm on the ball" } });
+    fireEvent.blur(box); // out
+    back();
+    fireEvent.click(await screen.findByText("Sam Smith"));
+    await screen.findByText("Ratings");
+    await act(async () => { gates[0].fail(); });
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    expect(screen.getByLabelText("Coach note").value).toBe("Calm on the ball");
+  });
+
+  it("a rating carrying a note not kept that fails again: the next rating carries the note again", async () => {
+    await load();
+    await openPlayer();
+    const box = screen.getByLabelText("Coach note");
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "Calm on the ball" } });
+    fireEvent.blur(box);
+    await act(async () => { gates[0].fail(); });
+    fireEvent.click(screen.getByRole("button", { name: "GK 3" }));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    await act(async () => { gates[1].fail(); });
+    await screen.findByText("Couldn't save — try again.");
+    expect(box.value).toBe("Calm on the ball");
+    fireEvent.click(screen.getByRole("button", { name: "DEF 2" }));
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2]).toEqual({ playerId: "p1", ratings: { GK: null, DEF: 2, MID: null, FWD: null }, note: "Calm on the ball" });
+  });
+
   it("the note is saved when the player screen is left with the coach still in the box", async () => {
     await load();
     await openPlayer();
@@ -547,18 +604,71 @@ describe("Planner: Saved only once a plan is kept", () => {
   });
 
   it("after an opening save not kept, a redraw with nothing changed sends nothing", async () => {
-    const view = open();
+    vi.useFakeTimers();
+    try {
+      const view = open();
+      const wait = (ms) => act(() => vi.advanceTimersByTimeAsync(ms));
+      await wait(800);
+      expect(onSavePlan).toHaveBeenCalledTimes(1);
+      await act(async () => { answers[0](false); });
+      // The page draws the planner again with new data, as after any change on the page.
+      view.rerender(<MatchDayPlanner data={{ ...team, players: team.players.map((p) => ({ ...p })) }} fixture={{ ...game }} isCoach onSavePlan={onSavePlan} close={vi.fn()} />);
+      await wait(3000);
+      expect(onSavePlan).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("alert")).toBeNull();
+      view.unmount();
+      expect(onSavePlan).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // A plan as this planner stores it, made older: no opposition key (saved before that
+  // setting), so what is shown differs from what is stored and opening sends a save.
+  const storedOlder = async () => {
+    const first = open();
     await firstSave();
+    const plan = JSON.parse(JSON.stringify(onSavePlan.mock.calls[0][1]));
+    await act(async () => { answers[0](true); });
+    first.unmount();
+    onSavePlan.mockClear();
+    answers = [];
+    delete plan.opposition;
+    delete plan.updatedAt;
+    return plan;
+  };
+
+  it("a finished game whose clock was left running, opened by a phone that only looks: its save is the opening one, and a failure is quiet", async () => {
+    const base = await storedOlder();
+    const plan = { ...base, timer: { running: true, elapsed: 0, anchorTs: Date.now() - 60 * 60 * 1000 } };
+    const view = render(<MatchDayPlanner data={team} fixture={{ ...game, plan }} isCoach onSavePlan={onSavePlan} close={vi.fn()} />);
+    await firstSave();
+    expect(onSavePlan.mock.calls[0][3]).toEqual({ opening: true });
     await act(async () => { answers[0](false); });
-    // The page draws the planner again (a new save function, as after any page change).
-    const again = vi.fn(() => new Promise((resolve) => answers.push(resolve)));
-    view.rerender(<MatchDayPlanner data={team} fixture={{ ...game }} isCoach onSavePlan={again} close={vi.fn()} />);
-    await new Promise((r) => setTimeout(r, 1200));
-    expect(again).not.toHaveBeenCalled();
+    await new Promise((r) => setTimeout(r, 300));
     expect(screen.queryByRole("alert")).toBeNull();
     view.unmount();
-    expect(again).not.toHaveBeenCalled();
+    expect(onSavePlan).toHaveBeenCalledTimes(1);
   });
+
+  it("the clock stops itself while the opening save is out, and that save fails: a redraw sends nothing, nor does closing", async () => {
+    const base = await storedOlder();
+    const cap = base.format.gameLength * 60;
+    const plan = { ...base, timer: { running: true, elapsed: cap - 2, anchorTs: Date.now() } }; // two seconds to full time
+    const view = render(<MatchDayPlanner data={team} fixture={{ ...game, plan }} isCoach onSavePlan={onSavePlan} close={vi.fn()} />);
+    await firstSave();
+    expect(onSavePlan.mock.calls[0][3]).toEqual({ opening: true });
+    await screen.findByText("THAT'S FULL TIME", {}, { timeout: 4000 });
+    await new Promise((r) => setTimeout(r, 1500)); // the clock stops a moment after the banner
+    await act(async () => { answers[0](false); });
+    // The page draws the planner again with new data, as after any change on the page.
+    view.rerender(<MatchDayPlanner data={{ ...team, players: team.players.map((p) => ({ ...p })) }} fixture={{ ...game, plan }} isCoach onSavePlan={onSavePlan} close={vi.fn()} />);
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(onSavePlan).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("alert")).toBeNull();
+    view.unmount();
+    expect(onSavePlan).toHaveBeenCalledTimes(1);
+  }, 12000);
 
   it("a plan the server refused says why and is not sent again until the next edit", async () => {
     const view = open();
@@ -893,8 +1003,8 @@ describe("The game plan saved from the page", () => {
     await waitFor(() => expect(chip().textContent).toBe("Coach"));
     await openPlanner();
     fireEvent.click(screen.getByText("Much stronger"));
-    await new Promise((r) => setTimeout(r, 1500));
-    expect(screen.getByText("Read only: not saved")).toBeTruthy();
+    expect(await screen.findByText("Read only: not saved", undefined, { timeout: 2500 })).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 900));
     expect(screen.queryByText("Saved")).toBeNull();
     expect(screen.queryByText(NOT_SAVED)).toBeNull();
     expect(sent()).toHaveLength(0);

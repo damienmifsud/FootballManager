@@ -1128,10 +1128,12 @@ an answer to an older save never puts back a newer tap:
   next with the newest of everything. If a save fails while a newer one waits, what it
   carried (a note behind a rating, a keeper change behind a plan) goes with the newer
   one. A save with no answer after 15 seconds counts as failed. Only the last answer is
-  shown: a failure puts back what the server last kept and says so. A coach note that
-  was not kept stays in the box and goes with the next rating, or when the box is
-  tapped in and out of again.
-- **Match format** has its own queue that works the same way.
+  shown: a failure puts back what the server last kept and says so (for the game plan,
+  see below). A coach note that was not kept stays in the box, even if the player's
+  screen is left and opened again, and goes with the next rating, when the box is
+  tapped in and out of again, or when the player's screen is left.
+- **Match format** has its own queue that works the same way, except that it waits half
+  a second before sending and has no 15-second limit.
 - **Competition squads** also sends one save at a time; a failure puts back what is
   stored, drops any tick waiting behind it, and says so on the competition.
 

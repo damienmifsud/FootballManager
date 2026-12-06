@@ -1324,7 +1324,9 @@ export default function App() {
       q.kept = { plan: f?.plan, gk: f?.gk, hasGk: !!f && "gk" in f };
     }
     // Whether a save out or waiting for this game carries an edit, not only the
-    // plan as a planner opened it (a phone that only looks).
+    // plan as a planner opened it (a phone that only looks). Once a run holds an
+    // edit it keeps the mark: no planner today sends an opening save while an
+    // edit is out (planSaving stops it), but one must never clear the mark.
     q.edited = (q.pending() && q.edited) || !opening;
     setGame((f) => ({ ...f, plan, ...(gk !== undefined ? { gk } : {}) }));
     const r = await q.save({ fixtureId, plan, ...(gk !== undefined ? { gk } : {}) });
@@ -4661,15 +4663,17 @@ function RatingsCard({ player, patchLocal, queueFor }) {
   const coach = player.coach || {};
   const ratings = { GK: null, DEF: null, MID: null, FWD: null, ...(coach.ratings || {}) };
   const q = queueFor("coach:" + player.id, (body, signal) => fetchJson("/api/player-coach", { playerId: player.id, ...body }, { signal }), { merge: (older, newer) => ({ ...older, ...newer }) });
-  const [note, setNote] = useState(coach.note || "");
-  // The words of a failure live on the queue (see ParentsSeeCard).
+  // A note that was not kept lives on the queue (q.note), like the words of a
+  // failure (see ParentsSeeCard), so the player's screen opened again still
+  // has it in the box.
+  const [note, setNote] = useState(() => q.note ?? coach.note ?? "");
   const [err, setErr] = useState(() => q.error || "");
   useEffect(() => { q.show = setErr; return () => { if (q.show === setErr) q.show = null; }; }, [q]);
-  // The box is left as typed while the coach is in it, and after a note that
-  // was not kept (tapping out of it again sends it again).
+  // The box is left as typed while the coach is in it, and while a note is
+  // not kept (it goes with the next rating, or when the box is left again).
   const typing = useRef(false);
-  const noteUnsaved = useRef(false);
-  useEffect(() => { if (!typing.current && !noteUnsaved.current) setNote(coach.note || ""); }, [coach.note]);
+  const noteUnsaved = () => q.note !== undefined;
+  useEffect(() => { if (!typing.current && !noteUnsaved()) setNote(coach.note || ""); }, [coach.note]); // eslint-disable-line react-hooks/exhaustive-deps
   const setCoach = (c) => patchLocal((d) => ({ ...d, players: (d.players || []).map((x) => x.id === player.id ? { ...x, coach: c } : x) }));
   const save = async (body, optimistic) => {
     q.error = null; setErr("");
@@ -4677,28 +4681,29 @@ function RatingsCard({ player, patchLocal, queueFor }) {
     setCoach(optimistic);
     const r = await q.save(body);
     if (r.ok) q.kept = r.answer?.coach || { ...(q.kept || {}), ...r.value };
-    if (r.ok && r.value.note !== undefined) noteUnsaved.current = false;
+    if (r.ok && r.value.note !== undefined) q.note = undefined;
     if (r.newer) return;
-    if (!r.ok && r.value.note !== undefined) noteUnsaved.current = true;
+    if (!r.ok && r.value.note !== undefined) q.note = r.value.note;
     setCoach(q.kept);
     if (!r.ok) { q.error = saveErrorText(r.error); q.show?.(q.error); }
   };
   const setRating = (k, n) => {
     const next = { ...ratings, [k]: ratings[k] === n ? 0 : n };
     // A note that was not kept goes with the rating, so it is never left looking saved.
-    const withNote = noteUnsaved.current ? { note: note.trim().slice(0, 400) } : {};
+    const withNote = noteUnsaved() ? { note: note.trim().slice(0, 400) } : {};
     save({ ratings: next, ...withNote }, { ...coach, ratings: next, ...withNote });
   };
   const saveNote = () => {
     const t = note.trim().slice(0, 400);
     // Back to the note the server has: nothing is unsaved any more.
-    if (t === (coach.note || "")) { noteUnsaved.current = false; return; }
+    if (t === (coach.note || "")) { q.note = undefined; return; }
     save({ note: t }, { ...coach, note: t });
   };
   // Leaving the player while still in the box (some phones do not take focus
-  // out of it first): the note is saved all the same, through the page's queue.
+  // out of it first), or with a note not kept: the note is sent all the same,
+  // through the page's queue.
   const leaveRef = useRef(null);
-  leaveRef.current = () => { if (typing.current) { typing.current = false; saveNote(); } };
+  leaveRef.current = () => { if (typing.current || noteUnsaved()) { typing.current = false; saveNote(); } };
   useEffect(() => () => leaveRef.current?.(), []);
   return (
     <div className="card notes">
