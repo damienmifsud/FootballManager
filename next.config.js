@@ -8,5 +8,24 @@ module.exports = {
   // doesn't look when the site is added to its home screen. The cost is that
   // a page waits for its tags before it starts, so keep what they wait for
   // quick (app/layout.jsx: the request's address, nothing fetched).
-  htmlLimitedBots: /.*/
+  htmlLimitedBots: /.*/,
+  // Strict-Transport-Security on everything the app answers, the middleware's
+  // redirects and 401s included: once a browser has seen it over HTTPS, it
+  // goes straight to https:// for that address for a year, and never sends a
+  // plain-HTTP request (sign-in included) that someone on the network could
+  // answer instead. Browsers ignore it on plain HTTP, so local `next dev` on
+  // http://localhost is unaffected.
+  //
+  // Deliberately without includeSubDomains or preload, both hard to undo:
+  // includeSubDomains would make every subdomain of the address HTTPS-only
+  // for a year, and preload writes footballmgr.au into the browsers' built-in
+  // list for months. Both matter only on footballmgr.au itself, which the app
+  // never answers: Render's edge redirects it to www before the app sees it.
+  // Add them only when every footballmgr.au subdomain is known to be
+  // HTTPS-only for good.
+  async headers() {
+    return [
+      { source: "/:path*", headers: [{ key: "Strict-Transport-Security", value: "max-age=31536000" }] }
+    ];
+  }
 };
