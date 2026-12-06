@@ -295,8 +295,9 @@ the club's name and address on the card. The page has the same spans.
 The site's emails (the register interest copies and confirmations, and the change
 emails) can come from FootballMGR's own mailbox in Microsoft 365 rather than through
 Resend (`lib/mail.js`). With these four settings, Microsoft 365 sends them and Resend
-isn't used for them; without all four, Resend is used as before. Sign-in links still go
-through Resend (`AUTH_RESEND_KEY`).
+isn't used for them; without all four, Resend is used as before, and with only some of
+them the server's log says which are missing. Sign-in links still go through Resend
+(`AUTH_RESEND_KEY`).
 
 - `M365_TENANT_ID`: the Microsoft 365 organisation's Directory (tenant) ID
 - `M365_CLIENT_ID`: the app registration "FootballMGR server", its Application (client) ID
@@ -335,8 +336,10 @@ secret) and paste its value straight into Render, on the real site and the devel
 site. A secret lasts two years at most: make a new one before its date (on that page),
 or the site's emails stop. A failed send is logged with Microsoft's reason, like
 `invalid_client` for a wrong or expired secret, or `ErrorAccessDenied` for a missing
-permission. After the permission is first given, Exchange can take up to two hours to
-let the app send.
+permission, and the ids Microsoft's support asks for: a sign-in's AADSTS number, trace id
+and correlation id, or Graph's request-id and date. Microsoft's own message isn't logged,
+as it can quote an address. After the permission is first given, Exchange can take up to
+two hours to let the app send.
 
 ---
 

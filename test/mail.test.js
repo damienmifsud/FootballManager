@@ -48,10 +48,29 @@ describe("which way the site sends", () => {
   });
 
   it("isn't Microsoft 365 with one of them missing or blank, and says which", () => {
-    expect(microsoftSetting({ ...M365, M365_CLIENT_SECRET: " " })).toEqual({ on: false, why: "M365_CLIENT_SECRET not set" });
+    expect(microsoftSetting({ ...M365, M365_CLIENT_SECRET: " " })).toEqual({ on: false, why: "M365_CLIENT_SECRET not set", partly: true });
     expect(microsoftSetting({ M365_MAILBOX: "hello@example.com" }).why).toBe("M365_TENANT_ID, M365_CLIENT_ID, M365_CLIENT_SECRET not set");
+    expect(microsoftSetting({})).toEqual({ on: false, why: "M365_TENANT_ID, M365_CLIENT_ID, M365_CLIENT_SECRET, M365_MAILBOX not set", partly: false });
     expect(mailVia({ ...M365, M365_MAILBOX: "", RESEND_API_KEY: "re_test" })).toBe("resend");
     expect(microsoftSetting({ ...M365, M365_MAILBOX: "  hello@example.com " }).mailbox).toBe("hello@example.com");
+  });
+
+  it("tells the log, once, when only some of them are set, naming the ones missing and never a value", async () => {
+    const partly = { ...M365, M365_CLIENT_SECRET: "" };
+    expect(mailVia(partly)).toBe(null);
+    expect(mailVia(partly)).toBe(null);
+    expect(await sendEmail(MSG, { ...partly, RESEND_API_KEY: "re_test" }, vi.fn(async () => ({ ok: true, status: 200 })))).toEqual({ ok: true });
+    expect(warn.mock.calls).toEqual([["[mail] Microsoft 365 isn't used: M365_CLIENT_SECRET not set. Set all four M365_ settings, or none."]]);
+    mailVia({ ...M365, M365_MAILBOX: "" });
+    expect(warn).toHaveBeenLastCalledWith("[mail] Microsoft 365 isn't used: M365_MAILBOX not set. Set all four M365_ settings, or none.");
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/tenant-1111|client-2222|secret-value|hello@example/);
+  });
+
+  it("says nothing when none of them is set, or all are", () => {
+    mailVia({});
+    mailVia({ RESEND_API_KEY: "re_test" });
+    mailVia(M365);
+    expect(warn).not.toHaveBeenCalled();
   });
 });
 
@@ -137,8 +156,22 @@ describe("sendEmail through Microsoft 365", () => {
     const f = microsoft({ token: { ok: false, status: 401, body: { error: "invalid_client", error_description: "AADSTS7000215: Invalid client secret provided." } } });
     expect(await sendEmail(MSG, M365, f)).toEqual({ ok: false, status: "sign-in 401" });
     expect(calls(f, "https://graph")).toHaveLength(0);
-    expect(warn).toHaveBeenCalledWith("[mail] Microsoft 365 didn't send the email: sign-in 401 invalid_client");
+    expect(warn).toHaveBeenCalledWith("[mail] Microsoft 365 didn't send the email: sign-in 401 invalid_client (AADSTS7000215)");
     expect(JSON.stringify(warn.mock.calls)).not.toContain("secret-value-3333");
+  });
+
+  it("logs the ids Microsoft's support asks for with a refused sign-in, and none of its words", async () => {
+    const f = microsoft({ token: { ok: false, status: 400, body: {
+      error: "unauthorized_client",
+      error_description: "AADSTS700016: Application with identifier 'client-2222' was not found in the directory 'hello@example.com'. Trace ID: 8f0c9a0e-0000-4000-8000-000000000001",
+      error_codes: [700016],
+      trace_id: "8F0C9A0E-0000-4000-8000-000000000001",
+      correlation_id: "0d1e2f3a-0000-4000-8000-000000000002",
+      timestamp: "2026-12-06 05:05:05Z"
+    } } });
+    await sendEmail(MSG, M365, f);
+    expect(warn).toHaveBeenCalledWith("[mail] Microsoft 365 didn't send the email: sign-in 400 unauthorized_client (AADSTS700016, trace id 8F0C9A0E-0000-4000-8000-000000000001, correlation id 0d1e2f3a-0000-4000-8000-000000000002)");
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/hello@example|client-2222|not found/);
   });
 
   it("says so when Graph refuses the email, with Microsoft's reason in the log", async () => {
@@ -146,6 +179,46 @@ describe("sendEmail through Microsoft 365", () => {
     expect(await sendEmail(MSG, M365, f)).toEqual({ ok: false, status: 403 });
     expect(warn).toHaveBeenCalledWith("[mail] Microsoft 365 didn't send the email: 403 ErrorAccessDenied");
     expect(JSON.stringify(warn.mock.calls)).not.toContain("token-1");
+  });
+
+  it("logs Graph's request-id and date with a refusal, from its header or its body, and none of its words", async () => {
+    const inner = { date: "2026-12-06T05:05:05", "request-id": "11111111-2222-4333-8444-555555555555", "client-request-id": "11111111-2222-4333-8444-555555555555" };
+    const f = microsoft({ send: { ok: false, status: 404, body: { error: { code: "ErrorInvalidUser", message: "The requested user 'hello@example.com' is invalid.", innerError: inner } } } });
+    await sendEmail(MSG, M365, f);
+    expect(warn).toHaveBeenLastCalledWith("[mail] Microsoft 365 didn't send the email: 404 ErrorInvalidUser (request-id 11111111-2222-4333-8444-555555555555, date 2026-12-06T05:05:05)");
+    const header = vi.fn(async (url) => (String(url).startsWith("https://login")
+      ? { ok: true, status: 200, json: async () => ({ access_token: "token-1", expires_in: 3600 }) }
+      : { ok: false, status: 429, headers: new Headers({ "request-id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" }), json: async () => ({ error: { code: "ApplicationThrottled", message: "hello@example.com" } }) }));
+    await sendEmail(MSG, M365, header);
+    expect(warn).toHaveBeenLastCalledWith("[mail] Microsoft 365 didn't send the email: 429 ApplicationThrottled (request-id aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee)");
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/hello@example|invalid\.|token-1/);
+  });
+
+  it("logs the reason from Graph's headers when its refusal has no JSON", async () => {
+    const f = vi.fn(async (url) => (String(url).startsWith("https://login")
+      ? { ok: true, status: 200, json: async () => ({ access_token: "token-1", expires_in: 3600 }) }
+      : {
+        ok: false, status: 401, json: async () => { throw new SyntaxError("not json"); },
+        headers: new Headers({
+          "www-authenticate": 'Bearer realm="", error="invalid_token", error_description="The token for hello@example.com has expired", authorization_uri="https://login.microsoftonline.com/common/oauth2/authorize"',
+          "x-ms-diagnostics": '2000001;reason="The token for hello@example.com has expired";error_category="invalid_token"',
+          "request-id": "12345678-1234-4234-8234-123456789abc"
+        })
+      }));
+    expect(await sendEmail(MSG, M365, f)).toEqual({ ok: false, status: 401 });
+    expect(warn).toHaveBeenLastCalledWith("[mail] Microsoft 365 didn't send the email: 401 invalid_token (request-id 12345678-1234-4234-8234-123456789abc, x-ms-diagnostics 2000001)");
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/hello@example|expired|token-1/);
+  });
+
+  it("leaves out anything that isn't a plain code or id, and copes with a body that isn't one", async () => {
+    const f = microsoft({ send: { ok: false, status: 400, body: { error: { code: "bad code hello@example.com", innerError: { "request-id": "not-an-id hello@example.com", date: "tomorrow" } } } } });
+    await sendEmail(MSG, M365, f);
+    expect(warn).toHaveBeenLastCalledWith("[mail] Microsoft 365 didn't send the email: 400");
+    forgetToken();
+    const nothing = vi.fn(async () => ({ ok: false, status: 500, json: async () => null }));
+    expect(await sendEmail(MSG, M365, nothing)).toEqual({ ok: false, status: "sign-in 500" });
+    expect(warn).toHaveBeenLastCalledWith("[mail] Microsoft 365 didn't send the email: sign-in 500");
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("hello@example");
   });
 
   it("lets a network failure through, for the caller to handle", async () => {
