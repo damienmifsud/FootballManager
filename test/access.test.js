@@ -130,3 +130,47 @@ describe("a scheduled job's keyed calls", () => {
   });
 });
 
+// FootballMGR's own address (www.footballmgr.au) shows the public site's
+// overview at "/", signed out. Only "/" there, and /welcome anywhere: every
+// other path is guarded as before, on that address too.
+describe("FootballMGR's own address", () => {
+  const signedOut = [
+    { authOn: true, authed: false, cookie: "", passwords: [] },
+    { authOn: false, authed: false, cookie: "", passwords: ["team-code"] }
+  ];
+
+  it("lets \"/\" through signed out, in either mode", () => {
+    for (const base of signedOut) expect(decideAccess({ ...base, pathname: "/", mainSite: true })).toBe("allow");
+  });
+
+  it("and nothing else: other pages go to sign-in and the API answers 401, as on any address", () => {
+    for (const base of signedOut) {
+      for (const pathname of ["/teams", "/admin", "/league", "//", "/index"]) expect(decideAccess({ ...base, pathname, mainSite: true }), pathname).toBe("login");
+      for (const pathname of ["/api/data", "/api/teams", "/api/me"]) expect(decideAccess({ ...base, pathname, mainSite: true }), pathname).toBe("unauthorized");
+    }
+  });
+
+  it("anywhere else, \"/\" still needs signing in", () => {
+    for (const base of signedOut) {
+      expect(decideAccess({ ...base, pathname: "/" })).toBe("login");
+      expect(decideAccess({ ...base, pathname: "/", mainSite: false })).toBe("login");
+    }
+  });
+
+  it("/welcome, the same page, is open on every address, and nothing that only starts like it", () => {
+    for (const base of signedOut) expect(decideAccess({ ...base, pathname: "/welcome" })).toBe("allow");
+    expect(isPublicPath("/welcome")).toBe(true);
+    for (const p of ["/welcomeX", "/welcome.json", "/api/welcome"]) expect(isPublicPath(p), p).toBe(false);
+  });
+
+  // The rest of the public site (lib/publicSite.js) is open on every address
+  // too: its page for each side of a team, what those pages load, the share
+  // picture, what search engines read and where its register interest form
+  // sends an entry. My teams (/teams) is not one of them.
+  it("the public site's pages and what they load are open on every address", () => {
+    const open = ["/for/clubs", "/for/teams", "/for/coaches", "/for/managers", "/for/parents", "/for/players",
+      "/site-assets/fm.css", "/site-assets/crest-olympic-fc.png", "/share.png", "/robots.txt", "/sitemap.xml", "/api/register-interest"];
+    for (const base of signedOut) for (const pathname of open) expect(decideAccess({ ...base, pathname }), pathname).toBe("allow");
+    for (const p of ["/teams", "/form", "/forms", "/for-clubs", "/site-assetsX", "/share.pngX", "/api/for", "/robots.txt.bak", "/api/register-interests", "/api/register"]) expect(isPublicPath(p), p).toBe(false);
+  });
+});

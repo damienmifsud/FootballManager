@@ -23,6 +23,7 @@ vi.mock("@upstash/redis", () => ({
     async lpush(k, ...vals) { const list = redisStore.get(k) || []; redisStore.set(k, [...vals.reverse(), ...list]); return redisStore.get(k).length; }
     async ltrim(k, start, stop) { redisStore.set(k, (redisStore.get(k) || []).slice(start, stop + 1)); return "OK"; }
     async lrange(k, start, stop) { return (redisStore.get(k) || []).slice(start, stop + 1).map((v) => { try { return JSON.parse(v); } catch { return v; } }); }
+    async incr(k) { const n = Number(redisStore.get(k) || 0) + 1; redisStore.set(k, n); return n; }
   }
 }));
 
@@ -344,5 +345,52 @@ describe("the questions asked on a team's Ask tab", () => {
     await store.addAskLog("u10", entry(1));
     await store.deleteData("u10");
     expect(fsFiles.has(path.join(process.cwd(), ".data", "u10.asklog.json"))).toBe(false);
+  });
+});
+
+describe("register interest on the public site", () => {
+  const entry = (n) => ({ at: `2026-12-06T0${n}:00:00.000Z`, name: `Person ${n}`, email: `p${n}@example.com`, club: "", role: "Coach", teams: "1", page: "overview" });
+
+  it("Redis: each entry pushed to the site's one list, newest first, the list cut back to its limit", async () => {
+    useRedis();
+    const store = await loadStore();
+    for (const n of [1, 2, 3, 4]) await store.addInterest(entry(n), 3);
+    expect(redisStore.get("site:interest").map((v) => JSON.parse(v).name)).toEqual(["Person 4", "Person 3", "Person 2"]);
+    expect((await store.getInterest()).map((e) => e.name)).toEqual(["Person 4", "Person 3", "Person 2"]);
+    expect((await store.getInterest(1)).map((e) => e.name)).toEqual(["Person 4"]);
+    redisStore.set("site:interest", ["{not json", JSON.stringify(entry(1))]);
+    expect((await store.getInterest()).map((e) => e.name)).toEqual(["Person 1"]);
+  });
+
+  it("files: the same, kept in .data/site.interest.json", async () => {
+    const store = await loadStore();
+    expect(await store.getInterest()).toEqual([]);
+    for (const n of [1, 2, 3]) await store.addInterest(entry(n), 2);
+    const p = path.join(process.cwd(), ".data", "site.interest.json");
+    expect(JSON.parse(fsFiles.get(p)).map((e) => e.name)).toEqual(["Person 3", "Person 2"]);
+    expect((await store.getInterest()).map((e) => e.name)).toEqual(["Person 3", "Person 2"]);
+  });
+});
+
+describe("store — counting what happens", () => {
+  it("Redis: the count's key is made with its expiry first, then counted, so it always ends", async () => {
+    useRedis();
+    const store = await loadStore();
+    expect([await store.countHit("interest:from:abc", 600), await store.countHit("interest:from:abc", 600), await store.countHit("interest:from:abc", 600)]).toEqual([1, 2, 3]);
+    expect(redisSets.filter((s) => s.k === "count:interest:from:abc").map((s) => s.opts)).toEqual([{ nx: true, ex: 600 }, { nx: true, ex: 600 }, { nx: true, ex: 600 }]);
+    expect(await store.countHit("interest:from:def", 600)).toBe(1);
+    redisStore.delete("count:interest:from:abc"); // its time is up
+    expect(await store.countHit("interest:from:abc", 600)).toBe(1);
+  });
+
+  it("files (npm run dev): counted in memory, starting again once its time is up", async () => {
+    const store = await loadStore();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    expect([await store.countHit("k", 60), await store.countHit("k", 60)]).toEqual([1, 2]);
+    now.mockReturnValue(1_000_000 + 59_000);
+    expect(await store.countHit("k", 60)).toBe(3);
+    now.mockReturnValue(1_000_000 + 61_000);
+    expect(await store.countHit("k", 60)).toBe(1);
+    now.mockRestore();
   });
 });

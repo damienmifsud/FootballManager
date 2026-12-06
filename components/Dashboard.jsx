@@ -18,6 +18,7 @@ import {
   playerFullName, timeWindow, twinOf, sideOf, teamSides, sideName, inSideOrder
 } from "@/lib/dashboardData";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
+import { saveQueue } from "@/lib/saveQueue";
 import { parsePlayerImport, mergeImportedPlayers, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
 import { parseScheduleImport, onlyGroups, mergeSchedule, scheduleTemplate, stampImport, importBatches, removeImport } from "@/lib/scheduleImport";
 import { planResults, applyResults } from "@/lib/resultsImport";
@@ -1008,8 +1009,8 @@ button.sw{border:none;padding:0;cursor:pointer}
 ============================================================ */
 // POST a JSON body; resolves to the parsed response and throws (with the
 // server's error message when it sent one) on a non-2xx status.
-async function fetchJson(url, body) {
-  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+async function fetchJson(url, body, { signal } = {}) {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
   let json = null;
   try { json = await res.json(); } catch {}
   if (!res.ok) {
@@ -1021,6 +1022,16 @@ async function fetchJson(url, body) {
   return json;
 }
 const SAVE_ERROR = "Couldn't save — try again.";
+// A plan save the server refused, in words for the planner's header ("Not
+// saved: …"): sending it again will not help. Null for anything else (no
+// signal, the server erring, a time out): those are tried again.
+const planRefusal = (status) => ({
+  400: "part of this plan is no longer on the team",
+  401: "sign in again",
+  403: "you can't change this plan",
+  404: "this game has been removed",
+  409: "pick your team again"
+})[status] || null;
 // A refusal (403: read-only view-as, or not a coach) carries a message written
 // for the user; anything else is a transient failure worth retrying.
 const saveErrorText = (e) => (e?.status === 403 && e.message ? e.message : SAVE_ERROR);
@@ -1218,6 +1229,31 @@ export default function App() {
   // outlive Team settings being left and opened again (formatSaveQueue).
   const formatSaves = useRef(null);
   if (!formatSaves.current) formatSaves.current = formatSaveQueue(patchLocal);
+  // The other saves made on every tap (Parents can see, each player's ratings
+  // and note, each game's plan) queue here too, one queue per thing saved
+  // (lib/saveQueue.js), so a card or screen left and opened again joins the
+  // same queue rather than starting a second save beside it.
+  const queues = useRef(null);
+  if (!queues.current) queues.current = new Map();
+  const queueFor = useCallback((key, send, options) => {
+    let q = queues.current.get(key);
+    if (!q) { q = saveQueue(send, options); queues.current.set(key, q); }
+    return q;
+  }, []);
+  // The game whose planner is open, if any: while it is, the planner says
+  // itself when its game's save fails and tries again, and the page keeps
+  // quiet. A failure for another game waits until the planner is closed, as
+  // a notice under a full-screen planner would go unseen.
+  const plannerOpenRef = useRef(null);
+  const heldNoticeRef = useRef("");
+  useEffect(() => {
+    plannerOpenRef.current = modal?.type === "plan" ? (modal.payload?.id ?? null) : null;
+    if (!plannerOpenRef.current && heldNoticeRef.current) { setNotice(heldNoticeRef.current); heldNoticeRef.current = ""; }
+  }, [modal]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A plan save with an edit in it is out or waiting for this game (the
+  // planner opened again while one is out sends what it shows, behind it, and
+  // hears its own answer). A save of the plan as opened does not count.
+  const planSaving = useCallback((fixtureId) => { const q = queues.current.get("plan:" + fixtureId); return !!(q?.pending() && q.edited); }, []);
 
   // Game-plan autosave: update local state and write ONLY this fixture's plan
   // through the narrow /api/plan endpoint (never the whole team document, so a
@@ -1261,22 +1297,62 @@ export default function App() {
     return () => { stopped = true; clearInterval(id); document.removeEventListener("visibilitychange", pull); };
   }, [followingLive]);
 
-  const savePlan = useCallback(async (fixtureId, plan, gk) => {
-    if (me?.viewingAs) { setNotice(`Read only while viewing as ${me.viewingAs}.`); return; }
-    const prev = dataRef.current;
-    setData((d) => d ? {
-      ...d,
-      fixtures: (d.fixtures || []).map((f) => f.id === fixtureId ? { ...f, plan, ...(gk !== undefined ? { gk } : {}) } : f)
-    } : d);
-    try {
-      const res = await fetch("/api/plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fixtureId, plan, ...(gk !== undefined ? { gk } : {}) })
-      });
-      if (!res.ok) throw new Error("plan save " + res.status);
-    } catch (e) { console.error("Could not save game plan:", e); setData(prev); saveFailed(e); }
-  }, [me]);
+  // Resolves true once the server has kept this plan (or a newer one sent in
+  // its place); false when it has not, and trying again may help; a reason
+  // (words for the planner) when the server refused it and trying again will
+  // not help; null when it cannot be saved at all (a super admin viewing as
+  // someone: read only). One save per game is out at a time and the newest
+  // plan waits its turn, a failed one's keeper going with it (lib/saveQueue.js).
+  // The page shows the newest plan at once. When the last word is a failure
+  // and that game's planner is open, the planner holds the plan, says so and
+  // sends it again, so the page leaves it be (a refusal aside, which is not
+  // sent again). Otherwise only that game's plan, and its keeper if the save
+  // carried one, go back to what the server last kept, and the page says so.
+  const savePlan = useCallback(async (fixtureId, plan, gk, { opening = false } = {}) => {
+    if (me?.viewingAs) { setNotice(`Read only while viewing as ${me.viewingAs}.`); return null; }
+    const setGame = (fn) => setData((d) => d ? { ...d, fixtures: (d.fixtures || []).map((f) => (f.id === fixtureId ? fn(f) : f)) } : d);
+    const q = queueFor("plan:" + fixtureId, async (body, signal) => {
+      const res = await fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+      if (!res.ok) throw Object.assign(new Error("plan save " + res.status), { status: res.status });
+      return true;
+    }, { merge: (older, newer) => ({ ...newer, ...(newer.gk === undefined && older.gk !== undefined ? { gk: older.gk } : {}) }) });
+    // What the server holds is read from the page once, before this game's
+    // first save; after that the queue keeps it. (The page can hold a newer
+    // plan the server has not kept, while the planner sends it again.)
+    if (q.kept === undefined) {
+      const f = (dataRef.current?.fixtures || []).find((x) => x.id === fixtureId);
+      q.kept = { plan: f?.plan, gk: f?.gk, hasGk: !!f && "gk" in f };
+    }
+    // Whether a save out or waiting for this game carries an edit, not only the
+    // plan as a planner opened it (a phone that only looks). Once a run holds an
+    // edit it keeps the mark: no planner today sends an opening save while an
+    // edit is out (planSaving stops it), but one must never clear the mark.
+    q.edited = (q.pending() && q.edited) || !opening;
+    setGame((f) => ({ ...f, plan, ...(gk !== undefined ? { gk } : {}) }));
+    const r = await q.save({ fixtureId, plan, ...(gk !== undefined ? { gk } : {}) });
+    if (r.ok) {
+      q.kept = r.value.gk !== undefined ? { plan: r.value.plan, gk: r.value.gk, hasGk: true } : { ...q.kept, plan: r.value.plan };
+      return true;
+    }
+    if (r.newer) return false;
+    console.error("Could not save game plan:", r.error);
+    const reason = planRefusal(r.error?.status);
+    if (plannerOpenRef.current === fixtureId && !reason) return false;
+    setGame((f) => {
+      const back = { ...f, plan: q.kept?.plan };
+      if (r.value.gk === undefined) return back;
+      if (q.kept?.hasGk) return { ...back, gk: q.kept.gk };
+      delete back.gk;
+      return back;
+    });
+    // Only the plan as opened, never edited: put back without a word.
+    if (!q.edited) return reason || false;
+    if (plannerOpenRef.current !== fixtureId) {
+      const said = `Couldn't save the game plan${reason ? ` (${reason})` : ""} — it's back to the last one saved.`;
+      if (plannerOpenRef.current) heldNoticeRef.current = said; else setNotice(said);
+    }
+    return reason || false;
+  }, [me, queueFor]);
 
   const stats = useMemo(() => data ? computeStats(data) : null, [data]);
   // The next game is the soonest one, except for a family whose children are
@@ -1440,11 +1516,11 @@ export default function App() {
         {screen === "match" && screenFixture && <MatchScreen {...{ data, f: screenFixture, persist, patchLocal, isCoach, viewer, me, setModal, onOpen: push, showToast, openPlayer }} />}
         {screen === "whosin" && whosIn && <WhosInScreen {...{ data, events: whosIn, setShow: setWhosInShow, isCoach, viewer, me, setModal, patchLocal, showToast }} />}
         {screen === "squad" && <SquadTab {...{ data, stats, next, isCoach, viewer, me, setModal, openPlayer }} />}
-        {screen === "player" && screenPlayer && <PlayerScreen {...{ data, p: screenPlayer, next, persist, patchLocal, isCoach, viewer, me, setModal }} />}
+        {screen === "player" && screenPlayer && <PlayerScreen {...{ data, p: screenPlayer, next, persist, patchLocal, isCoach, viewer, me, setModal, queueFor }} />}
         {screen === "ask" && <AskTab {...{ data, viewer, isCoach, account }} />}
         {screen === "duties" && <DutiesTab {...{ data, isCoach, viewer, me, setModal, patchLocal, showToast }} />}
         {screen === "stats" && <StatsTab {...{ data, stats, openMatch, openPlayer }} />}
-        {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current }} />}
+        {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current, queueFor }} />}
       </div>
 
       <nav className={"nav" + (typing ? " hide" : "")} aria-label="Main">
@@ -1464,6 +1540,7 @@ export default function App() {
           fixture={(data.fixtures || []).find((x) => x.id === modal.payload?.id) || modal.payload}
           isCoach={isCoach}
           onSavePlan={savePlan}
+          planSaving={planSaving}
           onOpenPlayer={(id) => { setModal(null); openPlayer({ id }); }}
           canSuggest={isCoach && !!me?.email && !me?.viewingAs && canSuggest(data.team, me.email)}
           onSuggest={suggestLineup}
@@ -2993,7 +3070,7 @@ const teamDetails = (team) => {
   return d;
 };
 
-function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves }) {
+function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves, queueFor }) {
   // Draft of the Team-details fields only (name, age group, division, staff,
   // WhatsApp, PIN). data.team also changes when a settings card writes
   // parentsSee/matchFormat/rules through its narrow route, so the draft only
@@ -3033,7 +3110,7 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
         <ClubLogoCard team={data.team} patchLocal={patchLocal} sites={!!account} />
         <SeasonCard team={data.team} patchLocal={patchLocal} />
         <KitCard team={data.team} patchLocal={patchLocal} />
-        <ParentsSeeCard team={data.team} patchLocal={patchLocal} />
+        <ParentsSeeCard team={data.team} patchLocal={patchLocal} queueFor={queueFor} />
         <MatchFormatCards team={data.team} saves={formatSaves} />
         <LineupRulesCard team={data.team} patchLocal={patchLocal} />
         <CompetitionSquadsCard data={data} patchLocal={patchLocal} />
@@ -3404,23 +3481,28 @@ function CompetitionSquadsCard({ data, patchLocal }) {
   );
 }
 
-// What parents see: switches in three groups, saved one toggle at a time
-// (optimistic, reverted on failure).
-function ParentsSeeCard({ team, patchLocal }) {
+// What parents see: switches in three groups. A switch shows its new place at
+// once; the whole set is saved, one save out at a time, and a switch flipped
+// meanwhile waits and goes next with the rest (lib/saveQueue.js), so an
+// answer never puts back a switch flipped since. Only the last answer is
+// shown; a failure puts back what the server last kept and says so.
+function ParentsSeeCard({ team, patchLocal, queueFor }) {
   const cur = teamParentsSee(team);
-  const [err, setErr] = useState("");
+  const q = queueFor("parentsSee", (next, signal) => fetchJson("/api/team-settings", { parentsSee: next }, { signal }));
+  // The words of a failure live on the queue, so the card on screen says them
+  // even if it is not the one the switch was flipped on.
+  const [err, setErr] = useState(() => q.error || "");
+  useEffect(() => { q.show = setErr; return () => { if (q.show === setErr) q.show = null; }; }, [q]);
   const toggle = async (key) => {
-    const prev = team.parentsSee;
     const next = { ...cur, [key]: !cur[key] };
-    setErr("");
+    q.error = null; setErr("");
+    if (!q.pending()) q.kept = team.parentsSee; // nothing out: what is shown is what is stored
     teamPatch(patchLocal, { parentsSee: next });
-    try {
-      const res = await fetchJson("/api/team-settings", { parentsSee: next });
-      if (res?.team?.parentsSee) teamPatch(patchLocal, { parentsSee: res.team.parentsSee });
-    } catch (e) {
-      teamPatch(patchLocal, { parentsSee: prev });
-      setErr(saveErrorText(e));
-    }
+    const r = await q.save(next);
+    if (r.ok) q.kept = r.answer?.team?.parentsSee || r.value;
+    if (r.newer) return;
+    teamPatch(patchLocal, { parentsSee: q.kept });
+    if (!r.ok) { q.error = saveErrorText(r.error); q.show?.(q.error); }
   };
   return (
     <div className="card">
@@ -4570,36 +4652,59 @@ function PlayerSheet({ data, persist, payload, me, close }) {
 }
 
 // Coach-only position ratings (0-5 per line, null = not rated) and a private
-// note, saved through /api/player-coach one field at a time.
+// note, saved through /api/player-coach. A rating shows at once; one save per
+// player is out at a time, and ratings and a note changed meanwhile wait and
+// go together next (lib/saveQueue.js), so an answer never puts back a rating
+// tapped since. Only the last answer is shown; a failure puts back what the
+// server last kept and says so. The note box is never rewritten while the
+// coach is in it.
 const RATING_LINES = ["GK", "DEF", "MID", "FWD"];
-function RatingsCard({ player, patchLocal }) {
+function RatingsCard({ player, patchLocal, queueFor }) {
   const coach = player.coach || {};
   const ratings = { GK: null, DEF: null, MID: null, FWD: null, ...(coach.ratings || {}) };
-  const [note, setNote] = useState(coach.note || "");
-  const [err, setErr] = useState("");
-  useEffect(() => { setNote(coach.note || ""); }, [coach.note]);
+  const q = queueFor("coach:" + player.id, (body, signal) => fetchJson("/api/player-coach", { playerId: player.id, ...body }, { signal }), { merge: (older, newer) => ({ ...older, ...newer }) });
+  // A note that was not kept lives on the queue (q.note), like the words of a
+  // failure (see ParentsSeeCard), so the player's screen opened again still
+  // has it in the box.
+  const [note, setNote] = useState(() => q.note ?? coach.note ?? "");
+  const [err, setErr] = useState(() => q.error || "");
+  useEffect(() => { q.show = setErr; return () => { if (q.show === setErr) q.show = null; }; }, [q]);
+  // The box is left as typed while the coach is in it, and while a note is
+  // not kept (it goes with the next rating, or when the box is left again).
+  const typing = useRef(false);
+  const noteUnsaved = () => q.note !== undefined;
+  useEffect(() => { if (!typing.current && !noteUnsaved()) setNote(coach.note || ""); }, [coach.note]); // eslint-disable-line react-hooks/exhaustive-deps
   const setCoach = (c) => patchLocal((d) => ({ ...d, players: (d.players || []).map((x) => x.id === player.id ? { ...x, coach: c } : x) }));
   const save = async (body, optimistic) => {
-    const prev = player.coach;
-    setErr("");
+    q.error = null; setErr("");
+    if (!q.pending()) q.kept = player.coach; // nothing out: what is shown is what is stored
     setCoach(optimistic);
-    try {
-      const res = await fetchJson("/api/player-coach", { playerId: player.id, ...body });
-      if (res?.coach) setCoach(res.coach);
-    } catch (e) {
-      setCoach(prev);
-      setErr(saveErrorText(e));
-    }
+    const r = await q.save(body);
+    if (r.ok) q.kept = r.answer?.coach || { ...(q.kept || {}), ...r.value };
+    if (r.ok && r.value.note !== undefined) q.note = undefined;
+    if (r.newer) return;
+    if (!r.ok && r.value.note !== undefined) q.note = r.value.note;
+    setCoach(q.kept);
+    if (!r.ok) { q.error = saveErrorText(r.error); q.show?.(q.error); }
   };
   const setRating = (k, n) => {
     const next = { ...ratings, [k]: ratings[k] === n ? 0 : n };
-    save({ ratings: next }, { ...coach, ratings: next });
+    // A note that was not kept goes with the rating, so it is never left looking saved.
+    const withNote = noteUnsaved() ? { note: note.trim().slice(0, 400) } : {};
+    save({ ratings: next, ...withNote }, { ...coach, ratings: next, ...withNote });
   };
   const saveNote = () => {
     const t = note.trim().slice(0, 400);
-    if (t === (coach.note || "")) return;
+    // Back to the note the server has: nothing is unsaved any more.
+    if (t === (coach.note || "")) { q.note = undefined; return; }
     save({ note: t }, { ...coach, note: t });
   };
+  // Leaving the player while still in the box (some phones do not take focus
+  // out of it first), or with a note not kept: the note is sent all the same,
+  // through the page's queue.
+  const leaveRef = useRef(null);
+  leaveRef.current = () => { if (typing.current || noteUnsaved()) { typing.current = false; saveNote(); } };
+  useEffect(() => () => leaveRef.current?.(), []);
   return (
     <div className="card notes">
       <div className="pl-head" style={{ marginBottom: 4 }}>
@@ -4628,7 +4733,8 @@ function RatingsCard({ player, patchLocal }) {
         <label>Coach note</label>
         <textarea className="inp" rows={3} maxLength={400} value={note} aria-label="Coach note" style={{ resize: "vertical" }}
           placeholder={"Anything to remember about " + firstName(player.name)}
-          onChange={(e) => setNote(e.target.value)} onBlur={saveNote} />
+          onFocus={() => { typing.current = true; }}
+          onChange={(e) => setNote(e.target.value)} onBlur={() => { typing.current = false; saveNote(); }} />
       </div>
       {err && <div className="note" style={{ color: "var(--red)", marginTop: 6 }}>{err}</div>}
     </div>
@@ -4655,7 +4761,7 @@ function birthdayText(dob, fromISO) {
 // guardians, this mirrors it) or the privacy line, and the coach's Ratings card.
 // The Family card also carries the player's own email when they have their
 // own login, and a player signed in as themselves is asked "Are you playing?".
-function PlayerScreen({ data, p, next, persist, patchLocal, isCoach, viewer, me, setModal }) {
+function PlayerScreen({ data, p, next, persist, patchLocal, isCoach, viewer, me, setModal, queueFor }) {
   const todayISO = isoLocal(new Date());
   const ownIds = ownPlayers(data, { isCoach, me, viewer }).map(x => x.id);
   const own = ownIds.includes(p.id);
@@ -4772,7 +4878,7 @@ function PlayerScreen({ data, p, next, persist, patchLocal, isCoach, viewer, me,
       <div className="privacy">Contact details are only shown to the family and the coaches.</div>
     )}
 
-    {isCoach && <RatingsCard player={p} patchLocal={patchLocal} />}
+    {isCoach && <RatingsCard player={p} patchLocal={patchLocal} queueFor={queueFor} />}
   </>);
 }
 

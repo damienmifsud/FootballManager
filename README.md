@@ -91,7 +91,9 @@ its own database: a change goes there first and is tried out, and only then reac
 real site. Set with `APP_ENV=development`, it shows a strip across the top of every page
 ("Development site, for testing…") and **sends no emails about the schedule**, whatever
 email settings it has (`lib/siteEnv.js`), so settings copied over from the real site
-can't message families. Sign-in links are the only emails it sends.
+can't message families. Sign-in links are the only emails it sends, and a copy of a
+public-site register interest entry to you if you set that up (see "FootballMGR's own
+address"); that copy's subject starts "[Development site]".
 
 Setting it up, once:
 
@@ -183,6 +185,59 @@ families are told.
 A phone asks for the manifest (`/manifest.webmanifest`) and the icons (`/icons/…`) without
 signing in, so both can be read signed out. They show only what the sign-in page already
 shows: the site's name and crest. The full name is also the page title.
+
+---
+
+## FootballMGR's own address (www.footballmgr.au)
+
+At `www.footballmgr.au` (and `footballmgr.au`, which Render sends to www), `/` is the
+public site's overview. With it are six pages, one for each side of a team:
+`/for/clubs`, `/for/teams`, `/for/coaches`, `/for/managers`, `/for/parents` and
+`/for/players`. (Not `/teams`, which is the app's My teams page.) Anyone can open them,
+and they show no team's data, only demo phones. The overview is also at `/welcome` on
+every address, and the `/for` pages open on every address too. So on a development site,
+look at `/welcome`. Every other page at www still needs signing in, as anywhere else.
+
+**Built from the design canvas.** The pages come from the canvas "FootballMGR public
+site", exported into `design/public-site-2026-12`. `scripts/public-site/convert.mjs`
+turns each artboard into `components/site`, word for word, and its first lines say how
+to run it again when the canvas changes. Don't edit the generated files by hand. The
+phones work as they do on the canvas: each runs the canvas component's own logic, with
+its demo data, and answers taps (Who's in, the planner, the Ask questions, the kit picker).
+Nothing a visitor does on a phone is saved or sent.
+The **register interest** form sends each entry to `/api/register-interest`
+(`lib/registerInterest.js`). The site keeps it (in the app's own database, the newest
+5,000) and emails a copy, and only then tells the visitor "You're on the list". If it can
+be neither kept nor emailed, the form says it didn't go through and keeps what was
+typed. To get the copies, set:
+- `REGISTER_INTEREST_EMAILS`: who gets them (comma-separated). A reply goes straight to
+  the person who registered.
+- `RESEND_API_KEY`, and `NOTIFY_FROM` for the sender (an address on a domain verified
+  in Resend, like `FootballMGR <hello@footballmgr.au>`), as for the change emails.
+
+Without them, entries are still kept. The super admin downloads every entry as a
+spreadsheet at `/api/register-interest` on the address they sign in at. One address can
+send 5 entries in 10 minutes, and at most 100 copies are emailed a day; entries past that
+are still kept. There's no Privacy Policy page yet: the form's fine print says what an
+entry is used for.
+
+**Prices stay off** until the server has `SHOW_PRICING=1`. Without it, every page shows
+its "coming soon" copy, and the priced copy isn't in the page at all. Set it and restart
+the server (no code change) to show the prices.
+
+**Search engines** may index `www.footballmgr.au` only. Its `/robots.txt` lets them in
+and names `/sitemap.xml`. A development site or a club's address turns them away, and
+its pages say `noindex`. A shared link shows the page's title and description over the
+logo tile (`/share.png`). There are no analytics.
+
+**Signing in works from either address.** Sign-in always finishes at `AUTH_URL`'s
+address (on the real site, `olympicfc.footballmgr.au`), so someone who signs in at
+`www.footballmgr.au/login` lands in their team at the club's address, exactly as if they
+had started there. For Google and Microsoft that needs the one-time checks a sign-in
+leaves in cookies to reach the club's address, so when `AUTH_URL` is a `footballmgr.au`
+address they are kept for the whole domain (`lib/authCookies.js`). The sign-in itself
+(the session cookie) stays with the club's address, as before: someone signed in there
+who opens www sees the public site, and **Sign in** there finishes in their team.
 
 ---
 
@@ -1117,6 +1172,51 @@ beside when to arrive), in its WhatsApp message, on the match day pitch, and in 
 A team with no kit set shows none, unless the coach gave a game its own.
 
 ---
+
+## Saving on a slow connection
+
+Some screens save on every tap. Each sends one save at a time for each thing saved, so
+an answer to an older save never puts back a newer tap:
+
+- **Parents can see, a player's ratings and coach note, and the game plan** use
+  `lib/saveQueue.js`. A change made while a save is out shows at once, waits, and goes
+  next with the newest of everything. If a save fails while a newer one waits, what it
+  carried (a note behind a rating, a keeper change behind a plan) goes with the newer
+  one. A save with no answer after 15 seconds counts as failed. Only the last answer is
+  shown: a failure puts back what the server last kept and says so (for the game plan,
+  see below). A coach note that was not kept stays in the box, even if the player's
+  screen is left and opened again, and goes with the next rating, when the box is
+  tapped in and out of again, or when the player's screen is left.
+- **Match format** has its own queue that works the same way, except that it waits half
+  a second before sending and has no 15-second limit.
+- **Competition squads** also sends one save at a time; a failure puts back what is
+  stored, drops any tick waiting behind it, and says so on the competition.
+
+The planner says **Saved** only once the server has kept the plan. If it has not, the
+header says "Not saved yet. Trying again…" and the plan is sent again after a short
+wait (5 seconds, then longer), with the next edit, or when the planner is closed,
+whichever comes first. A save the server refuses (signed out, no longer allowed, the
+game removed) is not sent again: the header says why. While viewing as someone else
+the header says "Read only: not saved". A planner only opened, with nothing changed,
+never sends its plan again and says nothing if that save fails, so a phone that only
+looks cannot later overwrite the one running the game. While that game's planner is
+open, the page leaves the plan alone unless the server refused it; if the save made on
+closing fails too, the page says so and only that game's plan goes back to the last one
+kept. If another game's planner is open by then, the message waits until it is closed.
+
+The team form in Club admin keeps nothing until Save changes or Create team is tapped
+(Rotate calendar key, in the form, acts at once). While that save is out the form is
+locked, Cancel included (what has been sent can't be taken back), and no other team can
+be opened, edited or removed. After 20 seconds it says it is still waiting for the
+server. Save waits for a new logo that is still being fitted or fetched from the club's
+site, and says so. A failed save is said just above the form's buttons, with the form
+left as it was typed; other failures, such as removing a team, are said at the top by
+the team rows. With changes in the form, or a new logo on its way, Edit on a team
+(another, or the same one, which starts the form again) and Open ask before throwing
+them away; the team's own logo loading after the form opens, and reading a saved link
+again, are not changes. Cancel throws them away without asking, and so, for now, do the
+other ways off the page: the back arrow, the League page, View as, Sign out, the
+phone's back gesture and reloading.
 
 ## Honest limits (unchanged by going to a website)
 

@@ -1,0 +1,142 @@
+<!doctype html>
+<meta charset="utf-8"><style data-dc-design-system-vars>@layer{:root{--pitch:#c8102e;--pitch-d:#7a0a1b;--lime:#ffffff;--ink:#1a1012;--muted:#6b5a5d;--paper:#f4f4f3;--card:#ffffff;--soft:#f1edee;--line:#e7e3e3;--win:#1e9e57;--red:#e5484d;--draw:#9aa3a6;--amber:#f6a623;--whatsapp:#25d366;--board-1:#2a0810;--board-2:#120406;--board-line:#45121d;--nav-bg:#18080cf2;--pos-gk-bg:#fff1da;--pos-gk-fg:#b3760a;--pos-def-bg:#e6f0ff;--pos-def-fg:#2563a8;--pos-mid-bg:#e6f6ec;--pos-mid-fg:#1f8a4c;--pos-fwd-bg:#ffe6e6;--pos-fwd-fg:#c0393d;--pitch-tint:#fdeaec;--amber-tint:#fff1da;--red-tint:#fdecec;--win-tint:#e6f6ec;--ev-game:#c8102e;--ev-training:#f6a623;--ev-event:#2563a8;--ev-birthday:#d6409f;--surface-page:#f4f4f3;--surface-card:#ffffff;--surface-inset:#f1edee;--text-body:#1a1012;--text-muted:#6b5a5d;--border-hairline:#e7e3e3;--accent:#c8102e;--accent-deep:#7a0a1b;--shadow-card:0 1px 2px rgba(10, 30, 18, 0.04);--shadow-nav:0 10px 30px rgba(20, 6, 10, 0.4);--shadow-crest:drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));--disp-hero:30px;--disp-score-lg:44px;--disp-stat:24px;--disp-score:20px;--disp-row:17px;--sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:20px;--sp-6:24px;--page-max:560px;--page-pad:16px;--nav-clearance:92px;--r-card:18px;--r-card-sm:16px;--r-hero:20px;--r-sheet:22px;--r-stat:14px;--r-btn:13px;--r-badge:12px;--r-input:11px;--r-icon:10px;--r-tag:6px;--r-chip:999px;--hit-min:44px;--ease-pop:cubic-bezier(0.2, 0.8, 0.2, 1);--dur-fast:0.18s;--dur-rise:0.26s;--header-grad:linear-gradient(160deg, #C8102E 0%, #7A0A1B 100%);--board-grad:linear-gradient(155deg, #2a0810, #120406);--page-glow:radial-gradient(circle at 50% 0, rgba(200, 16, 46, 0.06), transparent 60%);--text-md:15px;--text-sm:13px;--text-xs:12px;--text-2xs:11px;--label-tracking:0.14em;--label-weight:700;--leading-tight:1;--leading-body:1.5;--font-display:'Anton', 'Arial Narrow', sans-serif;--font-body:'DM Sans', system-ui, sans-serif;--font-mono:'DM Mono', ui-monospace, monospace;}}</style>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<title>Ratings and notes, working</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+<link rel="stylesheet" href="ds/olympicfcteamhubdesignsystem_40e7e1/tokens.css">
+<link rel="stylesheet" href="app.css">
+<script src="ds/olympicfcteamhubdesignsystem_40e7e1/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600;700&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=DM+Mono:wght@500&amp;family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700;9..40,800&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="fm-demo">
+<figure class="fm-phone" aria-label="A player's page as the coach sees it: coaches-only ratings and a coach note, working" style="zoom:var(--fm-ps,{{ scale }})">
+<div class="fm-bezel">
+<div class="fm-screen">
+<div class="fqd demo">
+<header class="head">
+<button type="button" class="backbtn" aria-label="Back" onClick="{{ notHere }}"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="chevron-left" size="18"></x-import></button>
+<div class="hbody"><div class="hname sub">Mia Kovac</div><div class="hkick">#8 · MID</div></div>
+<button type="button" class="hatchip" aria-label="Viewing as" onClick="{{ notHere }}">Head coach</button>
+</header>
+<div class="scr" ref="{{ setScr }}">
+<div class="wrap">
+<div class="card phero">
+<button type="button" class="mh-edit ph-edit" onClick="{{ notHere }}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>Edit</button>
+<div class="ph-num">8</div>
+<div class="ph-name">Mia Kovac</div>
+<div class="ph-row"><span class="pos-pill lg pos-MID">MID</span></div>
+</div>
+<div class="ptiles-wrap">
+<div class="ptiles">
+<div class="ptile"><div class="v">3</div><div class="k">Goals</div></div>
+<div class="ptile"><div class="v">5</div><div class="k">Games</div></div>
+<div class="ptile"><div class="v">0</div><div class="k">In goal</div></div>
+</div>
+<div class="pt-line">2 assists · 150 minutes</div>
+</div>
+<div class="card preply">
+<div class="label">Round 6 · Sat, 8 May · 08:00</div>
+<div class="gb"><div class="gb-top"><span class="mcrest ph" aria-hidden="true">BR</span><div class="gb-body"><div class="gb-title">vs Bayside Rovers</div><div class="gb-meta">Oakwood Park · Field 2</div></div></div></div>
+<div class="replyrows">
+<div class="replyrow"><span class="avatar">MK</span><div class="rr-body"><div class="rr-name">Is Mia playing?</div><div class="rr-hint">Tap to change</div></div><button type="button" class="rr-btn {{ reply.cls }}" onClick="{{ reply.tap }}">{{ reply.label }}</button></div>
+</div>
+</div>
+<div class="card family">
+<div class="label">Family</div>
+<div class="fam-row"><div class="fam-body"><div class="fam-name">Kate Kovac</div><div class="fam-phone">0491 570 006</div><span class="fam-mail">kate.k@example.com</span></div>
+<button type="button" class="wa-btn" style="border:none;font:inherit;font-weight:800;cursor:pointer" onClick="{{ whatsapp }}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>WhatsApp</button></div>
+</div>
+<div class="card notes" data-mark="ratings">
+<div class="pl-head" style="margin-bottom:4px"><span class="label">Ratings</span><span class="softbadge">Coaches only</span></div>
+<sc-for list="{{ lines }}" as="r" hint-placeholder-count="4">
+<div class="swrow">
+<span style="width:36px;font-weight:800;font-size:12.5px">{{ r.k }}</span>
+<div class="pips">
+<sc-for list="{{ r.pips }}" as="n" hint-placeholder-count="5"><i role="button" tabindex="0" aria-label="{{ n.aria }}" aria-pressed="{{ n.pressed }}" class="pip-dot {{ n.on }} {{ n.pulse }}" onClick="{{ n.tap }}" onKeyDown="{{ n.key }}"></i></sc-for>
+</div>
+<span class="note" style="width:64px;text-align:right;font-weight:700">{{ r.text }}</span>
+</div>
+</sc-for>
+<div class="note" style="margin-top:8px">0 to 5 for each line. Suggest never places a 0.</div>
+<div class="field" style="margin-top:12px;margin-bottom:0">
+<label for="fm-coach-note">Coach note</label>
+<textarea id="fm-coach-note" class="inp" rows="3" maxlength="400" aria-label="Coach note" style="resize:vertical" placeholder="Anything to remember about Mia" value="{{ note }}" onChange="{{ setNote }}"></textarea>
+</div>
+</div>
+</div>
+</div>
+<nav class="nav" aria-label="Main">
+<button type="button" onClick="{{ notHere }}"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="home" size="18"></x-import><span>Home</span></button>
+<button type="button" onClick="{{ notHere }}"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="calendar" size="18"></x-import><span>Calendar</span></button>
+<button type="button" onClick="{{ notHere }}"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="trophy" size="18"></x-import><span>Results</span></button>
+<button type="button" class="active" onClick="{{ notHere }}"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="users" size="18"></x-import><span>Squad</span></button>
+<button type="button" onClick="{{ notHere }}"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="sparkles" size="18"></x-import><span>Ask</span></button>
+</nav>
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}"><div class="toast" role="status">{{ toast }}</div></sc-if>
+</div>
+</div>
+</div>
+</figure>
+<div class="fm-hintrow">
+<div class="fm-hint"><i></i><span>{{ hint }}</span></div>
+<button type="button" class="fm-ctl" onClick="{{ scroll.go }}">{{ scroll.label }}</button>
+<sc-if value="{{ changed }}" hint-placeholder-val="{{ false }}"><button type="button" class="fm-ctl" onClick="{{ reset }}">Start again</button></sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"scale":{"editor":"float","default":1,"min":0.4,"max":1,"step":0.02},"$preview":{"width":410,"height":990}}'>
+const START = { GK: 2, DEF: 3, MID: 5, FWD: 4 };
+const NOTE = 'Great first touch. Working on calling for the ball. Happiest on the left.';
+class Component extends DCLogic {
+  componentWillUnmount() { clearTimeout(this._tt); if (this._io) this._io.disconnect(); }
+  toast(text) { clearTimeout(this._tt); this.setState({ toast: text }); this._tt = setTimeout(() => this.setState({ toast: '' }), 2600); }
+  whenSeen(node, fn) {
+    if (typeof IntersectionObserver === 'undefined') { fn(); return; }
+    this._io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { this._io.disconnect(); fn(); } }, { threshold: 0.05 });
+    this._io.observe(node);
+  }
+  toRatings(instant) {
+    setTimeout(() => {
+      const scr = this._scr; const el = scr && scr.querySelector('[data-mark="ratings"]'); if (!el) return;
+      if (instant) { scr.style.scrollBehavior = 'auto'; setTimeout(() => { scr.style.scrollBehavior = ''; }, 200); }
+      let y = 0, n = el; while (n && n !== scr) { y += n.offsetTop; n = n.offsetParent; }
+      scr.scrollTop = Math.max(0, y - 150);
+    }, 60);
+  }
+  renderVals() {
+    const s = this.state || {};
+    const ratings = Object.assign({}, START, s.ratings || {});
+    const down = s.down !== undefined ? s.down : true;
+    const setRating = (k, n) => this.setState({ ratings: Object.assign({}, s.ratings || {}, { [k]: ratings[k] === n ? 0 : n }) });
+    const reply = s.reply !== undefined ? s.reply : 'in';
+    return {
+      lines: ['GK', 'DEF', 'MID', 'FWD'].map((k) => ({ k, text: String(ratings[k]),
+        pips: [1, 2, 3, 4, 5].map((n) => ({ on: ratings[k] >= n ? 'on' : '', pulse: !s.ratings && k === 'GK' && n === 4 ? 'fm-pulse' : '', aria: k + ' ' + n, pressed: ratings[k] === n ? 'true' : 'false',
+          tap: () => setRating(k, n), key: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setRating(k, n); } } })) })),
+      note: s.note !== undefined ? s.note : NOTE, setNote: (e) => this.setState({ note: e.target.value }),
+      reply: { cls: reply || '', label: reply === 'in' ? 'In' : reply === 'out' ? 'Out' : 'Reply',
+        tap: () => { const next = reply === 'in' ? 'out' : reply === 'out' ? null : 'in'; this.setState({ reply: next }); this.toast(next === 'in' ? "Mia's in for Saturday" : next === 'out' ? "Mia's out for Saturday" : "Mia's reply cleared"); } },
+      whatsapp: () => this.toast('In the app, this opens WhatsApp with Kate'),
+      notHere: () => this.toast("That's in the app, not in this demo"), hasToast: !!s.toast, toast: s.toast || '',
+      hint: s.ratings ? 'Families never see these. Type in the coach note too' : 'Try it: tap a dot to change a rating',
+      scroll: { label: down ? 'Back to top' : 'Scroll down', go: () => { if (down) { if (this._scr) this._scr.scrollTop = 0; } else this.toRatings(false); this.setState({ down: !down }); } },
+      changed: !!(s.ratings || s.note !== undefined || s.reply !== undefined),
+      reset: () => { this.setState({ ratings: undefined, note: undefined, reply: undefined, down: undefined, toast: '' }); this.toRatings(true); },
+      setScr: (el) => { if (!el) return; this._scr = el; if (!this._framed) { this._framed = true; this.whenSeen(el, () => this.toRatings(true)); } }
+    };
+  }
+}
+</script>
+</body>
+</html>

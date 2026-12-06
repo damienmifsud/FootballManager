@@ -1,11 +1,27 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import DashboardHost from "@/components/DashboardHost";
+import SitePage from "@/components/site/SitePage";
 import { resolveTeamSlug, hasChoice } from "@/lib/hats";
+import { isMainSite, hostFrom } from "@/lib/siteIdentity";
+import { OVERVIEW, metadataForPage } from "@/lib/publicSite";
 
 const AUTH_ON = !!process.env.AUTH_SECRET;
 
+// On FootballMGR's own address "/" is the public site's overview, with its own
+// title, description and share card. A team's "/" keeps the site's (app/layout.jsx).
+export async function generateMetadata() {
+  const host = hostFrom(await headers());
+  return isMainSite(host) ? metadataForPage(OVERVIEW, { host }) : {};
+}
+
 export default async function Page() {
+  // FootballMGR's own address (www.footballmgr.au) is the public site's
+  // overview (components/site), which the gate lets through to anyone
+  // (lib/access.js). A team lives at its club's address.
+  const host = hostFrom(await headers());
+  if (isMainSite(host)) return <SitePage page={OVERVIEW} host={host} />;
+
   // Legacy team-code mode: middleware already gated entry; just show the dashboard.
   if (!AUTH_ON) return <DashboardHost />;
 
