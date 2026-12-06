@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { siteIdentity, hostFrom, manifestFor, metadataFor, iconSpec, ICON_NAMES, PAPER, DESCRIPTION } from "@/lib/siteIdentity";
+import { siteIdentity, hostFrom, manifestFor, metadataFor, iconSpec, ICON_NAMES, PAPER, DESCRIPTION, isMainSite } from "@/lib/siteIdentity";
 import { CLUBS, clubByKey } from "@/lib/clubs";
 
 // Who a site is on a phone's home screen: a club's own site carries the club's
@@ -225,5 +225,22 @@ describe("iconSpec", () => {
       expect(iconSpec(product, name), String(name)).toBeNull();
     }
     expect(iconSpec(null, "icon-192.png")).toBeNull();
+  });
+});
+
+// Where "/" is FootballMGR's page about the service, not a team's. The address
+// alone decides: SITE_CLUB can't put a development site's team out of reach.
+describe("isMainSite", () => {
+  it("is footballmgr.au and www.footballmgr.au, however they are written", () => {
+    for (const host of ["www.footballmgr.au", "footballmgr.au", "WWW.FootballMGR.au", "www.footballmgr.au:443", " www.footballmgr.au. "]) {
+      expect(isMainSite(host), host).toBe(true);
+    }
+  });
+
+  it("is no club's address, no development site and nothing that only looks like it", () => {
+    for (const host of [
+      "olympicfc.footballmgr.au", "www.olympicfc.footballmgr.au", "a.www.footballmgr.au", "wwwfootballmgr.au", "www.footballmgr.au.evil.com",
+      "footballmgr.au.evil.com", "www.footballmgr.com", "team-dashboard.onrender.com", "team-dashboard-dev.onrender.com", "localhost:3000", "", undefined
+    ]) expect(isMainSite(host), String(host)).toBe(false);
   });
 });
