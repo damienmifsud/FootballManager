@@ -901,8 +901,9 @@ describe("Match day card (D2)", () => {
       const fresh = freshOf(doc, score);
       fetch.mockImplementation(async (url) => (String(url).includes("/api/data") ? { ok: true, json: async () => fresh } : notData));
     };
-    const openLive = async (doc) => {
-      storage.get.mockResolvedValue({ value: JSON.stringify(doc) });
+    // team: the team the page loaded, as the server named it (lib/clientStorage).
+    const openLive = async (doc, team) => {
+      storage.get.mockResolvedValue({ value: JSON.stringify(doc), ...(team ? { team } : {}) });
       const { container } = render(<App />);
       await waitForLoaded();
       fireEvent.click(screen.getByText("Results"));
@@ -940,6 +941,34 @@ describe("Match day card (D2)", () => {
         vi.setSystemTime(today);
         delete document.visibilityState;
       }
+    });
+
+    it("an answer for another team is never taken: another tab may have switched teams", async () => {
+      // This page loaded team "a". Another tab has since opened team "b" (My
+      // teams sets the browser's team cookie), so the refresh answers with
+      // team b's document: none of its players, squads or plans may join
+      // this page's.
+      const doc = makeData({ players, fixtures: [fixture({ plan })] });
+      const other = {
+        ...makeData({ team: { name: "Other FC" }, players: [{ id: "q1", name: "Zara Quinn", number: 4, position: "MID" }], fixtures: [fixture({ id: "g7", opponent: "Souths" })] }),
+        competitionSquads: { k3x9: ["q1"] }
+      };
+      let team = "b";
+      fetch.mockImplementation(async (url) => {
+        if (!String(url).includes("/api/data")) return notData;
+        const body = team === "a" ? freshOf(doc, { us: 3, them: 0 }) : other;
+        return { ok: true, headers: new Headers({ "X-Team-Slug": team }), json: async () => body };
+      });
+      const bench = () => screen.getByText("Bench:").parentElement.textContent;
+      await openLive(doc, "a");
+      await waitFor(() => expect(dataCalls()).toBe(1));
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(bench()).toBe("Bench: Milo");
+      expect(screen.getByLabelText(/^Score: .* 0, .* 0$/)).toBeTruthy();
+      team = "a"; // the browser is back on this page's team
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(await screen.findByLabelText(/^Score: .* 3, .* 0$/)).toBeTruthy();
+      expect(bench()).toBe("Bench: Milo");
     });
 
     it("an older answer never replaces a newer one, and a failed one changes nothing", async () => {

@@ -100,6 +100,27 @@ describe("account mode (AUTH_SECRET set)", () => {
       expect(teamBySlug).toHaveBeenCalledWith("b");
     });
 
+    it("names the team it answers for in X-Team-Slug, with a document or without one", async () => {
+      // The cookie can be changed by another tab, so a page tells by this
+      // header whether an answer is for the team it loaded.
+      auth.mockResolvedValue({ user: { email: "mum@x.com" } });
+      membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", role: "parent", playerId: "p1" }, { teamSlug: "b", role: "parent", playerId: "p2" }] });
+      teamBySlug.mockReturnValue({ slug: "b" });
+      getData.mockResolvedValue({ team: { name: "B" } });
+      const { GET } = await loadRoute({ authOn: true });
+      const res = await GET(fakeRequest({ cookies: { team_slug: "b" } }));
+      expect(res.headers.get("X-Team-Slug")).toBe("b");
+      expect(await res.json()).toEqual({ team: { name: "B" } }); // the document itself is unchanged
+      teamBySlug.mockReturnValue({ slug: "a" });
+      getData.mockResolvedValue(null);
+      const empty = await GET(fakeRequest({ cookies: { team_slug: "a" } }));
+      expect(await empty.json()).toBeNull();
+      expect(empty.headers.get("X-Team-Slug")).toBe("a");
+      // An error names no team.
+      auth.mockResolvedValue(null);
+      expect((await GET(fakeRequest())).headers.get("X-Team-Slug")).toBeNull();
+    });
+
     it("409s (pick a team) when the caller has several teams and no usable team_slug cookie", async () => {
       auth.mockResolvedValue({ user: { email: "mum@x.com" } });
       membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", role: "parent", playerId: "p1" }, { teamSlug: "b", role: "parent", playerId: "p2" }] });
@@ -271,6 +292,7 @@ describe("legacy team-code mode (no AUTH_SECRET)", () => {
     const res = await GET(fakeRequest({ headers: { cookie: "site_auth=team-code" } }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ team: { name: "A" } });
+    expect(res.headers.get("X-Team-Slug")).toBe("a"); // the team the code opens
     expect(auth).not.toHaveBeenCalled(); // never touches the session machinery
   });
 
