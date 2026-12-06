@@ -27,7 +27,9 @@
       reach -Owner's mailbox.
    4. Prints the settings for Render.
 
-  Nothing changes until both sign-ins are done and everything is checked. The
+  Nothing changes until both sign-ins are done and what's there already is
+  checked: who has the address, and what the app may do already. Step 3's
+  check with Exchange comes after the changes, as it checks them. The
   sign-ins are kept in memory only, and end with the script. The first time,
   Microsoft asks you to let "Microsoft Graph Command Line Tools" manage app
   registrations for you: that consent stays on your account afterwards (see it
@@ -72,6 +74,9 @@ $PSDefaultParameterValues = @{
 # Exchange's names for what the script makes, after the app, so a second app
 # gets its own. The first app's keep the names they were made with.
 $named = if ($AppName -eq "FootballMGR server") { "FootballMGR" } else { $AppName }
+if ($named -eq "FootballMGR" -and $AppName -ne "FootballMGR server") {
+  throw "-AppName '$AppName' would give it the first app's names in Exchange ('FootballMGR mailbox' and 'FootballMGR mailbox only'), so it would share that app's mailbox. Pick another name, such as 'FootballMGR dev'."
+}
 $MailboxName = "$named mailbox"
 $ScopeName = "$named mailbox only"
 $AssignmentName = "$AppName sends from its mailbox"
@@ -83,7 +88,7 @@ function Say([string]$text) { Write-Host "-> $text" -ForegroundColor Cyan }
 # ' in it doubled, as both need.
 function Quote([string]$value) { "'" + $value.Replace("'", "''") + "'" }
 # What an error says: the exception's message, and the body of a web answer.
-function Words($failure) { "$($failure.Exception.Message) $($failure.ErrorDetails.Message)" }
+function Words($failure) { "$($failure.Exception.Message) $($failure.ErrorDetails.Message)".Trim() }
 # What a Get- cmdlet finds, or nothing when there's nothing to find. Any other
 # error (a lost connection, a missing permission) stops the script, so it's
 # never taken for "not there".
@@ -125,10 +130,16 @@ function Complete-SignIn($signIn) {
       return $token
     } catch {
       $failure = $_
-      $why = try { ($failure.ErrorDetails.Message | ConvertFrom-Json).error } catch { $null }
+      $answer = try { $failure.ErrorDetails.Message | ConvertFrom-Json } catch { $null }
+      $why = $answer.error
       if ($why -eq "slow_down") { $signIn.Wait += 5 }
       elseif ($why -eq "expired_token") { $signIn.Until = Get-Date }
-      elseif ($why -ne "authorization_pending") { throw "The $($signIn.Service) sign-in didn't work: $(if ($why) { $why } else { $failure.Exception.Message })" }
+      elseif ($why -ne "authorization_pending") {
+        # Microsoft's own words, with its AADSTS number, say why.
+        $words = if ($answer.error_description) { $answer.error_description } elseif ($why) { $why } else { $failure.Exception.Message }
+        $hint = if ("$words" -match "AADSTS53003|Conditional Access") { " If your organisation's Conditional Access blocks signing in with a code, see the README's 'Email from Microsoft 365'." } else { "" }
+        throw "The $($signIn.Service) sign-in didn't work: $words$hint"
+      }
     }
     if ((Get-Date) -ge $signIn.Until) { throw "The $($signIn.Service) code ran out before its sign-in was done. Run this again." }
     if ((Get-Date) -ge $nudge) {
@@ -138,11 +149,19 @@ function Complete-SignIn($signIn) {
     Start-Sleep -Seconds $signIn.Wait
   }
 }
-# What a token says about itself: its organisation (tid) and who signed in.
+# What a token says about itself: its organisation (tid) and who signed in
+# (upn, oid), or nothing if it can't be read. Microsoft doesn't promise what
+# its tokens hold, so one that doesn't say stops the script (Unreadable)
+# before anything changes, rather than letting it go on without.
 function Read-Token([string]$token) {
-  $part = $token.Split(".")[1].Replace("-", "+").Replace("_", "/")
-  $part += "=" * ((4 - $part.Length % 4) % 4)
-  [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($part)) | ConvertFrom-Json
+  try {
+    $part = $token.Split(".")[1].Replace("-", "+").Replace("_", "/")
+    $part += "=" * ((4 - $part.Length % 4) % 4)
+    [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($part)) | ConvertFrom-Json
+  } catch { $null }
+}
+function Unreadable([string]$service) {
+  "The $service sign-in worked, but this script can't tell from it which organisation and account it's for (Microsoft doesn't promise what its sign-ins hold). Nothing has changed: the script needs updating to find that out another way."
 }
 # Microsoft Graph, with the Entra sign-in. Bodies go as UTF-8, which Windows
 # PowerShell does only when the content type says so.
@@ -156,12 +175,54 @@ $NotThereYet = "404|Not ?Found|does not exist|does not reference a valid applica
 # Exchange Online answers some properties as text ("True", "False"), so this
 # script compares them as text: the text "False" would count as true.
 
+# The recipients an Exchange filter finds. Exchange Online's Get-Recipient
+# leaves Microsoft 365 groups out unless it's asked for them, so they're asked
+# for too: a group's address can't go on a mailbox either.
+function Find-Recipients([string]$filter, [int]$size) {
+  $found = [ordered]@{}
+  foreach ($r in @(Get-Recipient -Filter $filter -ResultSize $size) + @(Get-Recipient -RecipientTypeDetails GroupMailbox -Filter $filter -ResultSize $size)) {
+    if (-not $r) { continue }
+    # One that's in both answers counts once.
+    $key = if ("$($r.Guid)") { "$($r.Guid)" } else { "#$($found.Count)" }
+    $found[$key] = $r
+  }
+  @($found.Values)
+}
+function Find-Holders { Find-Recipients "EmailAddresses -eq $(Quote $Mailbox)" 2 }
+# Whether a recipient is the shared mailbox this script makes for -Mailbox.
+function Test-SiteMailbox($r) {
+  $r -and "$($r.Name)" -eq $MailboxName -and "$($r.RecipientTypeDetails)" -eq "SharedMailbox" -and "$($r.PrimarySmtpAddress)" -eq $Mailbox
+}
+# Makes that mailbox. If Exchange made it but its answer was lost (Exchange's
+# module sends a call again after a timeout, and the second finds the address
+# taken by the mailbox the first made), the mailbox that's there counts.
+function New-SiteMailbox {
+  try { New-Mailbox -Shared -Name $MailboxName -DisplayName $DisplayName -PrimarySmtpAddress $Mailbox | Out-Null } catch {
+    $failure = $_
+    $holders = @(try { Find-Holders } catch { })
+    if ($holders.Count -eq 1 -and (Test-SiteMailbox $holders[0])) { return }
+    throw $failure
+  }
+}
+# Where -Mailbox is now, in words, for when moving it was stopped part way.
+function Get-AddressNow {
+  try { $holders = @(Find-Holders) } catch {
+    return "Where it is now couldn't be looked up ($(Words $_)). Look for it in the Exchange admin center (Recipients). If it's on no mailbox, add it back as an alias of $Owner there, or run this again with -NewAddress."
+  }
+  if (-not $holders.Count) { return "It's on no mailbox now: add it back as an alias of $Owner in the Exchange admin center, or run this again with -NewAddress." }
+  $holder = $holders[0]
+  $ownerId = "$($ownerMailbox.ExternalDirectoryObjectId)"
+  if ($holders.Count -eq 1 -and (Test-SiteMailbox $holder)) { return "It's on the new shared mailbox, which isn't set up yet: run this again to finish." }
+  if ($holders.Count -eq 1 -and $ownerId -and "$($holder.ExternalDirectoryObjectId)" -eq $ownerId) { return "It's still an alias on $Owner's mailbox, as before." }
+  "It's on $(($holders | ForEach-Object { "$($_.DisplayName) ($($_.RecipientTypeDetails))" }) -join ' and ') now."
+}
+
 # Who has -Mailbox now: "shared" (it's the shared mailbox already), "alias" (an
 # alias on -Owner's mailbox, to move) or "new" (nobody's). Stops if it's anyone
 # else's, or if it's new while -Owner has another address on its domain, which
 # is most likely the one that was meant, unless -NewAddress says it's new.
 function Get-AddressState($ownerMailbox) {
-  $holders = @(Get-Recipient -Filter "EmailAddresses -eq $(Quote $Mailbox)" -ResultSize 2)
+  $holders = @(Find-Holders)
   if ($holders.Count -gt 1) { throw "$Mailbox is on more than one recipient. Sort that out, then run this again." }
   $holder = $holders | Select-Object -First 1
   if ($holder) {
@@ -235,12 +296,13 @@ $entraSignIn = Start-SignIn "Microsoft Entra" "14d82eec-204b-4c2f-b7e8-296a70dab
 
 $exchangeToken = Complete-SignIn $exchangeSignIn
 $signedIn = Read-Token $exchangeToken
-$tenantId = $signedIn.tid
-$admin = if ($signedIn.upn) { $signedIn.upn } else { $signedIn.unique_name }
+$tenantId = "$($signedIn.tid)"
+$admin = if ($signedIn.upn) { "$($signedIn.upn)" } else { "$($signedIn.unique_name)" }
+if (-not $tenantId -or -not $admin) { throw (Unreadable "Exchange Online") }
 
 # From here on the script is connected to Exchange Online, and it disconnects
 # however it ends: done, stopped by an error, or stopped with Ctrl+C.
-$moved = $false     # whether -Mailbox has come off -Owner's mailbox and isn't on the new one yet
+$moving = $false    # whether -Mailbox may be off -Owner's mailbox and not on the new one yet, with nothing said
 $narrowed = $false  # whether what the app may do changed, which Exchange takes time to apply
 try {
   Connect-ExchangeOnline -AccessToken $exchangeToken -UserPrincipalName $admin -ShowBanner:$false
@@ -255,7 +317,7 @@ try {
   Say "Checked the address: $(@{ shared = 'it is the shared mailbox already'; alias = "an alias on $Owner's mailbox, to move"; new = 'new' }[$address])"
   if ($address -ne "shared") {
     # The mailbox's Name has to be free, or it can't be made.
-    $nameTaken = @(Get-Recipient -Filter "Name -eq $(Quote $MailboxName)" -ResultSize 1) | Select-Object -First 1
+    $nameTaken = @(Find-Recipients "Name -eq $(Quote $MailboxName)" 1) | Select-Object -First 1
     if ($nameTaken) {
       throw "Something is already called '$MailboxName': $($nameTaken.DisplayName) ($($nameTaken.PrimarySmtpAddress), $($nameTaken.RecipientTypeDetails)), so the mailbox for $Mailbox can't take that name. If that's the site's mailbox, run this with -Mailbox $($nameTaken.PrimarySmtpAddress) instead. Otherwise rename it (Set-Mailbox -Identity $(Quote "$($nameTaken.PrimarySmtpAddress)") -Name <a new name>), then run this again."
     }
@@ -263,7 +325,8 @@ try {
 
   $graphToken = Complete-SignIn $entraSignIn
   $entraAdmin = Read-Token $graphToken
-  if ($entraAdmin.tid -ne $tenantId) { throw "The two sign-ins were to different Microsoft 365 organisations. Run this again, and sign in to the same one both times." }
+  if (-not "$($entraAdmin.tid)" -or -not "$($entraAdmin.oid)") { throw (Unreadable "Microsoft Entra") }
+  if ("$($entraAdmin.tid)" -ne $tenantId) { throw "The two sign-ins were to different Microsoft 365 organisations. Run this again, and sign in to the same one both times." }
 
   # The app registration, if it's there.
   $apps = @((Graph GET "/applications?`$filter=$([uri]::EscapeDataString("displayName eq $(Quote $AppName)"))&`$select=id,appId,requiredResourceAccess,passwordCredentials,keyCredentials").value)
@@ -301,6 +364,17 @@ try {
     }
   }
 
+  # Any other role assignment the app has in Exchange lets it do more than send
+  # from its mailbox, which step 3's check would stop on after the changes.
+  # (That check asks Exchange itself, so it also finds what this can't.)
+  if ($assignee) {
+    $extraAssignments = @(Get-AppAssignments | Where-Object { "$($_.Name)" -ne $AssignmentName -and "$($_.Enabled)" -eq "True" })
+    if ($extraAssignments.Count) {
+      $what = ($extraAssignments | ForEach-Object { "'$($_.Name)' ($($_.Role) over '$(if ("$($_.CustomResourceScope)") { $_.CustomResourceScope } else { $_.RecipientWriteScope })')" }) -join ', '
+      throw "Exchange lets '$AppName' do more than send from its mailbox, with the role assignment$(if ($extraAssignments.Count -gt 1) { 's' }) $what. Remove $(if ($extraAssignments.Count -gt 1) { 'them' } else { 'it' }) (Remove-ManagementRoleAssignment), not '$AssignmentName', which is the one it needs. Nothing has changed. Then run this again."
+    }
+  }
+
   # 1. The app registration ----------------------------------------------------
 
   if ($app) {
@@ -308,12 +382,20 @@ try {
     $owners = @((Graph GET "/applications/$($app.id)/owners?`$select=id,displayName,userPrincipalName").value)
     $federated = @((Graph GET "/applications/$($app.id)/federatedIdentityCredentials").value)
     $ends = { param($c) "$(if ($c.displayName) { "'$($c.displayName)', " })ends $(([datetime]$c.endDateTime).ToString('d MMM yyyy'))" }
-    Write-Host "   Owners: $(if ($owners.Count) { ($owners | ForEach-Object { if ($_.userPrincipalName) { $_.userPrincipalName } else { $_.displayName } }) -join ', ' } else { 'none' })"
+    # Graph gives a user's name only to a sign-in that may read users, which
+    # this one may not, so an owner can come back as only an id.
+    $ownerName = { param($o)
+      if ($o.userPrincipalName) { "$($o.userPrincipalName)" }
+      elseif ($o.displayName) { "$($o.displayName)" }
+      elseif ("$($o.id)" -eq "$($entraAdmin.oid)") { "you ($admin)" }
+      else { "the account with object ID $($o.id)" }
+    }
+    Write-Host "   Owners: $(if ($owners.Count) { ($owners | ForEach-Object { & $ownerName $_ }) -join ', ' } else { 'none' })"
     Write-Host "   Client secrets: $(if (@($app.passwordCredentials).Count) { (@($app.passwordCredentials) | ForEach-Object { & $ends $_ }) -join '; ' } else { 'none' })"
     Write-Host "   Certificates: $(if (@($app.keyCredentials).Count) { (@($app.keyCredentials) | ForEach-Object { & $ends $_ }) -join '; ' } else { 'none' })"
     Write-Host "   Federated credentials: $(if ($federated.Count) { ($federated | ForEach-Object { "'$($_.name)' ($($_.issuer))" }) -join '; ' } else { 'none' })"
     $strangers = @($owners | Where-Object { "$($_.id)" -ne "$($entraAdmin.oid)" })
-    if ($strangers.Count) { Write-Warning "'$AppName' is owned by someone other than you ($(($strangers | ForEach-Object { if ($_.userPrincipalName) { $_.userPrincipalName } else { $_.displayName } }) -join ', ')). An owner can add secrets to it, and so send as ${Mailbox}: if they shouldn't, remove them under App registrations > $AppName > Owners." }
+    if ($strangers.Count) { Write-Warning "'$AppName' is owned by someone other than you ($(($strangers | ForEach-Object { & $ownerName $_ }) -join ', ')). An owner can add secrets to it, and so send as ${Mailbox}: if they shouldn't, remove them under App registrations > $AppName > Owners." }
   } else {
     Say "Making the app registration '$AppName'"
     $app = Graph POST "/applications" @{
@@ -350,23 +432,25 @@ try {
     if ($address -eq "alias") {
       Say "Moving $Mailbox off $($ownerMailbox.PrimarySmtpAddress), where it's an alias"
       $stored = @($ownerMailbox.EmailAddresses | ForEach-Object { "$_" } | Where-Object { $_ -ieq "smtp:$Mailbox" })
+      # Set before the call: Exchange may take the address off even if this
+      # script is stopped (Ctrl+C) before Exchange answers.
+      $moving = $true
       Set-Mailbox -Identity $Owner -EmailAddresses @{ remove = $stored }
-      $moved = $true
     }
     Say "Making the shared mailbox $Mailbox ('$DisplayName')"
     try {
       # Just after it comes off the alias, the address can take a minute to come free.
-      Retry "The address $Mailbox" { New-Mailbox -Shared -Name $MailboxName -DisplayName $DisplayName -PrimarySmtpAddress $Mailbox | Out-Null } "(?i)smtp:$([regex]::Escape($Mailbox))"
-      $moved = $false
+      Retry "The address $Mailbox" { New-SiteMailbox } "(?i)smtp:$([regex]::Escape($Mailbox))"
+      $moving = $false
     } catch {
-      if ($moved) {
+      if ($moving) {
         $failure = $_
         Write-Warning "The shared mailbox couldn't be made, so $Mailbox is going back on $Owner's mailbox."
         try { Set-Mailbox -Identity $Owner -EmailAddresses @{ add = $stored } } catch {
-          $moved = $false
-          throw "The shared mailbox couldn't be made ($(Words $failure)), and putting $Mailbox back on $Owner's mailbox didn't work either ($(Words $_)). It's on no mailbox now: add it back as an alias of $Owner in the Exchange admin center, or run this again with -NewAddress."
+          $moving = $false
+          throw "The shared mailbox couldn't be made ($(Words $failure)), and putting $Mailbox back on $Owner's mailbox didn't work either ($(Words $_)). $(Get-AddressNow)"
         }
-        $moved = $false
+        $moving = $false
       }
       throw
     }
@@ -377,7 +461,7 @@ try {
     Say "Blocking sign-in to $Mailbox's own account: no one signs in to a shared mailbox, they open it from their own"
     Retry "The shared mailbox's account" { Set-Mailbox -Identity $Mailbox -AccountDisabled $true }
   }
-  if ("$($mailboxNow.DisplayName)" -ne $DisplayName) {
+  if ("$($mailboxNow.DisplayName)" -cne $DisplayName) {
     if ($PSBoundParameters.ContainsKey("DisplayName")) {
       Say "Renaming $Mailbox from '$($mailboxNow.DisplayName)' to '$DisplayName', the name its emails come from"
       Set-Mailbox -Identity $Mailbox -DisplayName $DisplayName
@@ -464,9 +548,10 @@ try {
     Write-Warning "What '$AppName' may do changed just now. Exchange takes up to two hours to apply that to the running site, which until then may still do what it could before."
   }
 } finally {
-  if ($moved) {
-    # Stopped (Ctrl+C) between moving the address and making the mailbox.
-    [Console]::Error.WriteLine("$Mailbox came off $Owner's mailbox, and the shared mailbox wasn't made, so it's on no mailbox now. Run this again with -NewAddress to finish, or add it back as an alias of $Owner in the Exchange admin center.")
+  if ($moving) {
+    # Stopped (Ctrl+C, say) while moving the address, before the script could
+    # say where it is: Exchange says now.
+    [Console]::Error.WriteLine("Stopped while moving $Mailbox. $(Get-AddressNow)")
   }
   try { Disconnect-ExchangeOnline -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } catch { }
 }

@@ -341,14 +341,22 @@ domain, the script stops before changing anything, in case one of those was mean
 `-NewAddress` to make it as a new address and leave those where they are.
 
 It signs in twice, to Exchange Online and to Microsoft Entra, each time with a code
-entered at microsoft.com/devicelogin on any device within 15 minutes, and changes
-nothing until both are done and everything is checked. The first time, Microsoft asks
-you to let "Microsoft Graph Command Line Tools" manage app registrations for you: that
-consent stays on your account (under Enterprise applications in the Microsoft Entra
-admin center) and gives the site nothing. It is safe to run again: each step looks
-first, and changes only what isn't right. A second app (a development site's own, say)
-gets its own mailbox and permission: run the script with `-AppName "<its name>"` and
-that mailbox's `-Mailbox`.
+entered at microsoft.com/devicelogin on any device within 15 minutes. Nothing changes
+until both are done and what's there already is checked: who has the address, and what
+the app may do already. (Its last check, with Exchange, comes after the changes, as it
+checks them.) If your organisation's Conditional Access blocks signing in with a code,
+as Microsoft's own policy "Block device code flow" does once it's on, the sign-in stops
+with Microsoft's reason (AADSTS53003): leave yourself out of that policy while you run
+the script (Microsoft Entra admin center, Conditional Access), then put yourself back.
+
+The first time, Microsoft asks you to let "Microsoft Graph Command Line Tools" manage
+app registrations for you: that consent stays on your account (under Enterprise
+applications in the Microsoft Entra admin center) and gives the site nothing. It is safe
+to run again: each step looks first, and changes only what isn't right. If it's stopped
+while it moves the address off your mailbox, it says where the address is now. A second
+app (a development site's own, say) gets its own mailbox and permission: run the script
+with `-AppName "<its name>"` (not "FootballMGR", which is the first app's) and that
+mailbox's `-Mailbox`.
 
 The script makes no client secret. Make one in the Microsoft Entra admin center
 (Applications, App registrations, FootballMGR server, Certificates & secrets, New client
