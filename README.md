@@ -1120,18 +1120,29 @@ A team with no kit set shows none, unless the coach gave a game its own.
 
 ## Saving on a slow connection
 
-The screens that save on every tap (Team settings' Match format, Parents can see and
-Competition squads, a player's ratings and coach note, and the game plan in the
-planner) send one save at a time for each thing saved. A change made while a save is
-out shows at once, waits, and goes next with the newest of everything, so an answer to
-an older save never puts back a newer tap (`lib/saveQueue.js`). Only the last answer
-is shown: a failure puts back what the server last kept and says so.
+Some screens save on every tap. Each sends one save at a time for each thing saved, so
+an answer to an older save never puts back a newer tap:
+
+- **Parents can see, a player's ratings and coach note, and the game plan** use
+  `lib/saveQueue.js`. A change made while a save is out shows at once, waits, and goes
+  next with the newest of everything. If a save fails while a newer one waits, what it
+  carried (a note behind a rating, a keeper change behind a plan) goes with the newer
+  one. A save with no answer after 15 seconds counts as failed. Only the last answer is
+  shown: a failure puts back what the server last kept and says so. A coach note that
+  was not kept stays in the box; tapping in and out of it sends it again.
+- **Match format** has its own queue that works the same way.
+- **Competition squads** also sends one save at a time; a failure puts back what is
+  stored, drops any tick waiting behind it, and says so on the competition.
 
 The planner says **Saved** only once the server has kept the plan. If it has not, the
-header says "Not saved yet. Trying again…" and the plan is sent again a few seconds
-later, with the next edit, and when the planner is closed. A failed save is only
-reported on the page itself once the planner is closed, and then only that game's plan
-goes back to what was last kept.
+header says "Not saved yet. Trying again…" and the plan is sent again after a short
+wait (5 seconds, then longer), with the next edit, or when the planner is closed,
+whichever comes first. A save the server refuses (signed out, no longer allowed, the
+game removed) is not sent again: the header says why. While viewing as someone else
+the header says "Read only: not saved". While that game's planner is open, the page
+leaves the plan alone; if the save made on closing fails too, the page says so and only
+that game's plan goes back to the last one kept. If another game's planner is open by
+then, the message waits until it is closed.
 
 ## Honest limits (unchanged by going to a website)
 

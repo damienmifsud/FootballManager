@@ -41,11 +41,18 @@ import {
    onSavePlan(fixtureId, plan, gk?) — the third arg is the block-1 keeper's
    id when it differs from fixture.gk (the in-goal duty), so saving a plan
    writes the keeper back to the fixture; it is undefined when unchanged.
-   onSavePlan resolves true once the server has kept the plan and false when
-   it has not: "Saved" shows only then, and a plan that was not kept is said
-   so in the header and sent again, a few seconds later, with the next edit
-   and on closing. It resolves null when nothing here can be saved (viewing
-   as someone, read only): the header says so and nothing is sent again.
+   onSavePlan resolves true once the server has kept the plan: "Saved" shows
+   only then. False when it has not: the header says "Not saved yet. Trying
+   again…" and the plan is sent again after a few seconds (longer each time),
+   with the next edit or on closing, whichever comes first, a keeper change
+   included. A reason when the server refused it (signed out, the game gone):
+   the header says why and it is not sent again until the next edit. Null when
+   nothing here can be saved (viewing as someone): the header says read only.
+   A save the planner made on opening, with no edit, is not sent again if it
+   fails: a phone that only looks must not later overwrite the one running
+   the game. planSaving(fixtureId) says a save for this game is still out
+   (the planner was closed and opened again): the planner then counts what it
+   shows as unsaved and sends it behind that save, so its own answer speaks.
    The Format tab changes this game only; the team default lives in the
    dashboard's Settings tab. Coaches get the full Plan / Time / Game / Format
    tabs; parents get the read-only live Game view.
@@ -61,7 +68,12 @@ import {
 
 /* --------------------------------- app ----------------------------------- */
 
-export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, onOpenPlayer, canSuggest, onSuggest, close }) {
+// A plan that was not kept is sent again after 5 seconds, then 10, 20 and at
+// most every 30.
+const RETRY_FIRST_MS = 5000;
+const RETRY_MAX_MS = 30000;
+
+export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, planSaving, onOpenPlayer, canSuggest, onSuggest, close }) {
   const plan0 = fixture.plan || null;
   // The game's own format, else its competition's, else the team's (lib/planner.js).
   const initialFormat = () => plan0?.format || baseFormat(data, fixture);
@@ -100,7 +112,8 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
   const [sheetAll, setSheetAll] = useState(false);
   const [hintSeen, setHintSeen] = useState(!!plan0?.hintSeen);
   const [savedTick, setSavedTick] = useState(0);
-  const [notSaved, setNotSaved] = useState(false); // the last plan sent was not kept: "retry", or "read only"
+  // The last plan sent was not kept: { why: "retry" | "read only" | "refused", reason? }.
+  const [notSaved, setNotSaved] = useState(null);
   // Persisted-friendly timer: elapsed is the base at anchorTs while running.
   const timerFrom = (t) => (t
     ? { running: !!t.running, elapsed: t.elapsed || 0, anchorTs: t.running ? (t.anchorTs || Date.now()) : null }
@@ -117,9 +130,17 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
   // The last payload the server kept, and the last one sent, as JSON.
   const keptJsonRef = useRef(null);
   const sentJsonRef = useRef(null);
-  // A plan that was not kept is sent again after a short wait.
+  // A plan that was not kept is sent again after a wait that grows each time.
   const retryRef = useRef(null);
+  const retryWaitRef = useRef(RETRY_FIRST_MS);
   const mountedRef = useRef(false);
+  // Block 1's keeper as of the last plan kept, and a keeper change still to
+  // reach the server (its save was not kept), sent with every save until it is.
+  const keptGkRef = useRef(null);
+  const pendingGkRef = useRef(null);
+  // Opened while a save for this game is still out (closed and opened again).
+  const savingAtOpenRef = useRef(undefined);
+  if (savingAtOpenRef.current === undefined) savingAtOpenRef.current = !!(isCoach && planSaving?.(fixture.id));
   // A save that is waiting out its debounce, so closing the planner sends it.
   const pendingSaveRef = useRef(null);
   // What the planner showed when it opened (as JSON), until something is
@@ -251,54 +272,80 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
   useEffect(() => {
     if (!isCoach) return;
     const gkFirst = plan[0]?.GK || "";
-    if (gkBaseRef.current === null) gkBaseRef.current = gkFirst;
+    if (gkBaseRef.current === null) { gkBaseRef.current = gkFirst; keptGkRef.current = gkFirst; }
     const payload = { format, subTimes, assignments: plan, overrides, timer, hintSeen, opposition, shapes, theirShapes, matchLog, score };
     const json = JSON.stringify(payload);
     if (lastSavedRef.current === null) {
-      // First look: what the stored plan would send, key for key.
-      lastSavedRef.current = plan0 ? JSON.stringify({
+      // First look: what the stored plan would send, key for key. Opened with
+      // a save still out, the page's copy may not be what the server has: what
+      // is shown counts as unsaved, and goes behind that save.
+      lastSavedRef.current = plan0 && !savingAtOpenRef.current ? JSON.stringify({
         format: plan0.format, subTimes: plan0.subTimes, assignments: plan0.assignments, overrides: plan0.overrides,
         timer: plan0.timer, hintSeen: plan0.hintSeen, opposition: plan0.opposition, shapes: plan0.shapes,
         theirShapes: plan0.theirShapes, matchLog: plan0.matchLog, score: plan0.score
       }) : "";
       keptJsonRef.current = lastSavedRef.current;
     }
-    if (openJsonRef.current === undefined) openJsonRef.current = json;
+    if (openJsonRef.current === undefined) openJsonRef.current = savingAtOpenRef.current ? null : json;
     const stop = autoStopRef.current;
     if (stop && stop.to === timer) {
       autoStopRef.current = null;
       // Nothing else unsaved when the clock stopped itself: count it as saved.
       if (JSON.stringify({ ...payload, timer: stop.from }) === lastSavedRef.current) lastSavedRef.current = json;
     }
-    if (json === lastSavedRef.current) { pendingSaveRef.current = null; return; }
+    if (json === lastSavedRef.current) {
+      pendingSaveRef.current = null;
+      // Back to the plan the server has: nothing is unsaved any more.
+      if (json === keptJsonRef.current) { clearTimeout(retryRef.current); retryRef.current = null; setNotSaved(null); }
+      return;
+    }
+    // This very plan is waiting to be sent again: a redraw with no edit leaves that be.
+    if (retryRef.current && json === sentJsonRef.current) return;
     const send = () => {
       pendingSaveRef.current = null;
       clearTimeout(retryRef.current);
+      retryRef.current = null;
+      const opening = openJsonRef.current === json; // the save made on opening, with no edit
       openJsonRef.current = null; // from here on, any difference is an edit
       lastSavedRef.current = json;
       sentJsonRef.current = json;
-      const gkBefore = gkBaseRef.current;
       const changed = gkFirst !== gkBaseRef.current;
       gkBaseRef.current = gkFirst;
-      const writeBack = changed && !!gkFirst && !!format.hasGK && gkFirst !== (fixture.gk || "");
+      const writeBack = !!gkFirst && !!format.hasGK && (
+        (changed && gkFirst !== (fixture.gk || "")) || pendingGkRef.current === gkFirst
+      );
       const sent = onSavePlan(fixture.id, { ...payload, updatedAt: Date.now() }, writeBack ? gkFirst : undefined);
       Promise.resolve(sent).then((kept) => {
+        const ok = kept !== false && kept !== null && typeof kept !== "string";
+        // Every plan kept is what the server has now, in the order sent.
+        if (ok) {
+          keptJsonRef.current = json;
+          keptGkRef.current = gkFirst;
+          if (pendingGkRef.current === gkFirst) pendingGkRef.current = null;
+        }
         // Gone, or a newer plan has been sent since: its own answer speaks.
         if (!mountedRef.current || sentJsonRef.current !== json) return;
-        if (kept === null) { setNotSaved("read only"); return; }
-        if (kept !== false) {
-          keptJsonRef.current = json;
-          setNotSaved(false);
+        if (ok) {
+          retryWaitRef.current = RETRY_FIRST_MS;
+          setNotSaved(null);
           setSavedTick((x) => x + 1);
           return;
         }
-        // Not kept: this plan is unsaved again. Say so, and send it again
-        // shortly, or with the next edit, or on closing, whichever is first.
+        // Not kept. A keeper change in it is still to be sent.
         lastSavedRef.current = keptJsonRef.current;
-        gkBaseRef.current = gkBefore;
-        setNotSaved("retry");
+        gkBaseRef.current = keptGkRef.current;
+        if (gkFirst !== keptGkRef.current && format.hasGK) pendingGkRef.current = gkFirst;
+        if (kept === null) { lastSavedRef.current = json; setNotSaved({ why: "read only" }); return; }
+        // The opening save, with no edit: put back quietly, never sent again.
+        if (opening) { openJsonRef.current = json; return; }
+        if (typeof kept === "string") { lastSavedRef.current = json; setNotSaved({ why: "refused", reason: kept }); return; }
+        // Send it again after a wait, or with the next edit, or on closing,
+        // whichever comes first; and say so meanwhile.
+        setNotSaved({ why: "retry" });
         if (!pendingSaveRef.current) pendingSaveRef.current = send;
-        retryRef.current = setTimeout(() => { if (pendingSaveRef.current === send) send(); }, 5000);
+        const wait = retryWaitRef.current;
+        retryWaitRef.current = Math.min(wait * 2, RETRY_MAX_MS);
+        retryRef.current = setTimeout(() => { retryRef.current = null; if (pendingSaveRef.current === send) send(); }, wait);
       });
     };
     pendingSaveRef.current = json === openJsonRef.current ? null : send;
@@ -1432,13 +1479,18 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, on
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            {notSaved ? (
-              <span className="text-xs" role="alert" style={{ color: P.off, fontWeight: 700 }}>{notSaved === "read only" ? "Read only: not saved" : "Not saved yet. Trying again…"}</span>
-            ) : savedTick > 0 && (
-              <span key={savedTick} className="inline-flex items-center gap-1 text-xs" role="status" style={{ color: P.on, fontWeight: 600, animation: "mdFadeAway 2.2s forwards" }}>
-                <Check size={13} /> Saved
+            {notSaved && notSaved.why !== "read only" && (
+              <span className="text-xs" role="alert" style={{ color: "#C0393D", fontWeight: 700, maxWidth: 124, lineHeight: "14px", textAlign: "right" }}>
+                {notSaved.why === "refused" ? `Not saved: ${notSaved.reason}` : "Not saved yet. Trying again…"}
               </span>
             )}
+            <span role="status" className="text-xs" style={notSaved?.why === "read only" ? { color: P.dim, fontWeight: 600 } : undefined}>
+              {notSaved?.why === "read only" ? "Read only: not saved" : !notSaved && savedTick > 0 && (
+                <span key={savedTick} className="inline-flex items-center gap-1" style={{ color: P.on, fontWeight: 600, animation: "mdFadeAway 2.2s forwards" }}>
+                  <Check size={13} /> Saved
+                </span>
+              )}
+            </span>
             <button onClick={close} aria-label="Close" className="flex items-center justify-center rounded-full" style={{ width: 32, height: 32, background: P.soft }}>
               <X size={17} />
             </button>

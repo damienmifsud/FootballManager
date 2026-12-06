@@ -89,6 +89,41 @@ describe("saveQueue", () => {
     expect(await second).toEqual({ ok: true, answer: "kept b", value: "b", newer: false });
   });
 
+  it("a value not kept while a newer one waits goes with it, merged under the newer", async () => {
+    const s = server();
+    const q = saveQueue(s.send, { merge: (older, newer) => ({ ...older, ...newer }) });
+    const first = q.save({ ratings: 3 });
+    q.save({ note: "Left foot" });
+    await tick();
+    s.calls[0].fail();
+    expect(await first).toMatchObject({ ok: false, newer: true });
+    await tick();
+    expect(s.calls.map((c) => c.value)).toEqual([{ ratings: 3 }, { ratings: 3, note: "Left foot" }]);
+  });
+
+  it("a save not answered in time counts as failed, its signal is aborted, and the next one goes", async () => {
+    const s = server();
+    let signal;
+    const q = saveQueue((value, sig) => { signal = sig; return s.send(value); }, { timeoutMs: 20 });
+    const first = q.save(1);
+    const second = q.save(2);
+    const r = await first;
+    expect(r).toMatchObject({ ok: false, value: 1, newer: true });
+    expect(r.error.timedOut).toBe(true);
+    await tick();
+    expect(s.calls.map((c) => c.value)).toEqual([1, 2]);
+    expect(signal.aborted).toBe(false); // the second save's own signal
+    s.calls[0].answer(); // a late answer to the first changes nothing
+    s.calls[1].answer();
+    expect(await second).toMatchObject({ ok: true, value: 2, newer: false });
+  });
+
+  it("a send that throws at once is a failure, not a stuck queue", async () => {
+    const q = saveQueue(() => { throw new Error("no network"); });
+    expect(await q.save(1)).toMatchObject({ ok: false, value: 1, newer: false });
+    expect(q.pending()).toBe(false);
+  });
+
   it("leaves kept to its caller", () => {
     const q = saveQueue(async () => {});
     expect(q.kept).toBeUndefined();
