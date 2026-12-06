@@ -14,8 +14,12 @@
 // Controlled: `value` is { logo, fill, site } and `onChange` gets the next
 // one. `sites` false leaves out the website part (team-code mode, where
 // nobody is signed in to read a site). `ui` picks the class names of the
-// screen it is on: "dash" (the team hub) or "admin" (Club admin).
-import { useId, useState } from "react";
+// screen it is on: "dash" (the team hub) or "admin" (Club admin). `onBusy` is
+// told whether a new picture is on its way (being fitted, or fetched from the
+// club's site), in the same update that brings it, so a form can wait for it
+// before saving. A picture that arrives after the picker has gone (its form
+// closed or swapped) is dropped, never handed to whatever is open by then.
+import { useEffect, useId, useRef, useState } from "react";
 import { FILL_MAX, OUR_CREST, cleanFill } from "@/lib/clubs";
 import { fitLogo, fileToDataUrl } from "@/lib/logoFit";
 import Crest from "@/components/Crest";
@@ -51,7 +55,7 @@ const CSS = `
 .lp-msg.err{color:var(--red);}
 `;
 
-export default function LogoPicker({ value, onChange, ui = "dash", name = "", sites = true, disabled = false }) {
+export default function LogoPicker({ value, onChange, onBusy, ui = "dash", name = "", sites = true, disabled = false }) {
   const c = UI[ui] || UI.dash;
   const logo = value?.logo || "";
   const fill = cleanFill(value?.fill);
@@ -60,8 +64,13 @@ export default function LogoPicker({ value, onChange, ui = "dash", name = "", si
   const [found, setFound] = useState(null);
   const [broken, setBroken] = useState(() => new Set());
   const [picked, setPicked] = useState("");
-  const [busy, setBusy] = useState("");
+  const [busy, setBusyHere] = useState("");
   const [err, setErr] = useState("");
+  const live = useRef(true);
+  const busyRef = useRef(onBusy);
+  busyRef.current = onBusy;
+  useEffect(() => { live.current = true; return () => { live.current = false; busyRef.current?.(false); }; }, []);
+  const setBusy = (b) => { setBusyHere(b); onBusy?.(b === "fitting" || b === "fetching"); };
   const set = (next) => onChange({ logo, fill, site, ...next });
   const siteId = useId();
 
@@ -84,8 +93,10 @@ export default function LogoPicker({ value, onChange, ui = "dash", name = "", si
     setErr(""); setBusy("fetching"); setPicked(cand.url);
     try {
       const j = await ask({ action: "image", url: cand.url });
-      set({ logo: await fitLogo(j.picture), fill: 1, site: found?.site || link.trim() });
-    } catch (e) { setErr(String(e.message || e)); setPicked(""); }
+      const fitted = await fitLogo(j.picture);
+      if (!live.current) return;
+      set({ logo: fitted, fill: 1, site: found?.site || link.trim() });
+    } catch (e) { if (!live.current) return; setErr(String(e.message || e)); setPicked(""); }
     setBusy("");
   };
   const upload = async (e) => {
@@ -93,8 +104,11 @@ export default function LogoPicker({ value, onChange, ui = "dash", name = "", si
     e.target.value = "";
     if (!file) return;
     setErr(""); setBusy("fitting"); setPicked("");
-    try { set({ logo: await fitLogo(await fileToDataUrl(file)), fill: 1 }); }
-    catch (x) { setErr(String(x.message || x)); }
+    try {
+      const fitted = await fitLogo(await fileToDataUrl(file));
+      if (!live.current) return;
+      set({ logo: fitted, fill: 1 });
+    } catch (x) { if (!live.current) return; setErr(String(x.message || x)); }
     setBusy("");
   };
 

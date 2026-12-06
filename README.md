@@ -1149,10 +1149,14 @@ open, the page leaves the plan alone unless the server refused it; if the save m
 closing fails too, the page says so and only that game's plan goes back to the last one
 kept. If another game's planner is open by then, the message waits until it is closed.
 
-The team form in Club admin saves only when Save changes or Create team is tapped.
-While that save is out the form is locked, Cancel included (what has been sent can't be
-taken back), and no other team can be edited or removed. A failure is said just above
-the form's buttons, and the form is left as it was typed.
+The team form in Club admin keeps nothing until Save changes or Create team is tapped
+(Rotate calendar key, in the form, acts at once). While that save is out the form is
+locked, Cancel included (what has been sent can't be taken back), and no other team can
+be opened, edited or removed. After 20 seconds it says it is still waiting for the
+server. Save waits for a new logo that is still being fitted or fetched from the club's
+site, and says so. A failed save is said just above the form's buttons, with the form
+left as it was typed; other failures, such as removing a team, are said at the top by
+the team rows.
 
 ## Honest limits (unchanged by going to a website)
 

@@ -166,6 +166,7 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-wizard{border-top:1px solid var(--line);margin-top:14px;padding-top:14px;}
 .adm-fieldset{border:0;padding:0;margin:0;min-width:0;}
 .adm-fieldset:disabled .adm-inp,.adm-fieldset:disabled .adm-chip{opacity:.6;}
+.adm-fieldset:disabled :is(.adm-sw,.adm-seg button,.adm-iconbtn,.adm-link,label.adm-btn){opacity:.45;cursor:default;}
 .adm-wizard-title{font-size:20px;font-weight:800;line-height:1.2;overflow-wrap:anywhere;margin:0;}
 .adm-step{margin-top:20px;}
 .adm-step-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;}

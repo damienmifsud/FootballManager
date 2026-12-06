@@ -182,6 +182,9 @@ const scoresSite = (c) => (onMajestri(c) ? "Majestri" : hasSquadiIds(c.squadi) ?
 // before anything is saved, and the link itself is kept as the website link.
 export const DRIBL_IN_SEASON = "The season's games come from Squadi. For a draw on Dribl or Majestri, use Add a competition below and paste its link there.";
 export const LINK_BEING_READ = "A link is still being read. Give it a moment, then save.";
+export const LOGO_BEING_READY = "The new logo isn't ready yet. Give it a moment, then save.";
+export const STILL_SAVING = "Still waiting for the server. Keep this page open.";
+const STILL_SAVING_MS = 20_000;
 export const DRIBL_BY_HAND = "The link is kept. To sync this draw, its fixtures request can still be pasted in the Dribl box by hand (see the note below).";
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // ", 4 with their scores" after a count of games, when some have one.
@@ -348,12 +351,25 @@ function Step({ n, title, optional, lead, children }) {
 export default function TeamWizard({ onTeamsChanged }) {
   const [teams, setTeams] = useState(null);
   const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);     // a save, removal or key rotation is out: the team rows wait
+  // A save, removal or key rotation is out: every team's Open, Edit and
+  // Remove wait, and so do the form's Save and Rotate calendar key.
+  const [busy, setBusy] = useState(false);
   // The form's own save is out: the form is locked until it is answered. What
   // has been sent can't be taken back, and what is typed meanwhile would not
-  // go with it, so nothing in the form (Cancel included) can be touched, and
-  // no other team's form can be opened over it.
+  // go with it, so nothing in the form, Cancel included, can be touched.
   const [saving, setSaving] = useState(false);
+  const [slowSave, setSlowSave] = useState(false); // still out after STILL_SAVING_MS
+  useEffect(() => {
+    setSlowSave(false);
+    if (!saving) return;
+    const t = setTimeout(() => setSlowSave(true), STILL_SAVING_MS);
+    return () => clearTimeout(t);
+  }, [saving]);
+  // The form's own failures (its checks and its save), said by its buttons.
+  // Failures of anything else (removing a team, rotating a key, reading the
+  // list) are said at the top of the card, by the team rows.
+  const [formErr, setFormErr] = useState("");
+  const [logoBusy, setLogoBusy] = useState(false); // a new logo is still being fitted or fetched
   const [form, setForm] = useState(null);      // BLANK-shaped draft (null = closed)
   const [editSlug, setEditSlug] = useState(null); // slug being edited, else creating
   const [created, setCreated] = useState(null);   // success panel payload
@@ -374,9 +390,9 @@ export default function TeamWizard({ onTeamsChanged }) {
   };
   const feedUrl = (t) => `${window.location.origin}/api/calendar?key=${t.calendarKey}`;
 
-  const openCreate = () => { setCreated(null); setErr(""); setEditSlug(null); setForm({ ...BLANK, squadi: [squadiRow()], season: { ...BLANK_SEASON }, features: { ...DEFAULT_FEATURES }, suggestCoaches: [], parentsSee: { ...DEFAULT_PARENTS_SEE }, training: [], competitions: [], password: friendlyCode() }); };
+  const openCreate = () => { setCreated(null); setFormErr(""); setEditSlug(null); setForm({ ...BLANK, squadi: [squadiRow()], season: { ...BLANK_SEASON }, features: { ...DEFAULT_FEATURES }, suggestCoaches: [], parentsSee: { ...DEFAULT_PARENTS_SEE }, training: [], competitions: [], password: friendlyCode() }); };
   const openEdit = (t) => {
-    setCreated(null); setErr(""); setEditSlug(t.slug);
+    setCreated(null); setFormErr(""); setEditSlug(t.slug);
     setForm({
       name: t.name, ageGroup: t.ageGroup || "U8", password: t.password, strip: t.strip || "",
       coachEmails: (t.coachEmails || []).join(", "),
@@ -449,7 +465,7 @@ export default function TeamWizard({ onTeamsChanged }) {
     })();
     return () => { live = false; };
   }, [editSlug, form?.logoState]);
-  const onLogo = (v) => setForm((f) => ({
+  const onLogo = (v) => setForm((f) => (!f ? f : {
     ...f, logo: v.logo, logoFill: v.fill, logoSite: v.site,
     logoState: v.logo !== f.logo || f.logoState === "changed" ? "changed" : f.logoState
   }));
@@ -524,7 +540,9 @@ export default function TeamWizard({ onTeamsChanged }) {
   const submit = async () => {
     // A link still being read has filled nothing in yet: saving now would keep
     // the link and none of what it is about to find.
-    if ([...form.squadi, ...form.competitions].some((r) => r.note?.kind === "busy")) { setErr(LINK_BEING_READ); return; }
+    if ([...form.squadi, ...form.competitions].some((r) => r.note?.kind === "busy")) { setFormErr(LINK_BEING_READ); return; }
+    // Likewise a new logo still on its way: saving now would leave it out.
+    if (logoBusy) { setFormErr(LOGO_BEING_READY); return; }
     // One filled row is sent as the single feed it always was; two filled
     // rows as the labelled pair. A label on a lone row is not sent.
     const rows = form.squadi.filter(rowFilled);
@@ -533,12 +551,12 @@ export default function TeamWizard({ onTeamsChanged }) {
       const bad = labels.some((l) => !l) ? "Give each Squadi team a label, like McKay and McKain."
         : labels[0].toLowerCase() === labels[1].toLowerCase() ? "The two Squadi team labels must be different."
         : "";
-      if (bad) { setErr(bad); return; }
+      if (bad) { setFormErr(bad); return; }
     }
     // A competition's format is asked for and confirmed before it is kept.
     const unconfirmed = form.competitions.find((c) => (c.name.trim() || hasSquadiIds(c.squadi) || c.dribl.url.trim() || c.link.trim()) && c.format && !c.formatOk);
-    if (unconfirmed) { setErr(`Confirm how ${unconfirmed.name.trim() || "the new competition"} is played (its match format) before saving.`); return; }
-    setBusy(true); setSaving(true); setErr("");
+    if (unconfirmed) { setFormErr(`Confirm how ${unconfirmed.name.trim() || "the new competition"} is played (its match format) before saving.`); return; }
+    setBusy(true); setSaving(true); setFormErr(""); setErr("");
     const linkOf = (r) => (r.link.trim() ? { link: r.link.trim() } : {});
     const idsOf = ({ competitionId, divisionId, teamId }) => ({ competitionId, divisionId, teamId });
     const squadi = rows.length === 2 ? rows.map((r) => ({ label: r.label.trim(), ...idsOf(r), ...linkOf(r) })) : rows.length === 1 ? { ...idsOf(rows[0]), ...linkOf(rows[0]) } : null;
@@ -592,7 +610,7 @@ export default function TeamWizard({ onTeamsChanged }) {
       onTeamsChanged?.();
       if (!editSlug) setCreated({ ...j.team, playersImported: j.playersImported || 0, trainingSeeded: j.trainingSeeded || 0 });
       setForm(null); setEditSlug(null);
-    } catch (e) { setErr(String(e.message || e)); }
+    } catch (e) { setFormErr(String(e.message || e)); }
     setBusy(false); setSaving(false);
   };
 
@@ -624,8 +642,7 @@ export default function TeamWizard({ onTeamsChanged }) {
   return (
     <section className="adm-card" aria-labelledby="adm-teams">
       <h2 className="adm-label" id="adm-teams">Teams</h2>
-      {/* With the form open, a failure is said by its buttons (below), where the eye is. */}
-      {err && !form && <div className="adm-msg err" role="alert" style={{ marginTop: 10 }}>{err}</div>}
+      {err && <div className="adm-msg err" role="alert" style={{ marginTop: 10 }}>{err}</div>}
 
       {created && (
         <div className="adm-msg ok" role="status" style={{ marginTop: 10 }}>
@@ -667,7 +684,7 @@ export default function TeamWizard({ onTeamsChanged }) {
                 {(t.coachEmails || []).length > 0 && <span>Coaches: {t.coachEmails.join(", ")}</span>}
               </div>
               <div className="adm-team-acts">
-                <button className="adm-btn sm" aria-label={`Open ${t.name}`} onClick={() => openDashboard(t)}>Open</button>
+                <button disabled={busy} className="adm-btn sm" aria-label={`Open ${t.name}`} onClick={() => openDashboard(t)}>Open</button>
                 <button disabled={busy} className="adm-btn soft sm" aria-label={`Edit ${t.name}`} onClick={() => openEdit(t)}>Edit</button>
                 {t.calendarKey && (
                   <button className="adm-btn soft sm" aria-label={`Copy the calendar link for ${t.name}`}
@@ -686,7 +703,9 @@ export default function TeamWizard({ onTeamsChanged }) {
       {!form ? (
         <button className="adm-btn" style={{ marginTop: 14 }} onClick={openCreate}><Plus size={16} aria-hidden="true" />Add a team</button>
       ) : (
-        <div className="adm-wizard">
+        // Keyed by the team, so a form swapped for another team's starts afresh,
+        // pickers and all, and nothing on its way to the old one reaches it.
+        <div className="adm-wizard" key={editSlug || "new-team"}>
           <h3 className="adm-wizard-title">{editSlug ? `Edit ${editing?.name || editSlug}` : "New team"}</h3>
           <fieldset className="adm-fieldset" disabled={saving} aria-busy={saving}>
 
@@ -1074,7 +1093,7 @@ export default function TeamWizard({ onTeamsChanged }) {
               ? <div className="adm-note" role="status">Loading the team's logo…</div>
               : <>
                 {form.logoState === "unknown" && <div className="adm-note">This team has a logo of its own that couldn't be shown here. Upload or pick one to replace it.</div>}
-                <LogoPicker ui="admin" name={form.name} value={{ logo: form.logo, fill: form.logoFill, site: form.logoSite }} onChange={onLogo} disabled={busy} />
+                <LogoPicker ui="admin" name={form.name} value={{ logo: form.logo, fill: form.logoFill, site: form.logoSite }} onChange={onLogo} onBusy={setLogoBusy} disabled={busy} />
                 <div className="adm-note">Shown in the team's header and beside its name on every game. Coaches can change it in Team settings.</div>
               </>}
             <div className="adm-note" style={{ marginTop: 10 }}>
@@ -1119,12 +1138,13 @@ export default function TeamWizard({ onTeamsChanged }) {
             </div>
           </Step>
 
-          {err && <div className="adm-msg err" role="alert" style={{ marginTop: 20 }}>{err}</div>}
+          {formErr && <div className="adm-msg err" role="alert" style={{ marginTop: 20 }}>{formErr}</div>}
+          {saving && slowSave && <div className="adm-note" role="status" style={{ marginTop: 20 }}>{STILL_SAVING}</div>}
           <div className="adm-actions">
             <button disabled={busy || !form.name.trim() || form.password.trim().length < 4} className="adm-btn" onClick={submit}>
               {saving ? "Saving…" : editSlug ? "Save changes" : "Create team"}
             </button>
-            <button type="button" disabled={saving} className="adm-btn soft" onClick={() => { setForm(null); setEditSlug(null); setErr(""); }}>Cancel</button>
+            <button type="button" disabled={saving} className="adm-btn soft" onClick={() => { setForm(null); setEditSlug(null); setFormErr(""); }}>Cancel</button>
           </div>
           </fieldset>
         </div>
