@@ -1149,6 +1149,11 @@ open, the page leaves the plan alone unless the server refused it; if the save m
 closing fails too, the page says so and only that game's plan goes back to the last one
 kept. If another game's planner is open by then, the message waits until it is closed.
 
+The team form in Club admin saves only when Save changes or Create team is tapped.
+While that save is out the form is locked, Cancel included (what has been sent can't be
+taken back), and no other team can be edited or removed. A failure is said just above
+the form's buttons, and the form is left as it was typed.
+
 ## Honest limits (unchanged by going to a website)
 
 - **Squadi** still has no public API — keep transcribing scores. Server-side scraping of
