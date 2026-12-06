@@ -20,7 +20,8 @@ vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
 let savedSecret;
 beforeEach(() => {
-  vi.clearAllMocks();
+  // Reset, not only cleared: a test that sets an answer (viewing as someone) must not leave it for the next.
+  vi.resetAllMocks();
   savedSecret = process.env.AUTH_SECRET;
 });
 afterEach(() => {

@@ -170,8 +170,9 @@ describe("GK write-back on save", () => {
       const last = onSavePlan.mock.calls.at(-1);
       expect(last).toBeTruthy();
       expect(last[1].assignments[0]).toMatchObject({ GK: "p1", r2c0: "p3" });
-      expect(last).toHaveLength(3);
+      expect(last).toHaveLength(4);
       expect(last[2]).toBeUndefined();
+      expect(last[3]).toEqual({ opening: false });
     }, { timeout: 2500 });
   });
 
@@ -244,8 +245,9 @@ describe("GK write-back on save", () => {
     await waitFor(() => {
       const last = onSavePlan.mock.calls.at(-1);
       expect(Object.values(last[1].assignments[0])).toContain("p3");
-      expect(last).toHaveLength(3);
+      expect(last).toHaveLength(4);
       expect(last[2]).toBeUndefined();
+      expect(last[3]).toEqual({ opening: false });
     }, { timeout: 2500 });
   });
 
@@ -256,8 +258,9 @@ describe("GK write-back on save", () => {
     await waitFor(() => {
       const last = onSavePlan.mock.calls.at(-1);
       expect(last[1].assignments[0]).toEqual({});
-      expect(last).toHaveLength(3);
+      expect(last).toHaveLength(4);
       expect(last[2]).toBeUndefined();
+      expect(last[3]).toEqual({ opening: false });
     }, { timeout: 2500 });
   });
 });
@@ -528,8 +531,9 @@ describe("the live game", () => {
       expect(plan.score).toEqual({ us: 2, them: 1 });
       expect(plan.matchLog.map((e) => [e.kind, e.side, e.t, e.text])).toEqual([["goal", "us", 0, ""], ["goal", "us", 0, ""], ["goal", "them", 0, ""]]);
       expect(new Set(plan.matchLog.map((e) => e.id)).size).toBe(3);
-      // Still a three-argument save, and the fixture's own result is none of its business.
-      expect(onSavePlan.mock.calls.at(-1)).toHaveLength(3);
+      // Still the plan's own save (game, plan, keeper, edit or opening), and the fixture's own result is none of its business.
+      expect(onSavePlan.mock.calls.at(-1)).toHaveLength(4);
+      expect(onSavePlan.mock.calls.at(-1)[3]).toEqual({ opening: false });
       expect("us" in plan).toBe(false);
     });
 

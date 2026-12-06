@@ -5,6 +5,7 @@
 // provider requires the database adapter, which is only wired up in auth.js.
 import Google from "next-auth/providers/google";
 import MicrosoftEntraID from "next-auth/providers/microsoft-entra-id";
+import { checkCookies } from "@/lib/authCookies";
 
 const providers = [];
 
@@ -34,7 +35,14 @@ export const authConfig = {
   providers,
   session: { strategy: "jwt" },
   trustHost: true,
-  pages: { signIn: "/login" },
+  // A sign-in that goes wrong comes back to the sign-in page with ?error=, so
+  // a sign-in link used or out of date (?error=Verification) gets the card's
+  // "That link has expired" (components/site/SignInCard.jsx), not Auth.js's
+  // plain built-in page.
+  pages: { signIn: "/login", error: "/login" },
+  // Lets a sign-in started on www.footballmgr.au finish at AUTH_URL's address
+  // (lib/authCookies.js). Empty, so Auth.js's defaults, anywhere else.
+  cookies: checkCookies(),
   callbacks: {
     // Keep the email on the token/session so the resolver can map it to teams.
     async jwt({ token, user }) {

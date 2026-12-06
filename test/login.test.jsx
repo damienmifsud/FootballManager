@@ -1,23 +1,39 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor, act } from "@testing-library/react";
-import Login from "@/app/login/page";
+import { render, screen, fireEvent, cleanup, waitFor, act, within } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 
-// The sign-in page (S10): provider discovery from /api/auth/providers picks
-// account mode (SSO buttons + Resend magic link) or the legacy team-code form
-// posted to /api/login. Every behaviour the old page had is asserted here
-// against the Direction C markup and copy.
-const { push, refresh, signIn, signOut } = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn(), signIn: vi.fn(), signOut: vi.fn() }));
+// next/font only works inside a Next build: the page needs only its class names.
+vi.mock("@/components/site/fonts", () => ({ FONT_VARIABLES: "fonts" }));
+const { push, refresh, signIn, signOut, asked } = vi.hoisted(() => ({
+  push: vi.fn(), refresh: vi.fn(), signIn: vi.fn(), signOut: vi.fn(), asked: { headers: {} }
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }) }));
 vi.mock("next-auth/react", () => ({ signIn, signOut }));
+vi.mock("next/headers", () => ({ headers: async () => ({ get: (name) => asked.headers[name] ?? null }) }));
 
-// Resolve /api/auth/providers with `providers`; /api/login answers per `login`.
+import LoginPage, { generateMetadata } from "@/app/login/page";
+import SignInPage from "@/components/site/SignInPage";
+import { SITE_CSS } from "@/components/site/content";
+
+// Sign in (app/login/page.jsx, components/site/SignInPage.jsx and SignInCard.jsx),
+// in the public site's look: the canvas's "Sign in" at www.footballmgr.au and
+// any address that isn't a club's, its club version at a club's own address.
+// Every behaviour the old page had is asserted here too: the providers from
+// /api/auth/providers, the email link, and the team-code fallback.
+const WWW = "www.footballmgr.au";
+const CLUB = "olympicfc.footballmgr.au";
+const DEV_HOST = "team-dashboard-dev.onrender.com";
+const PROD = {};
+
 let providersReply;
 let loginReply;
 const jsonResponse = (ok, body) => ({ ok, json: async () => body });
 beforeEach(() => {
   providersReply = null;
   loginReply = { ok: true };
+  asked.headers = {};
+  window.history.replaceState(null, "", "/login");
   global.fetch = vi.fn(async (url, opts) => {
     if (String(url).includes("/api/auth/providers")) {
       if (providersReply instanceof Promise) return providersReply;
@@ -35,42 +51,360 @@ afterEach(() => {
 const GOOGLE = { google: { id: "google", name: "Google" } };
 const MICROSOFT = { "microsoft-entra-id": { id: "microsoft-entra-id", name: "Microsoft" } };
 const RESEND = { resend: { id: "resend", name: "Resend" } };
+const ALL = { ...GOOGLE, ...MICROSOFT, ...RESEND };
 
-const EMOJI = /\p{Extended_Pictographic}/u;
+// The footer's "©" counts as a pictograph to Unicode, but isn't an emoji.
+const EMOJI = /(?![\u00A9\u00AE\u2122])\p{Extended_Pictographic}/u;
 const bodyText = () => document.body.textContent || "";
+const show = (props = {}) => render(<SignInPage host={WWW} env={PROD} {...props} />);
+const card = () => document.querySelector(".fm-si-card");
+const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
+const hrefOf = (name) => screen.getByRole("link", { name }).getAttribute("href");
+// Let the providers lookup land.
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
-describe("Login page", () => {
-  it("shows a loading line inside the card while providers are unknown", () => {
-    let resolve;
-    providersReply = new Promise((r) => { resolve = r; });
-    render(<Login />);
-    expect(screen.getByText("Loading…")).toBeTruthy();
-    expect(screen.queryByLabelText("Team code")).toBeNull();
-    expect(screen.queryByLabelText("Your email")).toBeNull();
-    // Header and footer are already there: the page is club-wide.
-    expect(bodyText()).toContain("Olympic FC");
-    expect(bodyText()).toContain("Team hub");
-    expect(screen.getByText("Olympic FC team hub · footballmgr.au")).toBeTruthy();
-    act(() => resolve(jsonResponse(true, {})));
+describe("/login", () => {
+  it("is the page for the address asked, with the artboard's title", async () => {
+    providersReply = ALL;
+    asked.headers = { host: WWW };
+    expect(await generateMetadata()).toEqual({ title: "Sign in · FootballMGR" });
+    render(await LoginPage({ searchParams: Promise.resolve({}) }));
+    expect(heading()).toBe("Sign in to your team.");
+    expect(screen.getByRole("navigation", { name: "Who it's for" })).toBeTruthy();
+    cleanup();
+    asked.headers = { "x-forwarded-host": CLUB, host: "srv-abc:10000" };
+    expect(await generateMetadata()).toEqual({ title: "Sign in · Olympic FC team hub" });
+    render(await LoginPage({ searchParams: Promise.resolve({}) }));
+    expect(heading()).toBe("Sign in to Olympic FC.");
+    expect(screen.queryByRole("navigation", { name: "Who it's for" })).toBeNull();
+    await settle();
   });
 
-  describe("legacy team-code mode (no providers)", () => {
+  it("hands ?error= to the card: Verification is the expired card, anything else the form with one line", async () => {
+    providersReply = ALL;
+    asked.headers = { host: CLUB };
+    render(await LoginPage({ searchParams: Promise.resolve({ error: "Verification" }) }));
+    expect(screen.getByRole("alert").textContent).toContain("That link has expired");
+    await settle();
+    cleanup();
+    render(await LoginPage({ searchParams: Promise.resolve({ error: "OAuthCallbackError" }) }));
+    await screen.findByRole("button", { name: "Continue with Google" });
+    expect(screen.getByRole("alert").textContent).toBe("That sign-in didn't work. Try again.");
+  });
+
+  it("loads the site's stylesheet and fonts, on the canvas's .fm-root with its gold highlight", async () => {
+    providersReply = ALL;
+    // Each version's own markup, as the server sends it: React moves the <link>
+    // into <head> and keeps it there across tests, so the document can't tell
+    // which version put it there.
+    for (const host of [WWW, CLUB]) {
+      expect(renderToStaticMarkup(<SignInPage host={host} env={PROD} />), host).toContain(`<link rel="stylesheet" href="${SITE_CSS}"`);
+    }
+    const { container } = show();
+    const root = container.querySelector(".fm-root");
+    expect(root.id).toBe("top");
+    expect(root.className).toBe("fm-root pricing-off fonts");
+    expect(root.style.getPropertyValue("--fm-hi")).toBe("#F2C43D");
+    expect(root.querySelector("section.fm-hero.fm-dark.fm-stripes.fm-si .fm-si-in .fm-si-card")).toBeTruthy();
+    await settle();
+  });
+});
+
+describe("www.footballmgr.au, and any address that isn't a club's", () => {
+  beforeEach(() => { providersReply = ALL; });
+
+  it("has the site's header and footer, linking to the site's pages, with Sign in as this page", async () => {
+    show();
+    const nav = screen.getByRole("navigation", { name: "Who it's for" });
+    expect([...nav.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Clubs", "/for/clubs"], ["Teams", "/for/teams"], ["Coaches", "/for/coaches"], ["Managers", "/for/managers"],
+      ["Parents", "/for/parents"], ["Players", "/for/players"], ["Pricing", "/#plans"]
+    ]);
+    expect(hrefOf("FootballMGR home")).toBe("/");
+    const signin = document.querySelector(".fm-top .fm-signin");
+    expect([signin.textContent, signin.getAttribute("href"), signin.getAttribute("aria-current")]).toEqual(["Sign in", "#top", "page"]);
+    expect(document.querySelector(".fm-top-cta .fm-btn").getAttribute("href")).toBe("/#register");
+    expect(screen.getByRole("navigation", { name: "Who it's for, by page" }).querySelector("a").getAttribute("href")).toBe("/");
+    const foot = screen.getByRole("navigation", { name: "Footer" });
+    expect([...foot.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/", "/for/clubs", "/for/teams", "/for/coaches", "/for/managers", "/for/parents", "/for/players", "/#plans", "#top"]);
+    expect(bodyText()).toContain("Built by a junior coach at Olympic FC, Brisbane.");
+    expect(screen.getByRole("link", { name: "Register interest" }).getAttribute("href")).toBe("/#register");
+    await settle();
+  });
+
+  it("links to the overview at /welcome on an address that isn't FootballMGR's own", async () => {
+    show({ host: DEV_HOST, env: { APP_ENV: "development" } });
+    expect(hrefOf("FootballMGR home")).toBe("/welcome");
+    expect(within(screen.getByRole("navigation", { name: "Who it's for" })).getByRole("link", { name: "Pricing" }).getAttribute("href")).toBe("/welcome#plans");
+    expect(document.querySelector(".fm-si-more a").getAttribute("href")).toBe("/welcome#register");
+    expect(heading()).toBe("Sign in to your team.");
+    await settle();
+  });
+
+  it("has the optional club picker, which brands the card in place, and Change club undoes it", async () => {
+    show();
+    await screen.findByRole("button", { name: "Continue with Google" });
+    expect(card().className).toBe("fm-form fm-si-card club-off");
+    expect(card().style.getPropertyValue("--club")).toBe("transparent");
+    expect(document.querySelector(".fm-si-label").textContent).toBe("Your club");
+    const pickBtn = screen.getByRole("button", { name: "Choose your club (optional)" });
+    expect(pickBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector(".fm-si-list")).toBeNull();
+    expect(document.querySelector(".fm-form-fine").textContent).toBe("No password. Use the email the club or coach has for you, and we'll send a link that signs you in on this phone.");
+
+    fireEvent.click(pickBtn);
+    expect(pickBtn.getAttribute("aria-expanded")).toBe("true");
+    const list = document.querySelector(".fm-si-list");
+    const options = list.querySelectorAll("button.fm-si-opt");
+    expect(options.length).toBe(1);
+    expect(options[0].textContent).toBe("Olympic FColympicfc.footballmgr.au");
+    expect(options[0].querySelector("img").getAttribute("src")).toBe("/crests/olympic-fc.png");
+    expect(list.querySelector(".fm-si-none").textContent).toBe("Club not here? It may not be on FootballMGR yet. Sign in below with your email.");
+    fireEvent.click(pickBtn);
+    expect(document.querySelector(".fm-si-list")).toBeNull();
+
+    fireEvent.click(pickBtn);
+    fireEvent.click(screen.getByRole("button", { name: /Olympic FC/ }));
+    expect(card().className).toBe("fm-form fm-si-card club-on");
+    expect(card().style.getPropertyValue("--club")).toBe("#C8102E");
+    const row = card().querySelector(".fm-si-club");
+    expect(row.querySelector("img").getAttribute("src")).toBe("/crests/olympic-fc.png");
+    expect(row.querySelector(".fm-si-club-t").textContent).toBe("Olympic FCTeam hubolympicfc.footballmgr.au");
+    expect(heading()).toBe("Sign in to Olympic FC.");
+    expect(document.querySelector(".fm-form-fine").textContent).toBe("No password. Use the email Olympic FC has for you, and we'll send a link that signs you in on this phone.");
+    expect(screen.queryByRole("button", { name: "Choose your club (optional)" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Continue with Google" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Change club" }));
+    expect(card().className).toBe("fm-form fm-si-card club-off");
+    expect(card().querySelector(".fm-si-club")).toBeNull();
+    expect(heading()).toBe("Sign in to your team.");
+    expect(screen.getByRole("button", { name: "Choose your club (optional)" }).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("signs in the same whether a club is picked or not: picking changes only the look", async () => {
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Choose your club (optional)" }));
+    fireEvent.click(screen.getByRole("button", { name: /Olympic FC/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Microsoft" }));
+    expect(signIn).toHaveBeenLastCalledWith("microsoft-entra-id", { callbackUrl: "/" });
+    fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "mum@a.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Email me a sign-in link" }));
+    expect(signIn).toHaveBeenLastCalledWith("resend", { email: "mum@a.com", callbackUrl: "/", redirect: false });
+    expect(screen.getByRole("status").textContent).toContain("Check your email");
+    // The card stays the club's.
+    expect(card().className).toBe("fm-form fm-si-card club-on");
+  });
+});
+
+describe("a club's own address", () => {
+  beforeEach(() => { providersReply = ALL; });
+
+  it("is the club version: a slim top bar and footer, and the club's crest, name, address, colour band and colour button", async () => {
+    const { container } = show({ host: CLUB });
+    await screen.findByRole("button", { name: "Continue with Google" });
+    expect(container.querySelector("header.fm-top.fm-top-slim")).toBeTruthy();
+    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(container.querySelector(".fm-subnav")).toBeNull();
+    expect(hrefOf("FootballMGR")).toBe("https://www.footballmgr.au/");
+    expect(hrefOf("About FootballMGR")).toBe("https://www.footballmgr.au/");
+
+    expect(heading()).toBe("Sign in to Olympic FC.");
+    expect(card().className).toBe("fm-form fm-si-card club-on");
+    expect(card().style.getPropertyValue("--club")).toBe("#C8102E");
+    const row = card().querySelector(".fm-si-club");
+    expect(row.querySelector("img").getAttribute("src")).toBe("/crests/olympic-fc.png");
+    expect([...row.querySelectorAll(".fm-si-club-t > *")].map((e) => e.textContent)).toEqual(["Olympic FC", "Team hub", "olympicfc.footballmgr.au"]);
+    expect(hrefOf("Not Olympic FC?")).toBe("https://www.footballmgr.au/login");
+    expect(screen.queryByRole("button", { name: "Change club" })).toBeNull();
+    expect(screen.queryByText("Your club")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Choose your club (optional)" })).toBeNull();
+    const send = screen.getByRole("button", { name: "Email me a sign-in link" });
+    expect(send.className).toBe("fm-btn fm-btn-hi fm-btn-block fm-si-send wait");
+    fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "mum@a.com" } });
+    expect(send.className).toBe("fm-btn fm-btn-hi fm-btn-block fm-si-send ready");
+    expect(container.querySelector(".fm-form-fine").textContent).toBe("No password. Use the email Olympic FC has for you, and we'll send a link that signs you in on this phone.");
+    expect(container.querySelector(".fm-si-more").textContent).toBe("Not on a team yet? Your coach or team manager adds your email to the team.");
+
+    const foot = container.querySelector("footer.fm-foot.fm-foot-slim");
+    expect([...foot.querySelectorAll(".fm-foot-fine span")].map((s) => s.textContent)).toEqual(["Olympic FC team hub, on FootballMGR.", "© 2026 FootballMGR · footballmgr.au"]);
+    expect(bodyText()).not.toContain("Built by a junior coach");
+  });
+
+  it("on the development site, About FootballMGR and Not Olympic FC? stay on it", async () => {
+    show({ host: DEV_HOST, env: { APP_ENV: "development", SITE_CLUB: "olympic-fc" } });
+    expect(heading()).toBe("Sign in to Olympic FC.");
+    expect(hrefOf("About FootballMGR")).toBe("/welcome");
+    expect(hrefOf("FootballMGR")).toBe("/welcome");
+    expect(hrefOf("Not Olympic FC?")).toBe("/login");
+    await settle();
+  });
+});
+
+describe("the card's states", () => {
+  beforeEach(() => { providersReply = ALL; });
+
+  it("Check your email: after the link is sent, and Use a different email goes back with the address kept", async () => {
+    show({ host: CLUB });
+    const input = await screen.findByLabelText("Your email");
+    fireEvent.change(input, { target: { value: "mum@a.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Email me a sign-in link" }));
+    expect(signIn).toHaveBeenCalledWith("resend", { email: "mum@a.com", callbackUrl: "/", redirect: false });
+    const done = screen.getByRole("status");
+    expect(done.className).toBe("fm-done");
+    expect(within(done).getByText("Check your email")).toBeTruthy();
+    expect(done.querySelector("p").textContent).toBe("We sent a sign-in link to mum@a.com. It signs you in on this phone.");
+    expect(done.querySelector(".fm-si-mail").textContent).toBe("mum@a.com");
+    expect(done.querySelector(".fm-num.gk svg")).toBeTruthy();
+    // As on the canvas, the form goes: the club's branding stays.
+    expect(screen.queryByLabelText("Your email")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
+    expect(card().querySelector(".fm-si-club")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Use a different email" }));
+    expect(screen.getByLabelText("Your email").value).toBe("mum@a.com");
+    expect(screen.queryByText("Check your email")).toBeNull();
+  });
+
+  it("That link has expired (?error=Verification): Send a new link goes back to the form, and off the error's address", async () => {
+    window.history.replaceState(null, "", "/login?error=Verification");
+    show({ error: "expired" });
+    const alert = screen.getByRole("alert");
+    expect(alert.className).toBe("fm-done");
+    expect(alert.querySelector("b").textContent).toBe("That link has expired");
+    expect(alert.querySelector("p").textContent).toBe("Each sign-in link works once, and only for a limited time. Send yourself a new one.");
+    expect(alert.querySelector(".fm-num:not(.gk) svg")).toBeTruthy();
+    await settle();
+    expect(screen.queryByLabelText("Your email")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
+    const again = screen.getByRole("button", { name: "Send a new link" });
+    expect(again.className).toBe("fm-btn fm-btn-hi fm-btn-block fm-si-send ready");
+    fireEvent.click(again);
+    expect(screen.queryByText("That link has expired")).toBeNull();
+    expect(screen.getByLabelText("Your email").value).toBe("");
+    expect(screen.getByRole("button", { name: "Choose your club (optional)" })).toBeTruthy();
+    expect(window.location.pathname + window.location.search).toBe("/login");
+    expect(signIn).not.toHaveBeenCalled();
+  });
+
+  it("any other ?error= shows the form with one line, until a link is sent", async () => {
+    window.history.replaceState(null, "", "/login?error=OAuthCallbackError");
+    show({ host: CLUB, error: "failed" });
+    const input = await screen.findByLabelText("Your email");
+    const line = screen.getByRole("alert");
+    expect([line.tagName, line.className, line.textContent]).toEqual(["P", "fm-err", "That sign-in didn't work. Try again."]);
+    // over the email button, as the register form's error line sits over its
+    expect(line.nextElementSibling.textContent).toBe("Email me a sign-in link");
+    expect(screen.queryByText("That link has expired")).toBeNull();
+    fireEvent.change(input, { target: { value: "mum@a.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Email me a sign-in link" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use a different email" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(window.location.search).toBe("");
+  });
+
+  it("the error line shows with Google and Microsoft alone too", async () => {
+    providersReply = { ...GOOGLE, ...MICROSOFT };
+    show({ error: "failed" });
+    await screen.findByRole("button", { name: "Continue with Microsoft" });
+    expect(screen.getByRole("alert").textContent).toBe("That sign-in didn't work. Try again.");
+  });
+});
+
+describe("No team for this email (app/page.jsx)", () => {
+  it("says the email is on no team at the club, with Sign out, in the club's version", () => {
+    document.cookie = "team_slug=u9-reds; path=/";
+    document.cookie = "act_as=parent; path=/";
+    show({ host: CLUB, screen: "noteam", email: "mum@a.com" });
+    expect(heading()).toBe("Sign in to Olympic FC.");
+    const done = screen.getByRole("status");
+    expect(done.querySelector("b").textContent).toBe("No team for this email");
+    expect(done.querySelector("p").textContent).toBe("mum@a.com isn't on a team at Olympic FC yet. Ask your coach to add it to your child's record, or to your own if you play, then sign in again.");
+    expect(done.querySelector(".fm-si-mail").textContent).toBe("mum@a.com");
+    expect(screen.queryByLabelText("Your email")).toBeNull();
+    expect(global.fetch).not.toHaveBeenCalled();
+    const out = screen.getByRole("button", { name: "Sign out" });
+    expect(out.className).toBe("fm-btn fm-btn-out");
+    fireEvent.click(out);
+    expect(signOut).toHaveBeenCalledWith({ callbackUrl: "/login" });
+    expect(document.cookie).not.toMatch(/team_slug|act_as/);
+  });
+
+  it("in the www version, the email isn't on a team, at no club in particular", () => {
+    show({ host: DEV_HOST, env: { APP_ENV: "development" }, screen: "noteam", email: "mum@a.com" });
+    expect(screen.getByRole("status").querySelector("p").textContent).toBe("mum@a.com isn't on a team yet. Ask your coach to add it to your child's record, or to your own if you play, then sign in again.");
+    expect(screen.queryByRole("button", { name: "Choose your club (optional)" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+  });
+
+  it("keeps the view-as words for a super admin viewing as someone on no team, with the way back to club admin", () => {
+    show({ host: CLUB, screen: "noteam", email: "nobody@x.com", viewAs: true });
+    const done = screen.getByRole("status");
+    expect(done.querySelector("b").textContent).toBe("No team for this email");
+    expect(done.querySelector("p").textContent).toBe("You're viewing as nobody@x.com, who has no team access. Head back to /admin to exit view-as.");
+    expect(within(done).getByRole("link", { name: "/admin" }).getAttribute("href")).toBe("/admin");
+    const back = within(done).getByRole("link", { name: "Back to club admin" });
+    expect([back.className, back.getAttribute("href")]).toEqual(["fm-btn fm-btn-out", "/admin"]);
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+  });
+
+  it("No teams yet: a club with no teams sends its super admin, or a club admin, to club admin", () => {
+    show({ host: CLUB, screen: "noteams", admin: "super" });
+    let done = screen.getByRole("status");
+    expect(done.querySelector("b").textContent).toBe("No teams yet");
+    expect(done.querySelector("p").textContent).toBe("You're the club's super admin. Create the first team to get started.");
+    const open = within(done).getByRole("link", { name: "Open club admin" });
+    expect([open.className, open.getAttribute("href")]).toEqual(["fm-btn fm-btn-hi fm-btn-block fm-si-send ready", "/admin"]);
+    expect(card().className).toBe("fm-form fm-si-card club-on");
+    cleanup();
+    show({ host: CLUB, screen: "noteams", admin: "club" });
+    done = screen.getByRole("status");
+    expect(done.querySelector("p").textContent).toBe("You're a club admin. Create the first team to get started.");
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("what the old sign-in page did, kept", () => {
+  it("shows a loading line inside the card while providers are unknown", async () => {
+    let resolve;
+    providersReply = new Promise((r) => { resolve = r; });
+    show({ host: CLUB });
+    expect(card().textContent).toContain("Loading…");
+    expect(screen.queryByLabelText("Team code")).toBeNull();
+    expect(screen.queryByLabelText("Your email")).toBeNull();
+    await act(async () => resolve(jsonResponse(true, ALL)));
+    expect(await screen.findByLabelText("Your email")).toBeTruthy();
+    expect(card().textContent).not.toContain("Loading…");
+  });
+
+  describe("team-code mode (no providers), in the same card", () => {
     beforeEach(() => { providersReply = {}; });
 
-    it("renders the team-code form with the Direction C copy", async () => {
-      render(<Login />);
+    it("renders the team-code form in the card, with the site's field and button", async () => {
+      show({ host: CLUB });
       const input = await screen.findByLabelText("Team code");
       expect(input.getAttribute("type")).toBe("password");
       expect(input.getAttribute("placeholder")).toBe("The code from your coach");
-      expect(input.className).toContain("code");
-      expect(screen.getByText("Enter the team code to continue")).toBeTruthy();
-      expect(screen.getByRole("button", { name: "Let me in" })).toBeTruthy();
-      expect(screen.getByText("Everyone on the team uses the same code. Ask in the WhatsApp group if you don't have it.")).toBeTruthy();
+      expect(input.closest("label").className).toBe("fm-field");
+      expect(input.closest(".fm-si-card")).toBe(card());
+      // still the club's card
+      expect(card().className).toBe("fm-form fm-si-card club-on");
+      const btn = screen.getByRole("button", { name: "Let me in" });
+      expect(btn.className).toBe("fm-btn fm-btn-hi fm-btn-block fm-si-send ready");
+      expect(screen.getByText("Everyone on the team uses the same code. Ask in the WhatsApp group if you don't have it.").className).toBe("fm-form-fine");
       expect(screen.queryByText(/Wrong code/)).toBeNull();
+      expect(screen.queryByRole("button", { name: /Continue with/ })).toBeNull();
+      expect(screen.queryByLabelText("Your email")).toBeNull();
+    });
+
+    it("on www, with no club picker: its words are about the email link", async () => {
+      show();
+      await screen.findByLabelText("Team code");
+      expect(screen.queryByRole("button", { name: "Choose your club (optional)" })).toBeNull();
+      expect(heading()).toBe("Sign in to your team.");
     });
 
     it("Enter posts the code to /api/login and routes home when it is accepted", async () => {
-      render(<Login />);
+      show();
       const input = await screen.findByLabelText("Team code");
       fireEvent.change(input, { target: { value: "kangaroos" } });
       fireEvent.keyDown(input, { key: "Enter" });
@@ -83,11 +417,12 @@ describe("Login page", () => {
 
     it("a wrong code shows the error line and re-enables the button", async () => {
       loginReply = { ok: false };
-      render(<Login />);
+      show();
       const input = await screen.findByLabelText("Team code");
       fireEvent.change(input, { target: { value: "nope" } });
       fireEvent.click(screen.getByRole("button", { name: "Let me in" }));
-      expect(await screen.findByText("Wrong code — check with your coach.")).toBeTruthy();
+      const err = await screen.findByText("Wrong code — check with your coach.");
+      expect([err.className, err.getAttribute("role")]).toEqual(["fm-err", "alert"]);
       const btn = screen.getByRole("button", { name: "Let me in" });
       expect(btn.disabled).toBe(false);
       expect(push).not.toHaveBeenCalled();
@@ -96,8 +431,26 @@ describe("Login page", () => {
       expect(screen.queryByText(/Wrong code/)).toBeNull();
     });
 
+    it("says Signing in… while the code is on its way, and sends it once", async () => {
+      let arrive;
+      global.fetch = vi.fn(async (url) => {
+        if (String(url).includes("/api/auth/providers")) return jsonResponse(true, {});
+        return new Promise((r) => { arrive = () => r(jsonResponse(true, {})); });
+      });
+      show();
+      const input = await screen.findByLabelText("Team code");
+      fireEvent.change(input, { target: { value: "kangaroos" } });
+      fireEvent.click(screen.getByRole("button", { name: "Let me in" }));
+      const busy = await screen.findByRole("button", { name: "Signing in…" });
+      expect(busy.disabled).toBe(true);
+      fireEvent.keyDown(input, { key: "Enter" });
+      expect(global.fetch.mock.calls.filter(([u]) => String(u).includes("/api/login")).length).toBe(1);
+      await act(async () => arrive());
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    });
+
     it("does nothing on Enter with an empty code", async () => {
-      render(<Login />);
+      show();
       const input = await screen.findByLabelText("Team code");
       fireEvent.keyDown(input, { key: "Enter" });
       expect(global.fetch.mock.calls.some(([u]) => String(u).includes("/api/login"))).toBe(false);
@@ -107,122 +460,111 @@ describe("Login page", () => {
   describe("account mode with Google + Resend", () => {
     beforeEach(() => { providersReply = { ...GOOGLE, ...RESEND }; });
 
-    it("shows the SSO button, the divider and the email form", async () => {
-      render(<Login />);
+    it("shows the Google button, the divider and the email form, and no Microsoft", async () => {
+      show();
       const google = await screen.findByRole("button", { name: "Continue with Google" });
-      expect(google.className).toContain("sso");
+      expect(google.className).toBe("fm-btn fm-btn-out fm-btn-block");
+      expect(google.parentElement.className).toBe("fm-si-sso");
       expect(screen.queryByRole("button", { name: "Continue with Microsoft" })).toBeNull();
-      expect(screen.getByText("Sign in to see your team")).toBeTruthy();
-      expect(document.querySelector(".auth-or")).toBeTruthy();
-      expect(document.querySelector(".auth-or").textContent).toBe("or");
-      expect(screen.getByLabelText("Your email")).toBeTruthy();
-      expect(screen.getByText("Your email")).toBeTruthy();
-      expect(screen.getByText("No password. Use the email the club has for your family and we'll send a link that signs you in on this phone.")).toBeTruthy();
+      expect(document.querySelector(".fm-si-or").textContent).toBe("or");
+      expect(document.querySelector(".fm-si-or").getAttribute("aria-hidden")).toBe("true");
+      const input = screen.getByLabelText("Your email");
+      expect([input.getAttribute("type"), input.getAttribute("placeholder"), input.getAttribute("autocomplete"), input.getAttribute("inputmode")]).toEqual(["email", "you@example.com", "email", "email"]);
       expect(screen.queryByLabelText("Team code")).toBeNull();
     });
 
     it("SSO buttons call signIn with the provider id", async () => {
-      render(<Login />);
+      show();
       fireEvent.click(await screen.findByRole("button", { name: "Continue with Google" }));
       expect(signIn).toHaveBeenCalledWith("google", { callbackUrl: "/" });
     });
 
-    it("the submit is disabled until the field holds an @, then sends the link and shows the sent state", async () => {
-      render(<Login />);
+    it("the email button wakes up once the field holds an @, then sends the link", async () => {
+      show();
       const input = await screen.findByLabelText("Your email");
       const btn = screen.getByRole("button", { name: "Email me a sign-in link" });
-      expect(btn.disabled).toBe(true);
+      expect([btn.disabled, btn.className]).toEqual([true, "fm-btn fm-btn-hi fm-btn-block fm-si-send wait"]);
       fireEvent.change(input, { target: { value: "mum" } });
       expect(btn.disabled).toBe(true);
       // Enter with no @ does nothing.
       fireEvent.keyDown(input, { key: "Enter" });
       expect(signIn).not.toHaveBeenCalled();
       fireEvent.change(input, { target: { value: "mum@a.com" } });
-      expect(btn.disabled).toBe(false);
+      expect([btn.disabled, btn.className]).toEqual([false, "fm-btn fm-btn-hi fm-btn-block fm-si-send ready"]);
       fireEvent.click(btn);
       expect(signIn).toHaveBeenCalledWith("resend", { email: "mum@a.com", callbackUrl: "/", redirect: false });
       expect(screen.getByText("Check your email")).toBeTruthy();
-      expect(screen.getByText("We sent a sign-in link to mum@a.com. It signs you in on this phone.")).toBeTruthy();
-      expect(screen.queryByLabelText("Your email")).toBeNull();
-      // The SSO button stays available above the sent state.
-      expect(screen.getByRole("button", { name: "Continue with Google" })).toBeTruthy();
-      // "Use a different email" returns to the form with the address kept.
-      fireEvent.click(screen.getByRole("button", { name: "Use a different email" }));
-      expect(screen.getByLabelText("Your email").value).toBe("mum@a.com");
-      expect(screen.queryByText("Check your email")).toBeNull();
     });
 
-    it("Enter in the email field submits", async () => {
-      render(<Login />);
+    it("Enter in the email field sends, trimmed", async () => {
+      show();
       const input = await screen.findByLabelText("Your email");
       fireEvent.change(input, { target: { value: " dad@a.com " } });
       fireEvent.keyDown(input, { key: "Enter" });
       expect(signIn).toHaveBeenCalledWith("resend", { email: "dad@a.com", callbackUrl: "/", redirect: false });
-      expect(screen.getByText("We sent a sign-in link to dad@a.com. It signs you in on this phone.")).toBeTruthy();
+      expect(screen.getByRole("status").querySelector("p").textContent).toBe("We sent a sign-in link to dad@a.com. It signs you in on this phone.");
     });
   });
 
   it("shows both SSO buttons when Google and Microsoft are configured, Microsoft second", async () => {
-    providersReply = { ...GOOGLE, ...MICROSOFT, ...RESEND };
-    render(<Login />);
+    providersReply = ALL;
+    show();
     await screen.findByRole("button", { name: "Continue with Google" });
-    const ms = screen.getByRole("button", { name: "Continue with Microsoft" });
-    fireEvent.click(ms);
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Microsoft" }));
     expect(signIn).toHaveBeenCalledWith("microsoft-entra-id", { callbackUrl: "/" });
-    const buttons = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(buttons.indexOf("Continue with Google")).toBeLessThan(buttons.indexOf("Continue with Microsoft"));
+    const buttons = [...document.querySelectorAll(".fm-si-sso button")].map((b) => b.textContent);
+    expect(buttons).toEqual(["Continue with Google", "Continue with Microsoft"]);
   });
 
-  it("resend-only mode has no divider and no SSO buttons", async () => {
+  it("Microsoft without Google shows only the Microsoft button", async () => {
+    providersReply = { ...MICROSOFT, ...RESEND };
+    show();
+    await screen.findByRole("button", { name: "Continue with Microsoft" });
+    expect([...document.querySelectorAll(".fm-si-sso button")].map((b) => b.textContent)).toEqual(["Continue with Microsoft"]);
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
+  });
+
+  it("email-link-only mode has no divider and no SSO buttons", async () => {
     providersReply = { ...RESEND };
-    render(<Login />);
+    show();
     await screen.findByLabelText("Your email");
-    expect(document.querySelector(".auth-or")).toBeNull();
-    expect(screen.queryByRole("button", { name: /Continue with/ })).toBeNull();
+    expect(document.querySelector(".fm-si-or")).toBeNull();
+    expect(document.querySelector(".fm-si-sso")).toBeNull();
     expect(screen.getByRole("button", { name: "Email me a sign-in link" })).toBeTruthy();
   });
 
   it("SSO-only mode shows the buttons with no divider and no email form", async () => {
     providersReply = { ...GOOGLE };
-    render(<Login />);
+    show();
     await screen.findByRole("button", { name: "Continue with Google" });
-    expect(document.querySelector(".auth-or")).toBeNull();
+    expect(document.querySelector(".fm-si-or")).toBeNull();
     expect(screen.queryByLabelText("Your email")).toBeNull();
   });
 
   it("a failed provider lookup falls back to the team-code form", async () => {
     global.fetch = vi.fn(async () => { throw new Error("offline"); });
-    render(<Login />);
+    show();
     expect(await screen.findByLabelText("Team code")).toBeTruthy();
   });
 
-  it("renders no emoji in any mode, including the sent state", async () => {
-    providersReply = { ...GOOGLE, ...RESEND };
-    render(<Login />);
+  it("renders no emoji in any state", async () => {
+    providersReply = ALL;
+    show();
     const input = await screen.findByLabelText("Your email");
     expect(bodyText()).not.toMatch(EMOJI);
     fireEvent.change(input, { target: { value: "mum@a.com" } });
     fireEvent.click(screen.getByRole("button", { name: "Email me a sign-in link" }));
-    expect(screen.getByText("Check your email")).toBeTruthy();
     expect(bodyText()).not.toMatch(EMOJI);
     cleanup();
+    for (const props of [{ error: "expired" }, { error: "failed" }, { screen: "noteam", email: "a@b.c" }, { screen: "noteam", email: "a@b.c", viewAs: true }, { screen: "noteams", admin: "super" }]) {
+      show({ host: CLUB, ...props });
+      expect(bodyText(), JSON.stringify(props)).not.toMatch(EMOJI);
+      await settle();
+      cleanup();
+    }
     providersReply = {};
-    render(<Login />);
+    show();
     await screen.findByLabelText("Team code");
     expect(bodyText()).not.toMatch(EMOJI);
-  });
-
-  it("uses the club crest with an initials-disc fallback and the shared footer", async () => {
-    providersReply = {};
-    render(<Login />);
-    await screen.findByLabelText("Team code");
-    const img = document.querySelector("img.auth-crest");
-    expect(img.getAttribute("src")).toBe("/crests/olympic-fc.png");
-    fireEvent.error(img);
-    expect(document.querySelector("img.auth-crest")).toBeNull();
-    expect(document.querySelector(".auth-disc").textContent).toBe("OFC");
-    expect(screen.getByText("Olympic FC team hub · footballmgr.au")).toBeTruthy();
-    // DM Sans comes from the same Google Fonts sheet the dashboard imports.
-    expect(document.querySelector('link[rel="stylesheet"][href*="fonts.googleapis.com"][href*="DM+Sans"]')).toBeTruthy();
   });
 });

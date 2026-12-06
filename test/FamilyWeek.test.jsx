@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react";
 import FamilyWeek from "@/components/FamilyWeek";
 import MyTeams from "@/components/MyTeams";
 import { teamsFor } from "@/lib/hats";
@@ -147,6 +147,86 @@ describe("Both teams together", () => {
     await waitFor(() => expect(replyBodies()).toHaveLength(2));
     expect(replyBodies()[1]).toEqual({ kind: "game", id: "g0", playerId: "p7", status: "in", teamSlug: "ff" });
     expect(await screen.findByText("You're in for Wednesday")).toBeTruthy();
+  });
+
+  it("the next child's sheet works at once: the row shows the reply straight away while the list is read again", async () => {
+    // The server keeps each reply. Every read of the list after the first is held open, and
+    // answers with the list as the server had it when that read began.
+    onReply = (body) => {
+      const it = current.items.find((i) => i.teamSlug === body.teamSlug && i.id === body.id);
+      const r = it.replies.find((x) => x.playerId === body.playerId);
+      r.status = body.status;
+      if (body.reason) r.reason = body.reason; else delete r.reason;
+    };
+    const gates = [];
+    let reads = 0;
+    const real = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, init) => {
+      if (!String(url).includes("/api/family") || ++reads === 1) return real(url, init);
+      const then = JSON.parse(JSON.stringify(current));
+      await new Promise((r) => gates.push(r));
+      return { ok: true, json: async () => then };
+    });
+    await show();
+    fireEvent.click(within(replyRow("vs Lions", "Mia")).getByRole("button"));
+    fireEvent.click(sheet().getByRole("button", { name: "In" }));
+    expect(await screen.findByText("Mia's in for Saturday")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // Shown from the reply itself, before the list has come back.
+    expect(within(replyRow("vs Lions", "Mia")).getByRole("button").textContent).toBe("In");
+    expect(calls("/api/family")).toHaveLength(2);
+    // The next sheet works while that read is still out.
+    fireEvent.click(within(replyRow("vs Rovers", "You")).getByRole("button"));
+    expect(sheet().getByRole("button", { name: "In" }).disabled).toBe(false);
+    expect(sheet().getByRole("button", { name: "Cancel" }).disabled).toBe(false);
+    fireEvent.change(sheet().getByLabelText("Note for coach"), { target: { value: " Late from work " } });
+    fireEvent.click(sheet().getByRole("button", { name: "Out" }));
+    await waitFor(() => expect(replyBodies()).toHaveLength(2));
+    expect(replyBodies()[1]).toEqual({ kind: "game", id: "g0", playerId: "p7", status: "out", reason: "Late from work", teamSlug: "ff" });
+    await waitFor(() => expect(within(replyRow("vs Rovers", "You")).getByRole("button").textContent).toBe("Out"));
+    // The read begun after the second reply comes back first, with both replies. The one begun
+    // before it comes back last, with the server as it was then (no reply from You yet): it is
+    // not shown over the newer reply.
+    expect(calls("/api/family")).toHaveLength(3);
+    await act(async () => { gates[1](); });
+    await act(async () => {});
+    await act(async () => { gates[0](); });
+    await act(async () => {});
+    expect(within(replyRow("vs Rovers", "You")).getByRole("button").textContent).toBe("Out");
+    expect(within(replyRow("vs Lions", "Mia")).getByRole("button").textContent).toBe("In");
+    expect(screen.getByText("All replied")).toBeTruthy();
+  });
+
+  it("a reply changes only its own row: not a brother's on the same game, another team's game with the same number, or the same training on another day", async () => {
+    // Ava is Mia's sister in the U11s; the U11s have a game f1 too; Leo's training s1 is on two Thursdays.
+    current.teams[1].players.push({ id: "p4", name: "Ava K." });
+    current.items[2].replies.push({ playerId: "p4", name: "Ava K.", status: null });
+    current.items.push(
+      session(U9, { id: "s1", occ: "2026-06-18", dateISO: "2026-06-18", time: "17:00", endTime: "18:00", title: "Training", place: "Field 3", replies: [{ playerId: "p1", name: "Leo K.", status: null }] }),
+      item(U11, { id: "f1", dateISO: "2026-06-20", time: "10:00", title: "vs Otters", opponent: "Otters", label: "Round 3", replies: [{ playerId: "p3", name: "Mia K.", status: null }] })
+    );
+    // Every read of the list after the first is held open, so what shows is the reply itself.
+    let reads = 0;
+    const real = fetch.getMockImplementation();
+    fetch.mockImplementation(async (url, init) => {
+      if (String(url).includes("/api/family") && ++reads > 1) return new Promise(() => {});
+      return real(url, init);
+    });
+    await show();
+    const answerFor = async (row, value) => {
+      fireEvent.click(within(row).getByRole("button"));
+      fireEvent.click(sheet().getByRole("button", { name: value }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+    await answerFor(replyRow("vs Lions", "Mia"), "In");
+    expect([...ev("vs Lions").querySelectorAll(".auth-reply")].map((r) => [r.querySelector(".who").textContent, within(r).getByRole("button").textContent])).toEqual([["Mia", "In"], ["Ava", "Reply"]]);
+    await answerFor(replyRow("vs Wests", "Leo"), "In");
+    expect(within(replyRow("vs Wests", "Leo")).getByRole("button").textContent).toBe("In");
+    expect(within(replyRow("vs Otters", "Mia")).getByRole("button").textContent).toBe("Reply");
+    const trainings = () => [...document.querySelectorAll(".auth-ev")].filter((e) => e.querySelector(".auth-ev-title").textContent === "Training");
+    await answerFor(trainings()[1].querySelector(".auth-reply"), "Out");
+    expect(trainings().map((t) => within(t.querySelector(".auth-reply")).getByRole("button").textContent)).toEqual(["In", "Out"]);
+    expect(calls("/api/rsvp")).toHaveLength(3);
   });
 
   it("choosing the answer already given clears it", async () => {

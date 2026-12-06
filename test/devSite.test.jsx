@@ -40,4 +40,14 @@ describe("emailChanges on a development site", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     vi.unstubAllEnvs();
   });
+
+  it("sends nothing through Microsoft 365 either", async () => {
+    for (const [k, v] of Object.entries({ M365_TENANT_ID: "tenant-1111", M365_CLIENT_ID: "client-2222", M365_CLIENT_SECRET: "secret-3333", M365_MAILBOX: "hello@example.com", NOTIFY_EMAILS: "coach@example.com", RESEND_API_KEY: "", APP_ENV: "development" })) vi.stubEnv(k, v);
+    const fetch = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetch);
+    const { emailChanges } = await import("@/lib/applyDraws");
+    expect(await emailChanges("Riverside FC U10", ["Round 2: time 09:00 → 10:00"])).toBe("email off on the development site");
+    expect(fetch).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+  });
 });

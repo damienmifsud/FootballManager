@@ -1,0 +1,162 @@
+<!doctype html>
+<meta charset="utf-8"><style data-dc-design-system-vars>@layer{:root{--pitch:#c8102e;--pitch-d:#7a0a1b;--lime:#ffffff;--ink:#1a1012;--muted:#6b5a5d;--paper:#f4f4f3;--card:#ffffff;--soft:#f1edee;--line:#e7e3e3;--win:#1e9e57;--red:#e5484d;--draw:#9aa3a6;--amber:#f6a623;--whatsapp:#25d366;--board-1:#2a0810;--board-2:#120406;--board-line:#45121d;--nav-bg:#18080cf2;--pos-gk-bg:#fff1da;--pos-gk-fg:#b3760a;--pos-def-bg:#e6f0ff;--pos-def-fg:#2563a8;--pos-mid-bg:#e6f6ec;--pos-mid-fg:#1f8a4c;--pos-fwd-bg:#ffe6e6;--pos-fwd-fg:#c0393d;--pitch-tint:#fdeaec;--amber-tint:#fff1da;--red-tint:#fdecec;--win-tint:#e6f6ec;--ev-game:#c8102e;--ev-training:#f6a623;--ev-event:#2563a8;--ev-birthday:#d6409f;--surface-page:#f4f4f3;--surface-card:#ffffff;--surface-inset:#f1edee;--text-body:#1a1012;--text-muted:#6b5a5d;--border-hairline:#e7e3e3;--accent:#c8102e;--accent-deep:#7a0a1b;--shadow-card:0 1px 2px rgba(10, 30, 18, 0.04);--shadow-nav:0 10px 30px rgba(20, 6, 10, 0.4);--shadow-crest:drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));--disp-hero:30px;--disp-score-lg:44px;--disp-stat:24px;--disp-score:20px;--disp-row:17px;--sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:20px;--sp-6:24px;--page-max:560px;--page-pad:16px;--nav-clearance:92px;--r-card:18px;--r-card-sm:16px;--r-hero:20px;--r-sheet:22px;--r-stat:14px;--r-btn:13px;--r-badge:12px;--r-input:11px;--r-icon:10px;--r-tag:6px;--r-chip:999px;--hit-min:44px;--ease-pop:cubic-bezier(0.2, 0.8, 0.2, 1);--dur-fast:0.18s;--dur-rise:0.26s;--header-grad:linear-gradient(160deg, #C8102E 0%, #7A0A1B 100%);--board-grad:linear-gradient(155deg, #2a0810, #120406);--page-glow:radial-gradient(circle at 50% 0, rgba(200, 16, 46, 0.06), transparent 60%);--text-md:15px;--text-sm:13px;--text-xs:12px;--text-2xs:11px;--label-tracking:0.14em;--label-weight:700;--leading-tight:1;--leading-body:1.5;--font-display:'Anton', 'Arial Narrow', sans-serif;--font-body:'DM Sans', system-ui, sans-serif;--font-mono:'DM Mono', ui-monospace, monospace;}}</style>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<title>Who's in, working</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+<link rel="stylesheet" href="ds/olympicfcteamhubdesignsystem_40e7e1/tokens.css">
+<link rel="stylesheet" href="app.css">
+<script src="ds/olympicfcteamhubdesignsystem_40e7e1/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600;700&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=DM+Mono:wght@500&amp;family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700;9..40,800&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="fm-demo">
+<figure class="fm-phone" aria-label="The coach's Who's in screen, working: replies for the game and for training" style="zoom:var(--fm-ps,{{ scale }})">
+<div class="fm-bezel">
+<div class="fm-screen">
+<div class="fqd demo">
+<header class="head">
+<button type="button" class="backbtn" aria-label="Back" onClick="{{ notHere }}"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="chevron-left" size="18"></x-import></button>
+<sc-if value="{{ isGame }}" hint-placeholder-val="{{ true }}"><span class="hopp ph" aria-hidden="true">BR</span></sc-if>
+<div class="hbody"><div class="hname sub">Who's in</div><div class="hkick">{{ kicker }}</div></div>
+<button type="button" class="hatchip" aria-label="Viewing as" onClick="{{ notHere }}">{{ chip }}</button>
+</header>
+<div class="scr" ref="{{ setScr }}">
+<div class="wrap">
+<div class="wi-screen">
+<div class="wi-seg" role="tablist" aria-label="Game or training">
+<button type="button" role="tab" aria-selected="{{ gameSel }}" class="{{ gameOn }}" onClick="{{ showGame }}">Sat · Game</button>
+<button type="button" role="tab" aria-selected="{{ sessSel }}" class="{{ sessOn }}" onClick="{{ showSession }}">Tue · Training</button>
+</div>
+<div class="wi-tiles">
+<div class="wi-tile in"><div class="v">{{ counts.in }}</div><div class="k">In</div></div>
+<div class="wi-tile out"><div class="v">{{ counts.out }}</div><div class="k">Out</div></div>
+<div class="wi-tile nr"><div class="v">{{ counts.nr }}</div><div class="k">No reply</div></div>
+</div>
+<div class="card wi-list">
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="10">
+<div class="av-row">
+<span class="avatar">{{ r.ini }}</span>
+<div class="av-body">
+<div class="av-name"><span>{{ r.name }}</span><span class="pos-pill pos-{{ r.pos }}">{{ r.pos }}</span></div>
+<div class="av-hint">
+<sc-if value="{{ r.isOut }}" hint-placeholder-val="{{ false }}"><select class="av-reason" aria-label="{{ r.whyLabel }}" value="{{ r.reason }}" onChange="{{ r.setReason }}"><option value="Away">Away</option><option value="Sick">Sick</option><option value="Injured">Injured</option><option value="School event">School event</option><option value="Other">Other</option></select><span> · {{ r.tail }}</span></sc-if>
+<sc-if value="{{ r.notOut }}" hint-placeholder-val="{{ true }}">{{ r.hint }}</sc-if>
+</div>
+</div>
+<div class="av-seg">
+<button type="button" class="in {{ r.inOn }} {{ r.pulse }}" aria-pressed="{{ r.inPressed }}" onClick="{{ r.sayIn }}">In</button>
+<button type="button" class="out {{ r.outOn }}" aria-pressed="{{ r.outPressed }}" onClick="{{ r.sayOut }}">Out</button>
+</div>
+</div>
+</sc-for>
+</div>
+<sc-if value="{{ hasNudge }}" hint-placeholder-val="{{ true }}">
+<button type="button" class="nudge" onClick="{{ nudge }}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>{{ nudgeLabel }}</button>
+<details class="fam-direct">
+<summary>Message a family directly</summary>
+<sc-for list="{{ families }}" as="p" hint-placeholder-count="2">
+<div class="fd-row"><div class="fd-body"><div class="fd-name">{{ p.name }}</div><div class="fd-who">{{ p.parent }}</div></div><button type="button" class="fd-link" style="border:none;font:inherit;font-size:11px;font-weight:800;cursor:pointer" onClick="{{ p.remind }}">Remind</button></div>
+</sc-for>
+</details>
+</sc-if>
+<div class="wi-foot">As coach you can reply for anyone.</div>
+</div>
+</div>
+</div>
+<nav class="nav" aria-label="Main">
+<button type="button" class="active" onClick="{{ notHere }}"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="home" size="18"></x-import><span>Home</span></button>
+<button type="button" onClick="{{ notHere }}"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="calendar" size="18"></x-import><span>Calendar</span></button>
+<button type="button" onClick="{{ notHere }}"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="trophy" size="18"></x-import><span>Results</span></button>
+<button type="button" onClick="{{ notHere }}"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="users" size="18"></x-import><span>Squad</span></button>
+<button type="button" onClick="{{ notHere }}"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="sparkles" size="18"></x-import><span>Ask</span></button>
+</nav>
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}"><div class="toast" role="status">{{ toast }}</div></sc-if>
+</div>
+</div>
+</div>
+</figure>
+<div class="fm-hintrow">
+<sc-if value="{{ copied }}" hint-placeholder-val="{{ false }}"><div class="fm-copied"><b>What it copied for the group chat</b>{{ reminder }}</div></sc-if>
+<sc-if value="{{ notCopied }}" hint-placeholder-val="{{ true }}"><div class="fm-hint"><i></i><span>{{ hint }}</span></div></sc-if>
+<sc-if value="{{ scroll.show }}" hint-placeholder-val="{{ true }}"><button type="button" class="fm-ctl" onClick="{{ scroll.go }}">{{ scroll.label }}</button></sc-if>
+<sc-if value="{{ changed }}" hint-placeholder-val="{{ false }}"><button type="button" class="fm-ctl" onClick="{{ reset }}">Start again</button></sc-if>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"role":{"editor":"enum","options":["Head coach","Manager"],"default":"Head coach"},"scale":{"editor":"float","default":1,"min":0.4,"max":1,"step":0.02},"$preview":{"width":410,"height":1090}}'>
+const PLAYERS = [[1, "Leo P.", "GK"], [3, "Isla M.", "DEF"], [4, "Noah T.", "DEF"], [5, "Jack W.", "DEF"], [6, "Ollie D.", "DEF"], [7, "Ruby S.", "MID"], [8, "Mia K.", "MID"], [9, "Ava R.", "FWD"], [10, "Zara L.", "FWD"], [11, "Finn C.", "MID"]];
+const SEED = { game: {"0": ["in", "", "Sun 6:15 pm"], "2": ["in", "", "Sun 7:02 pm"], "3": ["in", "", "Mon 7:48 am"], "5": ["in", "", "Sun 8:30 pm"], "6": ["in", "", "Mon 9:12 am"], "7": ["in", "", "Sat 5:40 pm"], "9": ["in", "", "Sun 6:51 pm"], "1": ["out", "Away", "Sat 4:05 pm"]}, session: {"0": ["in", "", "Sun 6:15 pm"], "2": ["in", "", "Sun 7:02 pm"], "5": ["in", "", "Sun 8:30 pm"], "6": ["in", "", "Mon 9:12 am"], "7": ["in", "", "Sat 5:40 pm"], "9": ["in", "", "Sun 6:51 pm"], "1": ["out", "Away", "Sat 4:05 pm"]} };
+const PARENTS = {"3": "Tom", "4": "Chris", "8": "Mei"};
+const first = (i) => PLAYERS[i][1].split(' ')[0];
+const listNames = (ids) => { const n = ids.map(first); return n.length <= 1 ? (n[0] || '') : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1]; };
+
+class Component extends DCLogic {
+  componentWillUnmount() { clearTimeout(this._tt); if (this._io) this._io.disconnect(); }
+  whenSeen(node, fn) {
+    if (typeof IntersectionObserver === 'undefined') { fn(); return; }
+    this._io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { this._io.disconnect(); fn(); } }, { threshold: 0.05 });
+    this._io.observe(node);
+  }
+  toast(text) { clearTimeout(this._tt); this.setState({ toast: text }); this._tt = setTimeout(() => this.setState({ toast: '' }), 2600); }
+  renderVals() {
+    const P = this.props; const s = this.state || {};
+    const show = s.show || 'game'; const isGame = show === 'game';
+    const avail = Object.assign({}, SEED[show], (s.edits || {})[show] || {});
+    const what = isGame ? 'Saturday' : 'training';
+    const notHere = () => this.toast("That's in the app, not in this demo");
+    const put = (i, val) => {
+      const edits = Object.assign({}, s.edits || {}); edits[show] = Object.assign({}, edits[show] || {}, { [i]: val });
+      this.setState({ edits, copied: false });
+    };
+    const mark = (i, status) => {
+      const cur = avail[i] ? avail[i][0] : null; const next = cur === status ? null : status;
+      put(i, next ? [next, next === 'out' ? ((avail[i] && avail[i][1]) || 'Away') : '', 'Mon 10:05 am', 'Coach'] : null);
+      this.toast(next === 'in' ? first(i) + "'s in for " + what : next === 'out' ? first(i) + "'s out for " + what : first(i) + "'s reply cleared");
+    };
+    const rank = (i) => (avail[i] ? (avail[i][0] === 'in' ? 0 : 1) : 2);
+    const order = PLAYERS.map((p, i) => i).sort((a, b) => rank(a) - rank(b) || PLAYERS[a][0] - PLAYERS[b][0]);
+    const noReply = order.filter((i) => !avail[i]);
+    const counts = { in: order.filter((i) => rank(i) === 0).length, out: order.filter((i) => rank(i) === 1).length, nr: noReply.length };
+    const rows = order.map((i) => {
+      const a = avail[i]; const st = a ? a[0] : null; const tail = a ? [a[3] || PLAYERS[i][1], a[2]].join(' · ') : '';
+      return { ini: PLAYERS[i][1].split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase(), name: PLAYERS[i][1], pos: PLAYERS[i][2],
+        isOut: st === 'out', notOut: st !== 'out', reason: a ? a[1] || 'Away' : 'Away', tail, hint: st === 'in' ? 'In · ' + tail : 'No reply yet', whyLabel: 'Why ' + first(i) + ' is out',
+        setReason: (e) => put(i, ['out', e.target.value, a[2], a[3]]),
+        inOn: st === 'in' ? 'on' : '', outOn: st === 'out' ? 'on' : '', inPressed: st === 'in' ? 'true' : 'false', outPressed: st === 'out' ? 'true' : 'false',
+        pulse: !s.edits && isGame && i === noReply[0] ? 'fm-pulse' : '', sayIn: () => mark(i, 'in'), sayOut: () => mark(i, 'out') };
+    });
+    const n = noReply.length;
+    const reminder = (isGame ? 'Round 6 vs Bayside Rovers, Sat 8 May 08:00' : 'Training, Tue 4 May 16:30') + '. Still need In or Out from ' + listNames(noReply) + '. Reply on the team page please.';
+    const changed = !!(s.edits || s.show || s.copied);
+    const down = s.down !== undefined ? s.down : true;   // starts at the foot of the list, where the chasing happens
+    const toFoot = (instant) => setTimeout(() => { const el = this._scr; if (!el) return; if (instant) { el.style.scrollBehavior = 'auto'; setTimeout(() => { el.style.scrollBehavior = ''; }, 200); } el.scrollTop = el.scrollHeight; }, 60);
+    return {
+      isGame, kicker: isGame ? 'Round 6 vs Bayside Rovers · Sat, 8 May 08:00' : 'Training · Tue, 4 May 16:30', chip: P.role ?? 'Head coach',
+      gameOn: isGame ? 'on' : '', sessOn: isGame ? '' : 'on', gameSel: isGame ? 'true' : 'false', sessSel: isGame ? 'false' : 'true',
+      showGame: () => this.setState({ show: 'game', copied: false }), showSession: () => this.setState({ show: 'session', copied: false }),
+      // after a reply the list re-sorts: keep the foot of the list in view
+      counts, rows, hasNudge: n > 0, nudgeLabel: 'Nudge the ' + n + ' who ' + (n === 1 ? "hasn't" : "haven't") + ' replied',
+      nudge: () => { this.setState({ copied: true }); this.toast('Reminder copied — paste it in the group'); },
+      families: noReply.map((i) => ({ name: PLAYERS[i][1], parent: PARENTS[i] || '', remind: () => this.toast('In the app, this opens WhatsApp with a message for ' + (PARENTS[i] || 'the family')) })),
+      copied: !!s.copied, notCopied: !s.copied, reminder,
+      hint: n === 0 ? 'Everyone has replied. Nothing left to chase' : !s.edits ? 'Try it: mark ' + first(noReply[0]) + ' In, then tap Nudge' : 'Now tap Nudge to see the reminder it writes',
+      notHere, hasToast: !!s.toast, toast: s.toast || '',
+      scroll: { show: true, label: down ? 'Back to top' : 'Scroll down', go: () => { const el = this._scr; if (!el) return; el.scrollTop = down ? 0 : el.scrollHeight; this.setState({ down: !down }); } },
+      changed, reset: () => { this.setState({ edits: undefined, show: undefined, copied: false, down: undefined, toast: '' }); toFoot(); },
+      setScr: (el) => { if (!el) return; this._scr = el; if (!this._framed) { this._framed = true; this.whenSeen(el, () => toFoot(true)); } }
+    };
+  }
+}
+</script>
+</body>
+</html>

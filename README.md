@@ -91,7 +91,9 @@ its own database: a change goes there first and is tried out, and only then reac
 real site. Set with `APP_ENV=development`, it shows a strip across the top of every page
 ("Development site, for testing…") and **sends no emails about the schedule**, whatever
 email settings it has (`lib/siteEnv.js`), so settings copied over from the real site
-can't message families. Sign-in links are the only emails it sends.
+can't message families. Sign-in links are the only emails it sends, and, if you set
+them up, the register interest emails from its copy of the public site (see
+"FootballMGR's own address"): their subjects start "[Development site]".
 
 Setting it up, once:
 
@@ -112,8 +114,15 @@ Setting it up, once:
      address's callback to the same app (`…/api/auth/callback/google` in Google Cloud,
      `…/api/auth/callback/microsoft-entra-id` in Microsoft Entra).
    - `ANTHROPIC_API_KEY`, for Ask, if wanted
+   - `SITE_CLUB` = `olympic-fc`, to see a club's name and icon when the site is put on a
+     phone's home screen (the development address is no club's), or `none` to see
+     FootballMGR's. See "On the home screen". It picks the sign-in page too: the club's
+     version with `olympic-fc`, www's without it (see "The sign-in page").
    - Leave out `RESEND_API_KEY` and `NOTIFY_EMAILS`. Set up no sync job, and leave the
      Dribl workflow's `SITE_URL` on the real site.
+   - To try the register interest emails there: `REGISTER_INTEREST_EMAILS` and the four
+     `M365_` settings, copied as they are (see "Email from Microsoft 365"). It still sends
+     nothing about the schedule.
 5. **Its data:** it starts empty. Sign in and set a team up from Club admin, as on the
    real site.
 
@@ -140,6 +149,194 @@ updates on its next refresh.
 
 Treat the feed URL as semi-private (anyone with the full URL incl. key can read the
 schedule). Rotate `CALENDAR_KEY` if it leaks.
+
+---
+
+## On the home screen
+
+A family can put the site on their phone's home screen, where it opens full screen from
+its own icon like any other app. It is the same site: nothing comes from an app store,
+and there is nothing to update.
+
+- **iPhone or iPad:** in Safari, Share (it can be under the three-dots button) →
+  *Add to Home Screen* → *Add*, leaving *Open as Web App* switched on.
+- **Android:** in Chrome, the three-dots menu → *Add to Home screen* (it may say
+  *Install app*).
+
+The name and the icon follow the site (`lib/siteIdentity.js`):
+
+| The site | Under the icon | In full | The icon |
+|---|---|---|---|
+| A club's own, `olympicfc.footballmgr.au` | Olympic FC | Olympic FC Team Hub | the club's crest in a circle, on white |
+| Any other address | FootballMGR | FootballMGR | the white FM mark, on near-black |
+| A development site | Dev site | "Dev · ", then the name in full | the same, on navy |
+
+A site knows its club from its address: the label in front of `footballmgr.au` is matched
+to the `site` of a club in `lib/clubs.js`. `SITE_CLUB` in the site's settings overrides the
+address, for a development site or a club on a domain of its own. Set it to a club's key
+from `lib/clubs.js` (`olympic-fc`), or to `none` for FootballMGR. Any other value is
+ignored, so a typo can't change a live site's icon.
+
+A new club needs its crest in `public/crests/` (512 px, safe to crop to a circle), an
+entry in `CLUBS` with `site` set to its subdomain, and that subdomain pointed at its
+deployment. The club's `name` is what sits under the icon, and a phone cuts a name off
+at about 12 characters.
+
+**An iPhone keeps the name and icon it was given.** A later change reaches that phone only
+when the family removes the icon and adds it again, so check both on a real phone before
+families are told.
+
+A phone asks for the manifest (`/manifest.webmanifest`) and the icons (`/icons/…`) without
+signing in, so both can be read signed out. They show only what the sign-in page already
+shows: the site's name and crest. The full name is also the page title.
+
+---
+
+## FootballMGR's own address (www.footballmgr.au)
+
+At `www.footballmgr.au` (and `footballmgr.au`, which Render sends to www), `/` is the
+public site's overview. With it are six pages, one for each side of a team:
+`/for/clubs`, `/for/teams`, `/for/coaches`, `/for/managers`, `/for/parents` and
+`/for/players`. (Not `/teams`, which is the app's My teams page.) Anyone can open them,
+and they show no team's data, only demo phones. The overview is also at `/welcome` on
+every address, and the `/for` pages open on every address too. So on a development site,
+look at `/welcome`. Every other page at www still needs signing in, as anywhere else.
+
+**Built from the design canvas.** The pages come from the canvas "FootballMGR public
+site", exported into `design/public-site-2026-12`. `scripts/public-site/convert.mjs`
+turns each artboard into `components/site`, word for word, and its first lines say how
+to run it again when the canvas changes. Don't edit the generated files by hand. The
+phones work as they do on the canvas: each runs the canvas component's own logic, with
+its demo data, and answers taps (Who's in, the planner, the Ask questions, the kit picker).
+Nothing a visitor does on a phone is saved or sent.
+The **register interest** form sends each entry to `/api/register-interest`
+(`lib/registerInterest.js`). The site keeps it (in the app's own database, the newest
+5,000) and emails a copy, and only then tells the visitor "You're on the list". If it can
+be neither kept nor emailed, the form says it didn't go through and keeps what was
+typed. Once it has gone through, the person who registered is emailed to say so, and
+that there's no need to register again. Settings:
+- `REGISTER_INTEREST_EMAILS`: who gets a copy of each entry (comma-separated). A reply
+  goes straight to the person who registered.
+- A way to send: FootballMGR's own mailbox in Microsoft 365, the four `M365_` settings
+  (see "Email from Microsoft 365"), or `RESEND_API_KEY`, as for the change emails.
+- Through Resend only, `REGISTER_INTEREST_FROM`: who the confirmation comes from, an
+  address on a domain verified in Resend, like `FootballMGR <hello@footballmgr.au>`.
+  Without it, the change emails' `NOTIFY_FROM` is used; with neither, no confirmation
+  goes. (Resend's test sender can only write to its own account, so it can't send
+  confirmations.) Through Microsoft 365, both emails come from `M365_MAILBOX`.
+- `REGISTER_INTEREST_REPLY_TO` (optional): where replies to a confirmation go, else to
+  its sender. Make sure one of the two is read: the confirmation says to reply to be
+  taken off the list.
+
+The confirmation holds none of the words typed into the form, only the role and number
+of teams picked, since anyone can type anyone's address there. It goes to an address at
+most once a day, however often it registers.
+
+Without these settings, entries are still kept. The super admin downloads every entry as
+a spreadsheet at `/api/register-interest` on the address they sign in at. One address
+can send 5 entries in 10 minutes. At most 100 copies and 100 confirmations are emailed a
+day; entries past that are still kept. There's no Privacy Policy page yet: the form's
+fine print says what an entry is used for.
+
+**Prices stay off** until the server has `SHOW_PRICING=1`. Without it, every page shows
+its "coming soon" copy, and the priced copy isn't in the page at all. Set it and restart
+the server (no code change) to show the prices.
+
+**Search engines** may index `www.footballmgr.au` only. Its `/robots.txt` lets them in
+and names `/sitemap.xml`. A development site or a club's address turns them away, and
+its pages say `noindex`. A shared link shows the page's title and description over the
+logo tile (`/share.png`). There are no analytics.
+
+**Signing in works from either address.** Sign-in always finishes at `AUTH_URL`'s
+address (on the real site, `olympicfc.footballmgr.au`), so someone who signs in at
+`www.footballmgr.au/login` lands in their team at the club's address, exactly as if they
+had started there. For Google and Microsoft that needs the one-time checks a sign-in
+leaves in cookies to reach the club's address, so when `AUTH_URL` is a `footballmgr.au`
+address they are kept for the whole domain (`lib/authCookies.js`). The sign-in itself
+(the session cookie) stays with the club's address, as before: someone signed in there
+who opens www sees the public site, and **Sign in** there finishes in their team.
+
+**The sign-in page** (`/login`) has the public site's look: the canvas's two sign-in
+artboards, `Login.dc.html` and `LoginClub.dc.html` (`components/site/SignInPage.jsx`, with
+the card in `SignInCard.jsx`). Which one shows depends only on the address
+(`lib/signInSite.js`), so it looks the same however someone arrives there:
+- At `www.footballmgr.au`, and any address that isn't a club's: the site's header and
+  footer, and an optional "Your club" list of the clubs in `lib/clubs.js` that have a
+  `site`. Picking one brands the card in place, and "Change club" undoes it. Picking
+  changes only the look: sign-in finishes at `AUTH_URL`'s address either way.
+- At a club's own address: a slim top bar and footer, and the club on the card: its crest
+  ringed in its `colour` from `lib/clubs.js`, its name and address, a band of the colour
+  across the top and the email button in it (FootballMGR's green for a club with no
+  `colour`). "About FootballMGR" goes to www's overview and "Not Olympic FC?" to
+  `www.footballmgr.au/login`; on a development site both stay on it.
+
+The card shows the sign-in form (Google and Microsoft when they're set up, and the email
+link; the team code in team-code mode), then "Check your email" once a link is sent.
+A sign-in link used or out of date comes back as `/login?error=Verification`
+(`pages.error` in `auth.config.js`), which shows "That link has expired", and "Send a new
+link" goes back to the form. Any other `?error=` shows the form with "That sign-in didn't
+work. Try again." Someone signed in who is on no team sees "No team for this email" at
+`/`, with Sign out (a super admin viewing as them sees the view-as words), and a club or
+super admin of a club with no teams yet sees "No teams yet", with the way to club admin.
+My teams and the admin pages keep the app's own look (`components/AuthShell.jsx`).
+
+The converter brings these artboards' styles into `fm.css` but not their markup, which
+is written to match them. `test/signInCanvas.test.jsx` runs each artboard's own script
+in every state it shows and compares the page with it, element by element, so after a
+new export it says what changed. It compares what the canvas draws, not only its
+template: the canvas puts each word it fills in (the club's name and address, the email)
+in a `<span>` of its own, and its CSS can style those spans, as `.fm-si-club-t span` does
+the club's name and address on the card. The page has the same spans.
+
+---
+
+## Email from Microsoft 365 (FootballMGR's own mailbox)
+
+The site's emails (the register interest copies and confirmations, and the change
+emails) can come from FootballMGR's own mailbox in Microsoft 365 rather than through
+Resend (`lib/mail.js`). With these four settings, Microsoft 365 sends them and Resend
+isn't used for them; without all four, Resend is used as before. Sign-in links still go
+through Resend (`AUTH_RESEND_KEY`).
+
+- `M365_TENANT_ID`: the Microsoft 365 organisation's Directory (tenant) ID
+- `M365_CLIENT_ID`: the app registration "FootballMGR server", its Application (client) ID
+- `M365_CLIENT_SECRET`: its client secret
+- `M365_MAILBOX`: the address the site sends from, like `hello@footballmgr.au`
+
+The emails come from that mailbox under its own name ("FootballMGR"), and a copy of
+each is kept in its Sent Items. `NOTIFY_FROM` and `REGISTER_INTEREST_FROM` are for Resend
+only.
+
+**The site can send from that one mailbox, and do nothing else in Microsoft 365.** The
+app registration has no permissions in Microsoft Entra. Exchange Online gives it one
+role, "Application Mail.Send", over a management scope that holds just that mailbox
+(RBAC for Applications). Never add Mail.Send, or any other permission, to it in Entra:
+a permission given there reaches every mailbox in the organisation, past the scope.
+
+**Setting it up, once.** `scripts/m365/setup-mail.ps1` makes the app registration, the
+shared mailbox (free: a shared mailbox needs no licence) and the permission, checks that
+the app can send from that mailbox and not from yours, and prints the settings. Run it
+in PowerShell as a Microsoft 365 admin:
+
+    ./scripts/m365/setup-mail.ps1 -Mailbox hello@footballmgr.au -Owner you@yourdomain
+
+`-Owner` gets full access to the mailbox and can send as it, so it shows in their
+Outlook. If the address is an alias on the owner's own mailbox, the script moves it to
+the shared mailbox. If it's nobody's address yet but the owner has others on the same
+domain, the script stops before changing anything, in case one of those was meant: add
+`-NewAddress` to make it as a new address and leave those where they are. It signs in
+twice, to Exchange Online and to Microsoft Entra, each time with a code entered at
+microsoft.com/devicelogin on any device within 15 minutes, and changes nothing until
+both are done. It is safe to run again.
+
+The script makes no client secret. Make one in the Microsoft Entra admin center
+(Applications, App registrations, FootballMGR server, Certificates & secrets, New client
+secret) and paste its value straight into Render, on the real site and the development
+site. A secret lasts two years at most: make a new one before its date (on that page),
+or the site's emails stop. A failed send is logged with Microsoft's reason, like
+`invalid_client` for a wrong or expired secret, or `ErrorAccessDenied` for a missing
+permission. After the permission is first given, Exchange can take up to two hours to
+let the app send.
 
 ---
 
@@ -592,8 +789,9 @@ Ways it runs:
 - **Faster polling on the free plan:** point cron-job.org (free) at
   `https://YOUR-DOMAIN/api/sync?key=YOUR_CRON_SECRET` every 15–30 minutes.
 
-**Change emails (optional):** create a free resend.com account, set `RESEND_API_KEY`
-and `NOTIFY_EMAILS` (comma-separated). When the sync detects changes it emails the list,
+**Change emails (optional):** set `NOTIFY_EMAILS` (comma-separated) and a way to send:
+FootballMGR's own mailbox in Microsoft 365 (see "Email from Microsoft 365"), or a free
+resend.com account's `RESEND_API_KEY`. When the sync detects changes it emails the list,
 e.g. "Round 7 vs Oxley United: time Sat 13 Jun 08:00 → 09:30". The first bulk import is
 deliberately not emailed.
 
@@ -892,6 +1090,21 @@ the competition goes back to everyone. A team with no players yet has nobody to 
 the card says to add them under Squad first. A save that fails is said under its own
 competition, and the switch goes back to what is stored.
 
+While the card is on screen, a squad never goes back to something other than what was
+tapped without the reason being said, under the row that was tapped:
+
+- the last player switched off: a squad needs at least one player, so everyone is in
+  again (said at the tap);
+- a player who has left the team since the page was opened: left out, by name;
+- a pick whose players the server knows none of (the players were cleared and added
+  again since the page was opened; importing a list again keeps everyone's id, so that
+  alone does not do it): refused, and what was stored is kept, where it used to be
+  quietly stored as everyone.
+
+The last two mean the page is out of date, so the card offers **Reload**, which opens the
+hub afresh on Home. A page opened before a player was *added* cannot tell: a squad picked
+on it leaves the new player out until it is reloaded.
+
 ### One squad that plays as two teams
 
 Some squads enter the season as two teams and play two games each round. In the
@@ -1059,6 +1272,51 @@ beside when to arrive), in its WhatsApp message, on the match day pitch, and in 
 A team with no kit set shows none, unless the coach gave a game its own.
 
 ---
+
+## Saving on a slow connection
+
+Some screens save on every tap. Each sends one save at a time for each thing saved, so
+an answer to an older save never puts back a newer tap:
+
+- **Parents can see, a player's ratings and coach note, and the game plan** use
+  `lib/saveQueue.js`. A change made while a save is out shows at once, waits, and goes
+  next with the newest of everything. If a save fails while a newer one waits, what it
+  carried (a note behind a rating, a keeper change behind a plan) goes with the newer
+  one. A save with no answer after 15 seconds counts as failed. Only the last answer is
+  shown: a failure puts back what the server last kept and says so (for the game plan,
+  see below). A coach note that was not kept stays in the box, even if the player's
+  screen is left and opened again, and goes with the next rating, when the box is
+  tapped in and out of again, or when the player's screen is left.
+- **Match format** has its own queue that works the same way, except that it waits half
+  a second before sending and has no 15-second limit.
+- **Competition squads** also sends one save at a time; a failure puts back what is
+  stored, drops any tick waiting behind it, and says so on the competition.
+
+The planner says **Saved** only once the server has kept the plan. If it has not, the
+header says "Not saved yet. Trying again…" and the plan is sent again after a short
+wait (5 seconds, then longer), with the next edit, or when the planner is closed,
+whichever comes first. A save the server refuses (signed out, no longer allowed, the
+game removed) is not sent again: the header says why. While viewing as someone else
+the header says "Read only: not saved". A planner only opened, with nothing changed,
+never sends its plan again and says nothing if that save fails, so a phone that only
+looks cannot later overwrite the one running the game. While that game's planner is
+open, the page leaves the plan alone unless the server refused it; if the save made on
+closing fails too, the page says so and only that game's plan goes back to the last one
+kept. If another game's planner is open by then, the message waits until it is closed.
+
+The team form in Club admin keeps nothing until Save changes or Create team is tapped
+(Rotate calendar key, in the form, acts at once). While that save is out the form is
+locked, Cancel included (what has been sent can't be taken back), and no other team can
+be opened, edited or removed. After 20 seconds it says it is still waiting for the
+server. Save waits for a new logo that is still being fitted or fetched from the club's
+site, and says so. A failed save is said just above the form's buttons, with the form
+left as it was typed; other failures, such as removing a team, are said at the top by
+the team rows. With changes in the form, or a new logo on its way, Edit on a team
+(another, or the same one, which starts the form again) and Open ask before throwing
+them away; the team's own logo loading after the form opens, and reading a saved link
+again, are not changes. Cancel throws them away without asking, and so, for now, do the
+other ways off the page: the back arrow, the League page, View as, Sign out, the
+phone's back gesture and reloading.
 
 ## Honest limits (unchanged by going to a website)
 

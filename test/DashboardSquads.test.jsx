@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react";
 import App from "@/components/Dashboard";
-import { isoLocal } from "@/lib/dashboardData";
+import { isoLocal, SQUAD_OUT_OF_DATE } from "@/lib/dashboardData";
 import { joinNames } from "@/lib/hats";
 
 // Competition squads in the dashboard: a game in a competition with a picked
@@ -50,6 +50,15 @@ const parentOf = (ids, names) => {
 const COMPS = [{ id: "cwinter", name: "Winterfest", playerIds: null }, { id: "cprem", name: "Premier Invitational", playerIds: null }];
 // The route's answer to a save: what it stored (null for everyone, and for a list that leaves nobody).
 const echo = (body) => Promise.resolve({ ok: true, json: async () => ({ ok: true, comp: body.comp, playerIds: body.playerIds && body.playerIds.length ? body.playerIds : null }) });
+// A save stand-in that counts the answers the card has read. What a switch
+// shows changes at the tap, so a look at what the card says about an answer
+// waits for the answer itself (answered), however late it lands.
+const counting = (save = echo) => {
+  const c = { read: 0 };
+  c.save = (body) => save(body).then((res) => ({ ...res, json: async () => { const j = await res.json(); c.read += 1; return j; } }));
+  return c;
+};
+const answered = async (c, n) => { await waitFor(() => expect(c.read).toBe(n)); await act(async () => {}); };
 
 // fetch under test: /api/me answers with `me` (absent: the legacy team-code
 // view); /api/competition-squad lists `comps` and hands a save to `save`.
@@ -305,6 +314,13 @@ describe("Settings — competition squads", () => {
   const inSquadSw = (player, comp) => `${player} is in the ${comp} squad`;
   const block = (comp) => screen.getByText(comp, { selector: ".sq-name" }).closest(".sq-comp");
   const meta = (comp) => block(comp).querySelector(".sq-meta").textContent;
+  // The line under a competition about its last save, and the way to reload beside it.
+  const saidAs = (role, comp) => within(block(comp)).queryByRole(role)?.textContent ?? null;
+  const reload = (comp) => within(block(comp)).queryByRole("link", { name: "Reload" });
+  const nothingSaid = (comp) => expect([saidAs("alert", comp), saidAs("status", comp), reload(comp)]).toEqual([null, null, null]);
+  // Where the line sits: straight under this row (a player's, or Everyone's with its hint).
+  const lineUnder = (row) => { let n = row.nextElementSibling; while (n && !n.matches(".sq-said, .swrow")) n = n.nextElementSibling; return n && n.matches(".sq-said") ? n : null; };
+  const rowOf = (name) => sw(name).closest(".swrow");
   const coachSettings = async (data, opts) => {
     stubFetch(opts);
     await asCoach(data);
@@ -374,16 +390,67 @@ describe("Settings — competition squads", () => {
   });
 
   it("taking the last player out is everyone again: a competition is never for no one", async () => {
-    await coachSettings(makeData({ competitionSquads: { cwinter: ["p1"] } }), { comps: COMPS, save: echo });
+    // Both saves are held open, to see the card while each is on its way.
+    const gates = [];
+    const c = counting((body) => new Promise((r) => gates.push(r)).then(() => echo(body)));
+    await coachSettings(makeData({ competitionSquads: { cwinter: ["p1"] } }), { comps: COMPS, save: c.save });
     await screen.findByText("Competition squads");
     expect(meta("Winterfest")).toBe("1 of 3 players");
     fireEvent.click(sw(inSquadSw("Sam Smith", "Winterfest")));
     await waitFor(() => expect(savesSent()).toEqual([{ comp: "cwinter", playerIds: [] }]));
-    await waitFor(() => expect(meta("Winterfest")).toBe("Everyone"));
+    // Everyone again, and said at the tap, before the answer: calmly, as nothing went wrong, under the
+    // Everyone row (the players' rows are put away), and under this competition only.
+    expect(meta("Winterfest")).toBe("Everyone");
     expect(isOn(everyone("Winterfest"))).toBe(true);
+    const calm = within(block("Winterfest")).getByRole("status");
+    expect(calm.textContent).toBe("A squad needs at least one player, so everyone is in again.");
+    expect(calm.style.color).toBe("var(--ink)");
+    expect(lineUnder(rowOf(everyone("Winterfest")))).toBe(calm.parentElement);
+    expect([saidAs("alert", "Winterfest"), reload("Winterfest"), saidAs("status", COMPS[1].name)]).toEqual([null, null, null]);
+    // The answer says the same.
+    await act(async () => { gates[0](); });
+    await answered(c, 1);
+    expect(saidAs("status", "Winterfest")).toBe("A squad needs at least one player, so everyone is in again.");
+    expect([saidAs("alert", "Winterfest"), reload("Winterfest")]).toEqual([null, null]);
+    // The next pick takes the line away at once, before it has been answered.
+    fireEvent.click(sw(everyone("Winterfest")));
+    nothingSaid("Winterfest");
+    await act(async () => { gates[1](); });
+    await answered(c, 2);
+    expect(meta("Winterfest")).toBe("3 of 3 players");
+    nothingSaid("Winterfest");
   });
 
-  it("shows what the server stored when that differs from what was sent", async () => {
+  it("with nobody picked, a save that fails puts the squad back and says so in place of the calm line", async () => {
+    await coachSettings(makeData({ competitionSquads: { cwinter: ["p1"] } }), { comps: COMPS }); // no save: the route answers 500
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(inSquadSw("Sam Smith", "Winterfest")));
+    await waitFor(() => expect(saidAs("alert", "Winterfest")).toBe("Couldn't save — try again."));
+    expect(saidAs("status", "Winterfest")).toBeNull();
+    expect(meta("Winterfest")).toBe("1 of 3 players");
+    expect(isOn(inSquadSw("Sam Smith", "Winterfest"))).toBe(true);
+  });
+
+  it("a pick that is stored as sent says nothing", async () => {
+    const c = counting();
+    await coachSettings(makeData({ competitionSquads: undefined }), { comps: COMPS, save: c.save });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(everyone("Winterfest")));
+    await answered(c, 1);
+    expect(meta("Winterfest")).toBe("3 of 3 players");
+    nothingSaid("Winterfest");
+    fireEvent.click(sw(inSquadSw("Alex Smith", "Winterfest")));
+    await answered(c, 2);
+    expect(meta("Winterfest")).toBe("2 of 3 players");
+    nothingSaid("Winterfest");
+    fireEvent.click(sw(everyone("Winterfest")));
+    await answered(c, 3);
+    expect(meta("Winterfest")).toBe("Everyone");
+    nothingSaid("Winterfest");
+    expect(savesSent()).toHaveLength(3);
+  });
+
+  it("shows what the server stored when that differs from what was sent, and names who was left out", async () => {
     // Milo was removed from the team in another tab: the route drops him from the squad it stores.
     const save = (body) => Promise.resolve({ ok: true, json: async () => ({ ok: true, comp: body.comp, playerIds: ["p1"] }) });
     await coachSettings(makeData({ competitionSquads: { cwinter: ["p3"] } }), { comps: COMPS, save });
@@ -392,6 +459,126 @@ describe("Settings — competition squads", () => {
     await waitFor(() => expect(meta("Winterfest")).toBe("1 of 3 players"));
     expect(isOn(inSquadSw("Sam Smith", "Winterfest"))).toBe(true);
     expect(isOn(inSquadSw("Milo Park", "Winterfest"))).toBe(false);
+    const said = within(block("Winterfest")).getByRole("alert");
+    expect(said.textContent).toBe("Milo Park is no longer on the team and was left out. Reload to see the team as it is now.");
+    expect(said.style.color).toBe("var(--red)");
+    // This page is out of date, so it offers the way to put that right.
+    expect(reload("Winterfest").getAttribute("href")).toBe("/");
+    // Under the row that was tapped, where the coach is looking, and nowhere else.
+    expect(lineUnder(rowOf(inSquadSw("Sam Smith", "Winterfest")))).toBe(said.parentElement);
+    expect(said.parentElement.contains(reload("Winterfest"))).toBe(true);
+    expect(lineUnder(rowOf(everyone("Winterfest")))).toBeNull();
+    expect(document.querySelectorAll(".sq-said")).toHaveLength(1);
+    nothingSaid(COMPS[1].name);
+    // A pick under the other competition leaves this line where it is.
+    fireEvent.click(sw(everyone(COMPS[1].name)));
+    await waitFor(() => expect(meta(COMPS[1].name)).toBe("1 of 3 players"));
+    expect(saidAs("alert", "Winterfest")).toBe("Milo Park is no longer on the team and was left out. Reload to see the team as it is now.");
+    expect(reload("Winterfest")).toBeTruthy();
+  });
+
+  it("names everyone left out when more than one has gone", async () => {
+    const save = (body) => Promise.resolve({ ok: true, json: async () => ({ ok: true, comp: body.comp, playerIds: ["p1"] }) });
+    await coachSettings(makeData({ competitionSquads: { cwinter: ["p2", "p3"] } }), { comps: COMPS, save });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(inSquadSw("Sam Smith", "Winterfest")));
+    await waitFor(() => expect(saidAs("alert", "Winterfest")).toBe("Alex Smith and Milo Park are no longer on the team and were left out. Reload to see the team as it is now."));
+    expect(meta("Winterfest")).toBe("1 of 3 players");
+  });
+
+  it("a pick the server refuses because it knows none of its players is not saved: the list goes back, with the reason and Reload", async () => {
+    // This page was opened before the players were cleared and added again: the server has other players now.
+    const refuse = () => Promise.resolve({ ok: false, status: 409, json: async () => ({ error: SQUAD_OUT_OF_DATE }) });
+    await coachSettings(makeData(), { comps: COMPS, save: refuse });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(inSquadSw("Alex Smith", "Winterfest")));
+    await waitFor(() => expect(saidAs("alert", "Winterfest")).toBe("The team's players have changed since this page was opened, so the squad wasn't saved. Reload, then pick it again in Team settings."));
+    const said = within(block("Winterfest")).getByRole("alert");
+    expect(said.style.color).toBe("var(--red)");
+    expect(reload("Winterfest").getAttribute("href")).toBe("/");
+    expect(lineUnder(rowOf(inSquadSw("Alex Smith", "Winterfest")))).toBe(said.parentElement);
+    expect(isOn(inSquadSw("Alex Smith", "Winterfest"))).toBe(false);
+    expect(meta("Winterfest")).toBe("2 of 3 players");
+    nothingSaid(COMPS[1].name);
+  });
+
+  it("shows the server's own sentence for the other refusal that reloading puts right: a coach of several teams with none chosen", async () => {
+    const refuse = () => Promise.resolve({ ok: false, status: 409, json: async () => ({ error: "Pick a team first." }) });
+    await coachSettings(makeData(), { comps: COMPS, save: refuse });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(everyone("Winterfest")));
+    await waitFor(() => expect(saidAs("alert", "Winterfest")).toBe("Pick a team first."));
+    expect(reload("Winterfest").getAttribute("href")).toBe("/");
+    // Tapped on Everyone, so the line is under that row.
+    expect(lineUnder(rowOf(everyone("Winterfest")))).toBe(within(block("Winterfest")).getByRole("alert").parentElement);
+    expect(isOn(everyone("Winterfest"))).toBe(false);
+    expect(meta("Winterfest")).toBe("2 of 3 players");
+  });
+
+  it("a refusal that carries no sentence of its own is an ordinary failed save, with no Reload", async () => {
+    const refuse = () => Promise.resolve({ ok: false, status: 409, json: async () => { throw new Error("not json"); } });
+    await coachSettings(makeData(), { comps: COMPS, save: refuse });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(inSquadSw("Alex Smith", "Winterfest")));
+    await waitFor(() => expect(saidAs("alert", "Winterfest")).toBe("Couldn't save — try again."));
+    expect(reload("Winterfest")).toBeNull();
+    expect(meta("Winterfest")).toBe("2 of 3 players");
+  });
+
+  it("never goes back to everyone without a word, should a pick with players in it be stored that way", async () => {
+    const everyoneAgain = (body) => Promise.resolve({ ok: true, json: async () => ({ ok: true, comp: body.comp, playerIds: null }) });
+    await coachSettings(makeData({ competitionSquads: undefined }), { comps: COMPS, save: everyoneAgain });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(everyone("Winterfest")));
+    await waitFor(() => expect(saidAs("alert", "Winterfest")).toBe(SQUAD_OUT_OF_DATE));
+    expect(reload("Winterfest").getAttribute("href")).toBe("/");
+    expect(isOn(everyone("Winterfest"))).toBe(true);
+    expect(meta("Winterfest")).toBe("Everyone");
+    expect(lineUnder(rowOf(everyone("Winterfest")))).toBe(within(block("Winterfest")).getByRole("alert").parentElement);
+  });
+
+  it("with a newer pick waiting, only the last answer is explained", async () => {
+    // Both saves are held open. The first is answered with one player left out, after a second pick has been made.
+    const gates = [];
+    let n = 0;
+    const c = counting((body) => {
+      const first = ++n === 1;
+      return new Promise((r) => gates.push(r)).then(() => (first ? Promise.resolve({ ok: true, json: async () => ({ ok: true, comp: body.comp, playerIds: ["p1"] }) }) : echo(body)));
+    });
+    await coachSettings(makeData({ competitionSquads: { cwinter: ["p1", "p2", "p3"] } }), { comps: COMPS, save: c.save });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(inSquadSw("Alex Smith", "Winterfest"))); // asks for Sam and Milo; the answer will leave Milo out
+    fireEvent.click(sw(inSquadSw("Milo Park", "Winterfest"))); // then Sam alone
+    await act(async () => { gates[0](); });
+    // The first answer is in and the second pick is on its way: nothing is said about the one it overtook.
+    await answered(c, 1);
+    await waitFor(() => expect(savesSent()).toHaveLength(2));
+    nothingSaid("Winterfest");
+    await act(async () => { gates[1](); });
+    await answered(c, 2);
+    expect(meta("Winterfest")).toBe("1 of 3 players");
+    nothingSaid("Winterfest");
+  });
+
+  it("and the last answer is explained against the last pick, under the last row tapped", async () => {
+    // Milo has left the team: every answer leaves him out. Alex is switched on, then Sam off, before the first answer.
+    const gates = [];
+    const c = counting((body) => new Promise((r) => gates.push(r)).then(() => Promise.resolve({ ok: true, json: async () => ({ ok: true, comp: body.comp, playerIds: body.playerIds.filter((id) => id !== "p3") }) })));
+    await coachSettings(makeData({ competitionSquads: { cwinter: ["p1", "p3"] } }), { comps: COMPS, save: c.save });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(inSquadSw("Alex Smith", "Winterfest"))); // asks for all three
+    fireEvent.click(sw(inSquadSw("Sam Smith", "Winterfest"))); // then Alex and Milo
+    await act(async () => { gates[0](); });
+    await answered(c, 1);
+    nothingSaid("Winterfest");
+    await waitFor(() => expect(savesSent()).toHaveLength(2));
+    expect(savesSent()[1]).toEqual({ comp: "cwinter", playerIds: ["p2", "p3"] });
+    await act(async () => { gates[1](); });
+    await answered(c, 2);
+    expect(meta("Winterfest")).toBe("1 of 3 players");
+    const said = within(block("Winterfest")).getByRole("alert");
+    expect(said.textContent).toBe("Milo Park is no longer on the team and was left out. Reload to see the team as it is now.");
+    expect(lineUnder(rowOf(inSquadSw("Sam Smith", "Winterfest")))).toBe(said.parentElement);
   });
 
   it("the rest of the app follows the pick straight away", async () => {
@@ -431,6 +618,8 @@ describe("Settings — competition squads", () => {
     const said = await within(block("Winterfest")).findByRole("alert");
     expect(said.textContent).toBe("Couldn't save — try again.");
     expect(within(block(COMPS[1].name)).queryByRole("alert")).toBeNull();
+    // Reloading would not help a save that simply failed, so it is not offered.
+    expect(reload("Winterfest")).toBeNull();
   });
 
   it("puts the switch back and says so when the save fails", async () => {
@@ -456,6 +645,7 @@ describe("Settings — competition squads", () => {
     expect(await screen.findByText("Only coaches can pick a squad.")).toBeTruthy();
     expect(isOn(everyone("Winterfest"))).toBe(false);
     expect(meta("Winterfest")).toBe("2 of 3 players");
+    expect(reload("Winterfest")).toBeNull();
   });
 
   it("several switches in a row are sent one at a time, each carrying the newest pick", async () => {

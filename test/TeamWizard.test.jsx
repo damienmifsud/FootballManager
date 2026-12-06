@@ -419,7 +419,9 @@ describe("TeamWizard — editing a team", () => {
     });
     expect("players" in body).toBe(false);
     expect("training" in body).toBe(false);
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull());
+    // The button reads "Saving…" while the save is out, so wait for the form to close: Add a team is back.
+    await screen.findByRole("button", { name: "Add a team" });
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
     expect(onTeamsChanged).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/is live/)).toBeNull(); // the success panel is for new teams only
   });

@@ -7,7 +7,8 @@ import {
   carnivalOf, isCarnivalGame, carnivalFixtures, carnivalGameRows,
   twinOf, sideOf, teamSides, sideName, inSideOrder,
   competitionOf, countsForSeason, roundLabel, hasSeveralDraws, byKickOff,
-  competitionSquad, squadOf, inSquad, playersFor, nextFixtureFor, roundShort
+  competitionSquad, squadOf, inSquad, playersFor, nextFixtureFor, roundShort,
+  squadSaveNote, SQUAD_OUT_OF_DATE, SQUAD_NEEDS_SOMEONE
 } from "@/lib/dashboardData";
 
 // Pin "now" for the helpers that read the clock (countdown, isPastGame,
@@ -791,5 +792,45 @@ describe("roundShort — the round where a narrow column shows it", () => {
     expect(roundShort({ round: 2, roundName: "Semi Finals" })).toBe("R2");
     expect(roundShort({ round: null })).toBe("");
     expect(roundShort(null)).toBe("");
+  });
+});
+
+// What the squads card says once a save has been answered: nothing when what
+// is stored is the pick that was sent, else why it is not. Names are made up.
+describe("squadSaveNote", () => {
+  const squad = [
+    { id: "p1", name: "Sam S.", surname: "Smith" }, { id: "p2", name: "Alex S.", surname: "Smith" }, { id: "p3", name: "Milo P.", surname: "Park" },
+    { id: "p4", name: "Kim L.", surname: "Lee" }, { id: "p5", name: "Jo" }, { id: "p6", name: "Ray T.", surname: "Tran" }
+  ];
+  const left = (text) => ({ text: `${text} left out. Reload to see the team as it is now.`, error: true, reload: true });
+
+  it("says nothing when the pick is stored as sent, in any order, or was for everyone", () => {
+    expect(squadSaveNote(["p1", "p2"], ["p1", "p2"], squad)).toBeNull();
+    expect(squadSaveNote(["p2", "p1", "p1"], ["p1", "p2"], squad)).toBeNull();
+    expect(squadSaveNote(null, null, squad)).toBeNull();
+    expect(squadSaveNote(undefined, ["p1"], squad)).toBeNull();
+  });
+
+  it("nobody picked is everyone, said calmly; a pick with players in it stored as everyone means the page is out of date", () => {
+    expect(squadSaveNote([], null, squad)).toEqual({ text: SQUAD_NEEDS_SOMEONE, error: false, reload: false });
+    expect(squadSaveNote(["p1"], null, squad)).toEqual({ text: SQUAD_OUT_OF_DATE, error: true, reload: true });
+    expect(SQUAD_NEEDS_SOMEONE).toBe("A squad needs at least one player, so everyone is in again.");
+  });
+
+  it("names whoever was left out: one, two, three, then how many more", () => {
+    expect(squadSaveNote(["p1", "p3"], ["p1"], squad)).toEqual(left("Milo Park is no longer on the team and was"));
+    expect(squadSaveNote(["p1", "p2", "p3"], ["p1"], squad)).toEqual(left("Alex Smith and Milo Park are no longer on the team and were"));
+    expect(squadSaveNote(["p1", "p2", "p3", "p4"], ["p1"], squad)).toEqual(left("Alex Smith, Milo Park and Kim Lee are no longer on the team and were"));
+    expect(squadSaveNote(["p1", "p2", "p3", "p4", "p5"], ["p1"], squad)).toEqual(left("Alex Smith, Milo Park, Kim Lee and 1 other are no longer on the team and were"));
+    expect(squadSaveNote(["p1", "p2", "p3", "p4", "p5", "p6"], ["p1"], squad)).toEqual(left("Alex Smith, Milo Park, Kim Lee and 2 others are no longer on the team and were"));
+    // Each once, however often the pick names them.
+    expect(squadSaveNote(["p3", "p3", "p1"], ["p1"], squad)).toEqual(left("Milo Park is no longer on the team and was"));
+  });
+
+  it("counts anyone this page has no name for, rather than passing over them", () => {
+    expect(squadSaveNote(["p1", "gone"], ["p1"], squad)).toEqual(left("1 player is no longer on the team and was"));
+    expect(squadSaveNote(["p1", "gone", "also-gone"], ["p1"], squad)).toEqual(left("2 players are no longer on the team and were"));
+    expect(squadSaveNote(["p1", "p3", "gone"], ["p1"], squad)).toEqual(left("Milo Park and 1 other are no longer on the team and were"));
+    expect(squadSaveNote(["p1", "p3"], ["p1"], undefined)).toEqual(left("1 player is no longer on the team and was"));
   });
 });

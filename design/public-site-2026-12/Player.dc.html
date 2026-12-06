@@ -1,0 +1,288 @@
+<!doctype html>
+<meta charset="utf-8"><style data-dc-design-system-vars>@layer{:root{--pitch:#c8102e;--pitch-d:#7a0a1b;--lime:#ffffff;--ink:#1a1012;--muted:#6b5a5d;--paper:#f4f4f3;--card:#ffffff;--soft:#f1edee;--line:#e7e3e3;--win:#1e9e57;--red:#e5484d;--draw:#9aa3a6;--amber:#f6a623;--whatsapp:#25d366;--board-1:#2a0810;--board-2:#120406;--board-line:#45121d;--nav-bg:#18080cf2;--pos-gk-bg:#fff1da;--pos-gk-fg:#b3760a;--pos-def-bg:#e6f0ff;--pos-def-fg:#2563a8;--pos-mid-bg:#e6f6ec;--pos-mid-fg:#1f8a4c;--pos-fwd-bg:#ffe6e6;--pos-fwd-fg:#c0393d;--pitch-tint:#fdeaec;--amber-tint:#fff1da;--red-tint:#fdecec;--win-tint:#e6f6ec;--ev-game:#c8102e;--ev-training:#f6a623;--ev-event:#2563a8;--ev-birthday:#d6409f;--surface-page:#f4f4f3;--surface-card:#ffffff;--surface-inset:#f1edee;--text-body:#1a1012;--text-muted:#6b5a5d;--border-hairline:#e7e3e3;--accent:#c8102e;--accent-deep:#7a0a1b;--shadow-card:0 1px 2px rgba(10, 30, 18, 0.04);--shadow-nav:0 10px 30px rgba(20, 6, 10, 0.4);--shadow-crest:drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));--disp-hero:30px;--disp-score-lg:44px;--disp-stat:24px;--disp-score:20px;--disp-row:17px;--sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:20px;--sp-6:24px;--page-max:560px;--page-pad:16px;--nav-clearance:92px;--r-card:18px;--r-card-sm:16px;--r-hero:20px;--r-sheet:22px;--r-stat:14px;--r-btn:13px;--r-badge:12px;--r-input:11px;--r-icon:10px;--r-tag:6px;--r-chip:999px;--hit-min:44px;--ease-pop:cubic-bezier(0.2, 0.8, 0.2, 1);--dur-fast:0.18s;--dur-rise:0.26s;--header-grad:linear-gradient(160deg, #C8102E 0%, #7A0A1B 100%);--board-grad:linear-gradient(155deg, #2a0810, #120406);--page-glow:radial-gradient(circle at 50% 0, rgba(200, 16, 46, 0.06), transparent 60%);--text-md:15px;--text-sm:13px;--text-xs:12px;--text-2xs:11px;--label-tracking:0.14em;--label-weight:700;--leading-tight:1;--leading-body:1.5;--font-display:'Anton', 'Arial Narrow', sans-serif;--font-body:'DM Sans', system-ui, sans-serif;--font-mono:'DM Mono', ui-monospace, monospace;}}</style>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<title>Players · FootballMGR</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+<link rel="stylesheet" href="ds/olympicfcteamhubdesignsystem_40e7e1/tokens.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="site.css">
+<script src="ds/olympicfcteamhubdesignsystem_40e7e1/components/bundle.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&amp;family=Barlow:wght@400;500;600;700&amp;family=Barlow+Condensed:wght@500;600;700&amp;family=DM+Mono:wght@500&amp;family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700;9..40,800&amp;display=swap">
+<style>
+html{scroll-behavior:smooth}
+body{margin:0;background:#0A2A1B}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</helmet>
+<div id="top" class="fm-root {{ flat }} {{ pricing }}" style="--fm-hi:{{ hi }};--fm-hi-ink:{{ hiInk }}">
+
+<header class="fm-top">
+<div class="fm-wrap fm-top-in">
+<a class="fm-logo" href="Main.dc.html" aria-label="FootballMGR home"><svg class="fm-mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#2E7D48"></rect><rect x="20" width="20" height="100" fill="#358952"></rect><rect x="60" width="20" height="100" fill="#358952"></rect><circle cx="50" cy="20" r="9" fill="#FFFFFF"></circle><circle cx="23" cy="42" r="9" fill="#FFFFFF"></circle><circle cx="50" cy="42" r="9" fill="#FFFFFF"></circle><circle cx="77" cy="42" r="9" fill="#FFFFFF"></circle><circle cx="36" cy="64" r="9" fill="#FFFFFF"></circle><circle cx="64" cy="64" r="9" fill="#FFFFFF"></circle><circle cx="50" cy="84" r="9" fill="var(--fm-hi,#F2C43D)"></circle></svg><span class="fm-word">Football<b>MGR</b></span></a>
+<nav class="fm-nav" aria-label="Who it's for">
+<a href="Club.dc.html">Clubs</a>
+<a href="Team.dc.html">Teams</a>
+<a href="Coach.dc.html">Coaches</a>
+<a href="Manager.dc.html">Managers</a>
+<a href="Parent.dc.html">Parents</a>
+<a href="Player.dc.html" class="on" aria-current="page">Players</a>
+<a href="#pricing">Pricing</a>
+</nav>
+<div class="fm-top-cta">
+<a class="fm-signin" href="https://footballmgr.au/login">Sign in</a>
+<a class="fm-btn fm-btn-hi fm-btn-sm" href="#tell"><span class="fm-long">Tell your coach</span><span class="fm-short">Tell coach</span></a>
+</div>
+</div>
+</header>
+<nav class="fm-subnav" aria-label="Who it's for, by page">
+<a href="Main.dc.html">Overview</a>
+<a href="Club.dc.html">Clubs</a>
+<a href="Team.dc.html">Teams</a>
+<a href="Coach.dc.html">Coaches</a>
+<a href="Manager.dc.html">Managers</a>
+<a href="Parent.dc.html">Parents</a>
+<a href="Player.dc.html" class="on" aria-current="page">Players</a>
+</nav>
+
+<section class="fm-hero fm-dark fm-stripes">
+<span class="fm-corner bl" aria-hidden="true"></span>
+<div class="fm-wrap fm-hero-in">
+<div class="fm-hero-copy">
+<div class="fm-eyebrow"><i></i>For players</div>
+<h1 class="fm-h1 ">Are you playing? <em>Tell the coach in two taps.</em></h1>
+<p class="fm-sub">Older and senior players sign in with their own email, reply for themselves and keep up with the team's games, training and results. Free for players.</p>
+
+<div class="fm-cta-row"><a class="fm-btn fm-btn-hi" href="https://footballmgr.au/login">Sign in</a><a class="fm-btn fm-btn-line" href="#tell">Get your coach on it</a></div>
+<p class="fm-fine">Free for players. Your coach or team manager signs the team up.</p>
+</div>
+<div class="fm-hero-visual">
+<dc-import name="App" who="player" focus="reply" hint-size="344px,838px"></dc-import>
+<p class="fm-cap">A senior player's home screen, and it works. Tap Reply.</p>
+</div>
+</div>
+</section>
+
+<section class="fm-facts" aria-label="The short version">
+<div class="fm-wrap fm-facts-in">
+<div class="fm-fact"><b>A$0</b><span>for players, always</span></div>
+<div class="fm-fact"><b>2 taps</b><span>to reply In or Out</span></div>
+<div class="fm-fact"><b>0</b><span>apps to download</span></div>
+<div class="fm-fact"><b>1 login</b><span>for every team you play in</span></div>
+</div>
+</section>
+
+<section id="reply" class="fm-sec white">
+<div class="fm-wrap fm-feat">
+<div class="fm-feat-copy">
+<div class="fm-eyebrow"><i></i>Replies</div>
+<h2 class="fm-h2">Your reply goes <em>straight to the coach.</em></h2>
+<p class="fm-lead">Sign in as yourself and reply for your own games and training. The coach sees it straight away.</p>
+<ul class="fm-points">
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="20"></x-import></span><div><b>In or Out, with a note</b><p>Running late or carrying a knock? Add a note for the coach.</p></div></li>
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="clock" size="20"></x-import></span><div><b>Change it before kick-off</b><p>Plans change. Your reply can too, up to kick-off.</p></div></li>
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="users" size="20"></x-import></span><div><b>Your parents can still reply</b><p>For younger players, a parent whose email is on your record can reply too.</p></div></li>
+</ul>
+
+</div>
+<div class="fm-stage">
+<dc-import name="App" who="player" sheet="open" focus="reply" hint-size="320px,786px"></dc-import>
+<p class="fm-stage-note">Tap In or Out.</p>
+</div>
+</div>
+</section>
+
+<section id="week" class="fm-sec">
+<div class="fm-wrap">
+<div class="fm-head-c">
+<div class="fm-eyebrow"><i></i>Your week</div>
+<h2 class="fm-h2">Where, when and <em>what to wear.</em></h2>
+<p class="fm-lead">Everything for the next game and training, on your phone.</p>
+</div>
+<div class="fm-cards">
+<div class="fm-card"><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="map-pin" size="20"></x-import></span><h3 class="fm-h3">The next game</h3><p>Kick-off, the ground with directions, and which kit to wear.</p></div>
+<div class="fm-card"><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="calendar-days" size="20"></x-import></span><h3 class="fm-h3">Training in your calendar</h3><p>Subscribe once in Google, Apple or Outlook, and it stays in sync when the draw changes.</p></div>
+<div class="fm-card"><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"></path></svg></span><h3 class="fm-h3">Duties in your own name</h3><p>Put your hand up for the jerseys with one tap.</p></div>
+</div>
+</div>
+</section>
+
+<section id="season" class="fm-sec white">
+<div class="fm-wrap fm-feat rev">
+<div class="fm-feat-copy">
+<div class="fm-eyebrow"><i></i>Your season</div>
+<h2 class="fm-h2">Follow <em>the season.</em></h2>
+<p class="fm-lead">Results, goals by round and the top scorers, as soon as the coach enters the score.</p>
+<ul class="fm-points">
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="trophy" size="20"></x-import></span><div><b>The season's record</b><p>Played, won, drawn and lost, with goals for and against.</p></div></li>
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="bar-chart" size="20"></x-import></span><div><b>Goals by round</b><p>Every game's score, round by round.</p></div></li>
+<li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="6"></circle><circle cx="12" cy="12" r="2"></circle></svg></span><div><b>Top scorers</b><p>Goals and assists for everyone in the squad.</p></div></li>
+<li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"></path><rect x="2" y="6" width="14" height="12" rx="2"></rect></svg></span><div><b>Match video</b><p>When the coach adds a Veo or YouTube link, it sits with the result.</p></div></li>
+</ul>
+
+</div>
+<div class="fm-stage">
+<dc-import name="App" who="player" screen="stats" focus="none" hint-size="320px,786px"></dc-import>
+<p class="fm-stage-note">The Stats screen, as the team sees it.</p>
+</div>
+</div>
+</section>
+
+<section id="ask" class="fm-sec fm-dark fm-stripes fm-ask">
+<div class="fm-wrap fm-feat">
+<div class="fm-feat-copy">
+<div class="fm-eyebrow"><i></i>Ask, the team assistant</div>
+<h2 class="fm-h2">Ask, <em>don't scroll.</em></h2>
+<p class="fm-lead">Questions about games, kit, duties and the rules, answered from the team's schedule and the coach's documents.</p>
+<div class="fm-qs">
+<div class="fm-qs-label" id="ask-try">Tap a question and the phone answers</div>
+<div class="fm-qs-list" role="group" aria-labelledby="ask-try">
+<sc-for list="{{ askQs }}" as="q" hint-placeholder-count="3">
+<button type="button" class="fm-q {{ q.on }}" onClick="{{ q.tap }}">{{ q.q }}</button>
+</sc-for>
+</div>
+</div>
+<p class="fm-ask-fine">It answers from the team's schedule and the documents its coaches add, and it won't make up rules. Other families don't see what you ask. The club can see the questions and who asked them. No emails, phone numbers or birthdays are sent to it.</p>
+</div>
+<div class="fm-ask-visual" id="ask-phone">
+<dc-import name="App" who="player" tab="ask" focus="ask" tries="off" ask="{{ askQ }}" ask-n="{{ askN }}" hint-size="320px,786px"></dc-import>
+</div>
+</div>
+</section>
+
+<section id="privacy" class="fm-sec white">
+<div class="fm-wrap fm-split">
+<div>
+<div class="fm-eyebrow"><i></i>Private by default</div>
+<h2 class="fm-h2">Your details <em>stay with the team.</em></h2>
+<p class="fm-lead">Your contact details go no further than the coaches.</p>
+</div>
+<div class="fm-trio">
+<div><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg></span><h3 class="fm-h3">Contacts stay private</h3><p>Your email and phone are shown only to the coaches, and to your family if they're on your record.</p></div>
+<div><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="users" size="20"></x-import></span><h3 class="fm-h3">Names kept to the team</h3><p>Replies and duties show short names like Jess T. The squad list shows full names, to the team only.</p></div>
+<div><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="shield-check" size="20"></x-import></span><h3 class="fm-h3">Nothing personal to the assistant</h3><p>No emails, phone numbers or birthdays are sent to Ask. The club can see the questions asked and who asked them.</p></div>
+</div>
+</div>
+</section>
+
+<section id="pricing" class="fm-sec white">
+<div class="fm-wrap fm-free">
+<div class="fm-free-a fm-dark fm-stripes">
+<div class="fm-eyebrow"><i></i>Pricing</div>
+<b>Free</b>
+<strong>for players, always.</strong>
+<p>Your coach or team manager signs the team up<span class="p-on"> for A$99 a season</span>. Players never pay, and there's nothing to download.</p>
+</div>
+<div id="tell" class="fm-free-b">
+<h3 class="fm-h3" style="font-size:22px">Team not on it yet? Tell your coach.</h3>
+<p style="margin:8px 0 0;font-size:16px;line-height:1.55;color:var(--fm-muted)">Send them this, or pass on the link to this page.</p>
+<div class="fm-msg">Hi coach, could we use FootballMGR this season? We'd reply for our own games and see the draw, training and results in one app, and it's free for players. footballmgr.au</div>
+<div class="fm-cta-row" style="margin-top:auto;padding-top:22px">
+<a class="fm-btn fm-btn-pitch" href="mailto:?subject=FootballMGR%20for%20our%20team&amp;body=Hi%20coach%2C%20could%20we%20use%20FootballMGR%20this%20season%3F%20We%27d%20reply%20for%20our%20own%20games%20and%20see%20the%20draw%2C%20training%20and%20results%20in%20one%20app%2C%20and%20it%27s%20free%20for%20players.%20footballmgr.au"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2"></rect><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path></svg>Email your coach</a>
+<a class="fm-btn fm-btn-out" href="https://wa.me/?text=Hi%20coach%2C%20could%20we%20use%20FootballMGR%20this%20season%3F%20We%27d%20reply%20for%20our%20own%20games%20and%20see%20the%20draw%2C%20training%20and%20results%20in%20one%20app%2C%20and%20it%27s%20free%20for%20players.%20footballmgr.au"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"></path></svg>Send on WhatsApp</a>
+</div>
+</div>
+</div>
+</section>
+
+<section id="faq" class="fm-sec">
+<div class="fm-wrap fm-split">
+<div>
+<div class="fm-eyebrow"><i></i>Good to know</div>
+<h2 class="fm-h2">Questions, <em>answered.</em></h2>
+</div>
+<div class="fm-faq">
+<details><summary>How do I get my own login?<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p>Ask your coach to add your email to your player record. Then sign in with Google, Microsoft or a link sent to that email.</p></details>
+<details><summary>Can my parents still reply for me?<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p>Yes, if their email is on your record too.</p></details>
+<details><summary>Does it cost anything?<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p>No. Players never pay. The team's coach or manager signs the team up.</p></details>
+<details><summary>I play in two teams.<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p>Use My teams to see the games for both.</p></details>
+<details><summary>Who can see my contact details?<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p>The coaches, and your family if their email is on your record.</p></details>
+</div>
+</div>
+</section>
+
+<section class="fm-close">
+<div class="fm-wrap fm-close-in">
+<h2 class="fm-h2">Already on a team?</h2>
+<p>Sign in with the email your coach has for you. Not on FootballMGR yet? Send your coach this page.</p>
+<div class="fm-cta-row">
+<a class="fm-btn fm-btn-ink" href="https://footballmgr.au/login">Sign in</a>
+<a class="fm-textlink" href="#tell">Get your coach on it</a>
+</div>
+</div>
+</section>
+
+<footer class="fm-foot">
+<div class="fm-wrap fm-foot-in">
+<div class="fm-foot-top">
+<div>
+<div class="fm-logo"><svg class="fm-mark" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" fill="#2E7D48"></rect><rect x="20" width="20" height="100" fill="#358952"></rect><rect x="60" width="20" height="100" fill="#358952"></rect><circle cx="50" cy="20" r="9" fill="#FFFFFF"></circle><circle cx="23" cy="42" r="9" fill="#FFFFFF"></circle><circle cx="50" cy="42" r="9" fill="#FFFFFF"></circle><circle cx="77" cy="42" r="9" fill="#FFFFFF"></circle><circle cx="36" cy="64" r="9" fill="#FFFFFF"></circle><circle cx="64" cy="64" r="9" fill="#FFFFFF"></circle><circle cx="50" cy="84" r="9" fill="var(--fm-hi,#F2C43D)"></circle></svg><span class="fm-word">Football<b>MGR</b></span></div>
+<p>The team app for junior football: the draw, replies, fair minutes and duties in one link.</p>
+</div>
+<nav class="fm-foot-nav" aria-label="Footer">
+<a href="Main.dc.html">Overview</a>
+<a href="Club.dc.html">Clubs</a>
+<a href="Team.dc.html">Teams</a>
+<a href="Coach.dc.html">Coaches</a>
+<a href="Manager.dc.html">Managers</a>
+<a href="Parent.dc.html">Parents</a>
+<a href="Player.dc.html">Players</a>
+<a href="#pricing">Pricing</a>
+<a href="https://footballmgr.au/login">Sign in</a>
+</nav>
+</div>
+<div class="fm-foot-fine">
+<span>Built by a junior coach at Olympic FC, Brisbane.</span>
+<span>© 2026 FootballMGR · footballmgr.au</span>
+</div>
+</div>
+<span class="fm-foot-word" aria-hidden="true">FootballMGR</span>
+</footer>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"highlight":{"editor":"enum","options":["gold","volt","orange"],"default":"gold"},"stripes":{"editor":"enum","options":["on","off"],"default":"on"},"pricing":{"editor":"enum","options":["coming soon","A$99 a season"],"default":"coming soon"},"$preview":{"width":1440,"height":7812}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const s = this.state || {}; const P = this.props;
+    const HI = { gold: ['#F2C43D', '#10201A'], volt: ['#D8F548', '#10201A'], orange: ['#FF8A3D', '#10201A'] };
+    const hi = HI[P.highlight] || HI.gold;
+    // the register form
+    const role = s.role || "Parent"; const teams = s.teams || "1";
+    const set = (k) => (e) => this.setState({ [k]: e.target.value, err: '' });
+    const f = { name: s.name || '', email: s.email || '', club: s.club || '', setName: set('name'), setEmail: set('email'), setClub: set('club'), err: s.err || '', hasErr: !!s.err };
+    const pickable = (list, cur, key) => list.map((label) => ({ label, on: label === cur ? 'on' : '', pressed: label === cur ? 'true' : 'false', pick: () => this.setState({ [key]: label }) }));
+    const submit = () => {
+      if (!/^\S+@\S+\.\S+$/.test(String(s.email || '').trim())) { this.setState({ err: 'Add your email address so we can reach you.' }); return; }
+      this.setState({ sent: true, err: '' });
+    };
+    // questions that drive the Ask phone
+    const QS = ["What time's kick-off on Sunday?", "Who's in goal this week?", "What's our record this season?"];
+    const askQs = QS.map((q) => ({ q, on: s.askQ === q ? 'on' : '', tap: () => {
+      this.setState({ askQ: q, askN: (s.askN || 0) + 1 });
+      const el = document.getElementById('ask-phone');
+      if (el) { const r = el.getBoundingClientRect(); if (r.top > window.innerHeight * 0.5 || r.bottom < 160) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    } }));
+    // the kit picker (Teams page)
+    const KITS = [['#C8102E', 'Red'], ['#1F4FD1', 'Royal blue'], ['#17703D', 'Green'], ['#111418', 'Black'], ['#6B3FB8', 'Purple'], ['#C2570C', 'Orange']];
+    const kitCol = s.kitCol || '#C8102E';
+    const kits = KITS.map(([hex, name]) => ({ hex, name, on: hex === kitCol ? 'on' : '', pressed: hex === kitCol ? 'true' : 'false', pick: () => this.setState({ kitCol: hex }) }));
+    return {
+      hi: hi[0], hiInk: hi[1], flat: P.stripes === 'off' ? 'fm-flat' : '', pricing: P.pricing === 'A$99 a season' ? 'pricing-on' : 'pricing-off',
+      f, roles: pickable(['Coach', 'Team manager', 'Club admin', 'Parent'], role, 'role'), teamSizes: pickable(['1', '2–3', '4–5', '6 or more'], teams, 'teams'),
+      sent: !!s.sent, notSent: !s.sent, submit, reset: () => this.setState({ sent: false, name: '', email: '', club: '' }),
+      askQs, askQ: s.askQ || '', askN: s.askN || 0,
+      kits, kitCol, kitName: s.kitName || '', setKitName: (e) => this.setState({ kitName: e.target.value })
+    };
+  }
+}
+</script>
+</body>
+</html>
