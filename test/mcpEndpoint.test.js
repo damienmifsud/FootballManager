@@ -177,6 +177,42 @@ describe("the MCP endpoint", () => {
     expect(doc.fixtures.find((f) => f.id === "f3").availability.p1.status).toBe("in");
   });
 
+  it("a round played over two days keeps one reply: two different answers are a question, the same answer is sent once", async () => {
+    const { call, store } = await setup();
+    const doc = await store.getData("u8");
+    doc.fixtures.find((f) => f.id === "f3").dateISO = "2026-12-20";
+    await store.setData("u8", doc);
+    const split = await call("set_availability", { replies: [
+      { player: "Sam", event: "Sat 19 Dec game", status: "out", reason: "Away" },
+      { player: "Sam", event: "Sun 20 Dec game", status: "in" }
+    ] });
+    expect(split.isError).toBe(true);
+    expect(split.text).toContain("can't be out for one and in for the other");
+    let after = await store.getData("u8");
+    expect(after.fixtures.find((f) => f.id === "f2").availability.p1).toBeUndefined();
+    const same = await call("set_availability", { replies: [
+      { player: "Sam", event: "Sat 19 Dec game", status: "out", reason: "Away" },
+      { player: "Sam", event: "Sun 20 Dec game", status: "out", reason: "Away" }
+    ] });
+    expect(same.isError).toBe(false);
+    expect(same.text.match(/Sam: out/g)).toHaveLength(1);
+    after = await store.getData("u8");
+    expect(after.fixtures.find((f) => f.id === "f2").availability.p1.status).toBe("out");
+    expect(after.fixtures.find((f) => f.id === "f3").availability.p1.status).toBe("out");
+  });
+
+  it("a kick-off time picks the game: the 9:30 one of a paired round takes the duty", async () => {
+    const { call, store } = await setup({ email: "coach@example.com" });
+    const r = await call("set_duty", { event: "Saturday 19 Dec 9:30am game", duty: "fruit", action: "assign", player: "Mia" });
+    expect(r.isError).toBe(false);
+    const doc = await store.getData("u8");
+    expect(doc.fixtures.find((f) => f.id === "f3").fruit).toBe("p2");
+    expect(doc.fixtures.find((f) => f.id === "f2").fruit).toBe("");
+    const none = await call("get_event", { event: "Sat 19 Dec 11am game" });
+    expect(none.isError).toBe(true);
+    expect(none.text).toContain("at 11am");
+  });
+
   it("replies to one week of a weekly training, by weekday", async () => {
     const { call, store } = await setup();
     const r = await call("set_availability", { replies: [{ player: "Sam", event: "training thursday", status: "out", reason: "Sick" }] });

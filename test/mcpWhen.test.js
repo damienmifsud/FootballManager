@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { findDay, findRange, explicitRange, fmtDay, dayWords, addDaysISO } from "@/lib/mcp/when";
+import { findDay, findOneDay, findRange, explicitRange, fmtDay, dayWords, addDaysISO } from "@/lib/mcp/when";
+import { readEventRef } from "@/lib/mcp/refs";
 import { ToolError } from "@/lib/mcp/errors";
 
 // How the AI tools read days back: the dates they print themselves, a
@@ -45,6 +46,19 @@ describe("a weekday written with a date is part of the date", () => {
     expect(findDay("Sat 8:30", today).iso).toBe("2026-12-12");
     expect(findDay("Saturday 9am", today).iso).toBe("2026-12-12");
     expect(findDay("Saturday's game", today)).toMatchObject({ iso: "2026-12-12", rest: "'s game" });
+    // A time written other ways once read as Saturday 9 January.
+    for (const words of ["Saturday 9 a.m.", "Sat 9 o'clock", "Sat 9 in the morning", "saturday 10 a.m.", "Sat 9 pm", "Saturday 12 noon", "Sat 9"]) {
+      expect(findDay(words, today)?.iso, words).toBe("2026-12-12");
+    }
+    expect(findRange("Sat 9 o'clock", today)).toMatchObject({ from: "2026-12-12", to: "2026-12-12", label: "Sat 12 Dec" });
+  });
+
+  it("a weekday with a day of the month needs \"the\", \"th\", or a number that can't be a time", () => {
+    expect(findDay("Sat 9th", today).iso).toBe("2027-01-09");
+    expect(findDay("Saturday the 9th", today).iso).toBe("2027-01-09");
+    expect(findDay("Saturday the 9", today).iso).toBe("2027-01-09");
+    expect(findDay("Sat 19", today).iso).toBe("2026-12-19");
+    expect(findDay("Sat 19 at 8:30", today).iso).toBe("2026-12-19");
   });
 
   it("every date the tools print reads back as exactly that date", () => {
@@ -54,6 +68,10 @@ describe("a weekday written with a date is part of the date", () => {
         expect(findDay(fmtDay(iso, now), now)?.iso, `${fmtDay(iso, now)} on ${now}`).toBe(iso);
         expect(findDay(dayWords(iso, now), now)?.iso, `${dayWords(iso, now)} on ${now}`).toBe(iso);
         expect(findRange(fmtDay(iso, now), now)).toMatchObject({ from: iso, to: iso });
+        // As an event's date, a span's ends, and beside its own ISO date.
+        expect(readEventRef(dayWords(iso, now), now), `${dayWords(iso, now)} on ${now}`).toMatchObject({ dayISO: iso, words: [] });
+        expect(readEventRef(`game ${fmtDay(iso, now)} ${iso}`, now)).toMatchObject({ dayISO: iso, words: [] });
+        expect(explicitRange(fmtDay(iso, now), fmtDay(iso, now), now)).toMatchObject({ from: iso, to: iso });
       }
     }
   });
@@ -62,6 +80,30 @@ describe("a weekday written with a date is part of the date", () => {
     const span = explicitRange("2026-12-19", "2027-01-03", today);
     expect(span.label).toBe("Sat 19 Dec to Sun 3 Jan 2027");
     expect(findRange(span.label, today)).toMatchObject({ from: "2026-12-19", to: "2027-01-03" });
+  });
+});
+
+describe("a day named twice, as an assistant fills in both event and date", () => {
+  it("is one day when both name it, with every word that named it taken out", () => {
+    expect(findOneDay("Saturday's game 2026-12-12", today)).toMatchObject({ iso: "2026-12-12", rest: "'s game" });
+    expect(findOneDay("tomorrow's training 2026-12-11", today)).toMatchObject({ iso: "2026-12-11", rest: "'s training" });
+    expect(findOneDay("Thursday training 17 Dec", today)).toMatchObject({ iso: "2026-12-17", rest: "training" });
+    expect(findOneDay("game Sat 19 Dec 2026-12-19", today)).toMatchObject({ iso: "2026-12-19", rest: "game" });
+    // A weekday agrees with any date on that weekday: the date says which one,
+    // as when they're written together ("next Saturday 19 Dec").
+    expect(findOneDay("Saturday's game 2027-01-09", today).iso).toBe("2027-01-09");
+    expect(findOneDay("next Saturday's game 2026-12-19", today).iso).toBe("2026-12-19");
+    expect(findOneDay("on Saturday", today)).toMatchObject({ iso: "2026-12-12", weekday: 6 });
+    expect(findOneDay("Sat 12 Dec", today).weekday).toBeUndefined();
+  });
+
+  it("asks when they name different days, and never picks one", () => {
+    expect(findOneDay("Saturday's game 2026-12-17", today).error).toBe("17 December 2026 is a Thursday, not a Saturday. Which day is it?");
+    expect(findOneDay("tomorrow's training 2026-12-12", today).error).toBe('"tomorrow" is Fri 11 Dec, but "2026-12-12" is Sat 12 Dec. Which day is it?');
+    expect(findOneDay("tomorrow 2026-12-12", today).error).toBe("Tomorrow is Fri 11 Dec, not Sat 12 Dec. Which day is it?");
+    expect(findOneDay("game 13 Dec 2026-12-12", today).error).toBe('"13 dec" is Sun 13 Dec, but "2026-12-12" is Sat 12 Dec. Which day is it?');
+    expect(findOneDay("Saturday or Sunday", today).error).toBe('"sunday" is Sun 13 Dec, but "saturday" is Sat 12 Dec. Which day is it?');
+    expect(findOneDay("Fri 19 Dec", today).error).toContain("is a Saturday, not a Friday");
   });
 });
 
@@ -79,6 +121,9 @@ describe("spans of days", () => {
     expect(() => explicitRange("Sat 19 Dec", "whenever", today)).toThrow("isn't a day I can read");
     expect(() => findRange("Fri 19 Dec", today)).toThrow(ToolError);
     expect(() => findRange("Sun 20 Dec to Sat 19 Dec", today)).toThrow("ends (Sat 19 Dec) before it starts (Sun 20 Dec)");
+    // From and to given backwards, as a January date written with this year's number.
+    expect(() => explicitRange("2026-12-28", "2026-01-03", today)).toThrow("That span ends (Sat 3 Jan) before it starts (Mon 28 Dec). Which days?");
+    expect(() => explicitRange("Fri 25 Dec", "Thu 17 Dec", today)).toThrow("ends (Thu 17 Dec) before it starts (Fri 25 Dec)");
     expect(explicitRange(undefined, undefined, today)).toBeNull();
   });
 

@@ -12,8 +12,12 @@ import { AuthPage, AuthHeader, AuthFooter } from "@/components/AuthShell";
 // an address it publishes (a metadata document), so its name came from there;
 // a self-registered app's name is only what it said, and the page says so.
 // `write`: whether "Make changes" starts ticked (the app asked for it).
-// `canAdmin`: the person runs a club; "Run the club" never starts ticked.
+// `canAdmin`: the person runs a club. "Use your club admin role" starts
+// unticked, unless the club role is all they have (no team of their own):
+// without it the app would have nothing to see, so it starts ticked and the
+// page says why.
 export function ConsentPage({ id, app, place, who, teams = [], write = true, canAdmin = false }) {
+  const clubOnly = canAdmin && teams.length === 0;
   const name = app.name || "An AI app";
   return (
     <AuthPage>
@@ -46,10 +50,11 @@ export function ConsentPage({ id, app, place, who, teams = [], write = true, can
           </label>
           {canAdmin && (
             <label className="auth-body" style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-              <input type="checkbox" name="admin" value="1" style={{ marginTop: 3 }} />
+              <input type="checkbox" name="admin" value="1" defaultChecked={clubOnly} style={{ marginTop: 3 }} />
               <span>Use your club admin role: every team in the club, not only your own</span>
             </label>
           )}
+          {clubOnly && <p className="auth-help" style={{ margin: 0 }}>You have no team of your own, so without your club admin role it would have nothing to see.</p>}
         </div>
         <p className="auth-help">Removing someone, deleting anything, or changing who can sign in always waits for you to approve it here on the site.</p>
         <button className="auth-btn" type="submit" name="decision" value="allow">Allow</button>
