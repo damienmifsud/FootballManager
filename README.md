@@ -230,7 +230,11 @@ that there's no need to register again. Settings:
 
 The confirmation holds none of the words typed into the form, only the role and number
 of teams picked, since anyone can type anyone's address there. It goes to an address at
-most once a day, however often it registers.
+most once a day, however often it registers. One that couldn't be sent doesn't count, so
+registering again can still bring it. Each entry leaves one line in the server's log,
+`[register-interest] …`, saying whether it was kept and what became of the copy and the
+confirmation, so an email that didn't come can be traced. The line holds no name or
+address.
 
 Without these settings, entries are still kept. The super admin downloads every entry as
 a spreadsheet at `/api/register-interest` on the address they sign in at. One address

@@ -15,6 +15,7 @@ vi.mock("@upstash/redis", () => ({
     async set(k, v, opts) {
       if (opts) redisSets.push({ k, opts });
       if (opts?.nx && redisStore.has(k)) return null;
+      if (opts?.xx && !redisStore.has(k)) return null;
       redisStore.set(k, v);
       return "OK";
     }
@@ -391,6 +392,34 @@ describe("store — counting what happens", () => {
     expect(await store.countHit("k", 60)).toBe(3);
     now.mockReturnValue(1_000_000 + 61_000);
     expect(await store.countHit("k", 60)).toBe(1);
+    now.mockRestore();
+  });
+
+  it("Redis: a count set back to none says 1 next, keeps its end, and one that has ended stays ended", async () => {
+    useRedis();
+    const store = await loadStore();
+    expect([await store.countHit("interest:confirmed:abc", 86400), await store.countHit("interest:confirmed:abc", 86400)]).toEqual([1, 2]);
+    await store.resetHit("interest:confirmed:abc");
+    expect(redisSets.filter((s) => s.k === "count:interest:confirmed:abc").at(-1).opts).toEqual({ xx: true, keepTtl: true });
+    expect(await store.countHit("interest:confirmed:abc", 86400)).toBe(1);
+    redisStore.delete("count:interest:confirmed:abc"); // its time is up
+    await store.resetHit("interest:confirmed:abc");
+    expect(redisStore.has("count:interest:confirmed:abc")).toBe(false);
+  });
+
+  it("files (npm run dev): the same, in memory", async () => {
+    const store = await loadStore();
+    const now = vi.spyOn(Date, "now").mockReturnValue(2_000_000);
+    expect([await store.countHit("r", 60), await store.countHit("r", 60)]).toEqual([1, 2]);
+    await store.resetHit("r");
+    now.mockReturnValue(2_000_000 + 30_000);
+    expect(await store.countHit("r", 60)).toBe(1);
+    expect(await store.countHit("r", 60)).toBe(2);
+    now.mockReturnValue(2_000_000 + 61_000); // the count it was set back in has ended
+    await store.resetHit("r");
+    expect(await store.countHit("r", 60)).toBe(1);
+    await store.resetHit("never-counted");
+    expect(await store.countHit("never-counted", 60)).toBe(1);
     now.mockRestore();
   });
 });
