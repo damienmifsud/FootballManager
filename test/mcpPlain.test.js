@@ -154,6 +154,23 @@ describe("round 3: days that may mean another, and spans said in words", () => {
     expect(spanInWords({ event: "this weekend", what: "game" }, TODAY)).toEqual({ from: "2026-12-12", to: "2026-12-13", what: "game" });
     for (const event of ["vs Rovers next week", "every week", "last week", "next Saturday", "the game"]) expect(spanInWords({ event }, TODAY), event).toBeNull();
   });
+  it("a span with no end day said runs from today to the season's end, or to the day \"until\" names", () => {
+    const season = { seasonEnd: "2027-01-31" };
+    for (const event of ["the rest of the season", "rest of the season", "till the end of the season", "for the remainder of the season"]) {
+      expect(spanInWords({ event }, TODAY, season), event).toMatchObject({ from: TODAY, to: "2027-01-31", what: "" });
+    }
+    expect(spanInWords({ event: "the rest of the season's games" }, TODAY, season)).toMatchObject({ to: "2027-01-31", what: "game" });
+    // With no season stored, the year's end.
+    expect(spanInWords({ event: "the rest of the season" }, TODAY)).toMatchObject({ to: "2026-12-31" });
+    expect(spanInWords({ event: "the rest of the year" }, TODAY, season)).toMatchObject({ to: "2026-12-31" });
+    expect(spanInWords({ event: "until Christmas" }, TODAY)).toMatchObject({ from: TODAY, to: "2026-12-25" });
+    expect(spanInWords({ event: "until Wednesday" }, TODAY)).toEqual({ from: TODAY, to: "2026-12-16", what: "", left: "", why: "\"Until\" may or may not take in Wed 16 Dec itself." });
+    expect(spanInWords({ event: "until next Saturday" }, TODAY).why).toContain("\"Next Saturday\" may mean Sat 12 Dec or Sat 19 Dec.");
+    expect(spanInWords({ event: "until she's better" }, TODAY)).toEqual({ unread: "until she's better" });
+    // A season over, or words that name an event, are the finder's.
+    expect(spanInWords({ event: "the rest of the season" }, TODAY, { seasonEnd: "2026-11-30" })).toBeNull();
+    for (const event of ["Thursday training until 7pm", "the rest of the season vs Rovers", "end of season", "the end of season party"]) expect(spanInWords({ event }, TODAY, season), event).toBeNull();
+  });
   it("a day or a week some way off is one event's, not a span", () => {
     const away = ["in two weeks", "the game in two weeks", "in a week", "in a fortnight", "in 3 days", "two weeks from now", "a week away", "training in a week's time"];
     for (const event of away) expect(spanInWords({ event }, TODAY), event).toBeNull();

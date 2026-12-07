@@ -1029,8 +1029,7 @@ describe("what round 2's checks found", () => {
   it("P11: more than 20 changes is counted as players at events, and the read-back says how to send them in parts", async () => {
     const coach = await setup({ email: "coach@example.com" });
     const r = await asks(coach, "set_availability", { replies: [{ player: "Sam, Mia and Levi", from: "Friday", to: "9 Jan", what: "everything", status: "out", reason: "Away" }] }, "Not saved yet.");
-    console.log("P11T", r.text);
-    expect(r.text).toMatch(/That's \d+ changes \(one for each player at each event\), more than 20 in one call, so send the replies in \d calls, in the order listed/);
+    expect(r.text).toContain("That's 27 changes (one for each player at each event), more than 20 in one call, so send the replies in 2 calls, in the order listed: the first 6, then the other 3.");
     const refs = ["game:f1", "session:c1@2026-12-13", "game:fc", "round:f2", "session:s1@2026-12-10", "session:s1@2026-12-17", "session:ev@2026-12-18", "session:cw@2026-12-20"];
     const many = refs.map((event) => ({ player: "Sam, Mia and Levi", event, status: "out" }));
     await asks(coach, "set_availability", { replies: many }, "That's 24 changes (one for each player at each event), more than 20 in one call. Nothing was saved: send fewer events in each call, up to 20 changes each.");
@@ -1067,6 +1066,16 @@ describe("what round 2's checks found", () => {
     await twoStep(await setup({ docs: { u8: half } }), "set_availability", reply("Round 10"), "game:f3", ["u8:f2.p1", "u8:f3.p1"]);
   });
 
+  it("P14: the next game still on, after a cancelled one, counts a carnival's games", async () => {
+    const off = U8();
+    off.fixtures = off.fixtures.map((f) => (f.id === "f1" ? { ...f, status: "cancelled" } : f));
+    const h = await setup({ email: "coach@example.com", docs: { u8: off } });
+    const r = await asks(h, "set_duty", coachDuty({ event: "Saturday" }), "(ref game:f1) is cancelled, so its duties can't change.");
+    expect(r.text).toContain("The next game still on is Summer Cup, vs Ipswich, Sun 13 Dec 9am (ref game:k1).");
+    expect(r.text).not.toContain("game:fc");
+    await saves(h, "set_duty", coachDuty({ event: "game:k1" }), ["u8:k1.fruit=p1"]);
+  });
+
   it("P15: a round with a weekday, a round with a kind, and a match's title for a game are each answered with refs", async () => {
     const split = U8();
     split.fixtures = split.fixtures.map((f) => (f.id === "f3" ? { ...f, dateISO: "2026-12-20" } : f));
@@ -1074,8 +1083,7 @@ describe("what round 2's checks found", () => {
     await asks(h, "set_availability", reply("Round 10 Sunday"), "Do you mean Round 10, McKain vs Tigers, Sun 20 Dec 9:30am (one reply covers this and McKay vs Lions, Sat 19 Dec 8:30am) (ref game:f3)?");
     await saves(h, "set_availability", reply("game:f3"), ["u8:f2.p1", "u8:f3.p1"]);
     const training = await asks(await setup(), "set_availability", reply("Round 9 training"));
-    console.log("P15T", training.text);
-    expect(training.text).toContain("(ref ");
+    expect(training.text).toBe("There's no training in Round 9 on the team's schedule. Do you mean Round 9 vs Rovers, Sat 12 Dec 8:30am (ref game:f1); Training, Thu 10 Dec 5:30pm (ref session:s1@2026-12-10)?");
     brisbane("2026-12-14T10:00");
     const charity = await asks(await setup(), "set_availability", reply("Charity match vs Wolves", { what: "game" }));
     expect(charity.text).toContain("Charity match vs Wolves, Sun 20 Dec 2pm (ref session:cw@2026-12-20), an event");
@@ -1121,9 +1129,12 @@ describe("what round 2's checks found", () => {
     expect(r.text).toContain("with the reply for player \"Mia\" (status \"out\" and reason \"Sick\") changed to event \"game:f1\", and the other replies as they were");
   });
 
-  it("P20: a blank event for a duty is read as the next game, never saved", async () => {
-    const r = await asks(await setup({ email: "coach@example.com" }), "set_duty", coachDuty({ event: "  " }), "Not saved yet.");
-    expect(r.text).toContain("(ref game:f1)");
+  it("P20: a blank event or date for a duty is read as the next game, never quoted as empty or saved", async () => {
+    const h = await setup({ email: "coach@example.com" });
+    for (const args of [{ event: "  " }, { event: "", date: " " }]) {
+      const r = await asks(h, "set_duty", coachDuty(args));
+      expect(r.text).toBe("Not saved yet. I read \"next game\" as Round 9, vs Rovers, Sat 12 Dec 8:30am (ref game:f1). Ask the person if that's the one. If they say yes, call set_duty again with event \"game:f1\"; if not, ask which one they mean.");
+    }
   });
 
   it("P21: a duty's question about a round over two days names each game, with no reply note", async () => {
