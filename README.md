@@ -621,6 +621,11 @@ duties (taking or handing back fruit and jersey washing; coaches also assign dut
 goalkeeper). Adding or changing games, training and players, lineups and match day, and
 club admin are still done on the site.
 
+A change named in plain words ("Saturday", "next game", "training Thursday", "Round 9")
+saves at once. One named any other way ("vs Rovers", a ground, an event's title) is
+checked first: the assistant reads back the game or event it found and saves it only
+once the person says that's the one.
+
 **Switching it on.** It needs account sign-in (`AUTH_SECRET`); with only a team code it
 stays off, since a shared code says nothing about who is asking. Then:
 
@@ -775,6 +780,9 @@ Football MGR itself:
    `Authorization` = `"Bearer " & System.User.AccessToken`, `Content-Type` =
    `application/json`, `Accept` = `application/json, text/event-stream`, body like
    `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_schedule","arguments":{}}}`.
+   In "Mark my child in or out", an answer starting "Not saved yet" names the game or
+   event it found and its ref: ask the parent whether that's the one, and on yes send
+   the same request again with that ref as the `event`.
 3. **On the site.** Channels, Web app (or Custom website): copy the address in the
    embed code's `src`, and set `COPILOT_STUDIO_CHAT_URL` to it. Signed-in families then
    find the chat at `/assistant`, and `/connect` links to it. Only an https address at
