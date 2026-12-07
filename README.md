@@ -607,7 +607,7 @@ extract — use a text PDF or paste the text).
 ## Connect an AI assistant (MCP)
 
 People can use the site from their own AI assistant, by chat or by voice: Claude, ChatGPT,
-Grok, or anything else that speaks MCP (the Model Context Protocol). "Is Sam in for
+Grok, Grok Bot, or anything else that speaks MCP (the Model Context Protocol). "Is Sam in for
 Saturday?", "Mark Mia out of training on Thursday, she's sick", "Who's on fruit this
 week?", "How many goals has Levi scored?" The assistant works **as the person who
 connected it**: it sees only their teams, with the role they have there, and every
@@ -636,12 +636,12 @@ stays off, since a shared code says nothing about who is asking. Then:
 - `AUTH_URL` must be the site's own address: sign-in for assistants happens there.
 - The address people give their assistant is that address plus `/api/mcp`, exactly
   (no final slash), e.g. `https://olympicfc.footballmgr.au/api/mcp`. `/connect` shows it
-  with a Copy button and how to add it to Claude, ChatGPT and Grok. A club's own
+  with a Copy button and how to add it to Claude, ChatGPT, Grok and Grok Bot. A club's own
   address works too; for a club on a domain of its own, add the host name to
   `MCP_HOSTS` (comma-separated).
 
 **Signing in.** An assistant that adds a server by its address (Claude's connectors,
-ChatGPT's developer mode, Grok's connectors, Claude Code, Cursor) registers itself and
+ChatGPT's developer mode, Grok's connectors, Grok Bot, Claude Code, Grok Build) registers itself and
 sends the person here to sign in and choose Allow (OAuth 2.1 with PKCE; apps register
 by dynamic client registration or a client metadata document). The person chooses
 whether it may make changes, and a club admin whether it may use that role. Its access
@@ -649,6 +649,16 @@ lasts a day and renews itself for up to 90 days of use; then the person allows i
 Voice agents, bots and scripts that take a key instead (the xAI and OpenAI APIs,
 ElevenLabs, Vapi, n8n) use a **personal token** made on `/connect`, for 30, 90 or 365
 days, shown once, sent as `Authorization: Bearer <token>`.
+
+**Grok and Grok Bot** are two apps. Grok (grok.com) adds the site under Connectors, New
+Connector, Custom, and signs in with its own metadata document. Grok Bot (the agent app,
+paid X plans) adds it by asking a Bot to add the MCP server, or under Connect apps, Add a
+custom connector, Remote HTTPS; it most likely signs in with Cursor's metadata document
+(Cursor runs its sign-in), so the Allow page may name Cursor, and says why. Connecting one doesn't connect the
+other. Tagging @bot on X doesn't work for accounts based in Australia, and @grok on X
+can't use connectors at all. A bot built on the xAI API passes a personal token in its
+remote MCP tool's `authorization` field; "Bearer" there is optional, as a doubled
+"Bearer Bearer" is read as one.
 
 **Ending it.** Each person sees their connections on `/connect`, with a Disconnect each.
 A super admin can end every connection on the site at once from the same page. Each

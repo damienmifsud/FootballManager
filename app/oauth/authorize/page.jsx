@@ -5,6 +5,7 @@ import { checkAuthorizeRequest, startConsent, returnPlace } from "@/lib/mcp/auth
 import { identityFrom } from "@/lib/mcp/grants";
 import { loadPerson } from "@/lib/mcp/session";
 import { ConsentPage, ConsentProblem } from "@/components/ConnectConsent";
+import { KNOWN_CLIENT_NOTES } from "@/lib/mcp/knownClients";
 
 // Where an AI assistant sends someone to let it act for them (OAuth 2.1
 // authorization endpoint, lib/mcp/authorize.js). Open to anyone in the
@@ -48,7 +49,7 @@ export default async function AuthorizePage({ searchParams }) {
   const asked = ok.scopesAsked;
   return (
     <ConsentPage id={id}
-      app={{ name: ok.client.clientName, verifiedHost: ok.client.cimd ? new URL(ok.client.clientId).host : null, ...(ok.client.club ? { club: true } : {}) }}
+      app={{ name: ok.client.clientName, verifiedHost: ok.client.cimd ? new URL(ok.client.clientId).host : null, ...(ok.client.cimd && KNOWN_CLIENT_NOTES[ok.client.clientId] ? { note: KNOWN_CLIENT_NOTES[ok.client.clientId] } : {}), ...(ok.client.club ? { club: true } : {}) }}
       place={returnPlace(ok.redirectUri)}
       who={`Signed in as ${identity.email}`}
       teams={(person?.teams || []).filter((t) => t.mine)}

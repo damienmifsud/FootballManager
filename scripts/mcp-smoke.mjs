@@ -6,7 +6,8 @@
 //
 // 1. The MCP address, with no token, answers 401 and says where sign-in is.
 // 2. Its resource metadata names exactly that address and an issuer.
-// 3. The issuer's metadata matches it (PKCE S256, registration, endpoints).
+// 3. The issuer's metadata matches it (PKCE S256, registration, metadata
+//    documents, endpoints).
 // 4. An app can register itself (as Claude's connector does).
 // 5. Starting a sign-in with no browser session goes to the site's login.
 // With MCP_TOKEN set (a personal token from /connect), it also connects and
@@ -83,6 +84,8 @@ if (as) await step("sign-in server metadata", async () => {
   must(body.issuer === as, `issuer is ${body.issuer}, not ${as}`);
   must((body.code_challenge_methods_supported || []).includes("S256"), "no PKCE S256");
   for (const k of ["authorization_endpoint", "token_endpoint", "registration_endpoint"]) must(body[k], `no ${k}`);
+  // ChatGPT, Grok and Grok Bot sign in with a metadata document they publish.
+  must(body.client_id_metadata_document_supported === true, "client_id_metadata_document_supported isn't true");
   asMeta = body;
   return `registration ${body.registration_endpoint}`;
 });
