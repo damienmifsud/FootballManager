@@ -947,10 +947,13 @@ describe("what round 2's checks found that was serious", () => {
     };
     const back = (text) => [...text.matchAll(/player "([^"]+)" with event "([^"]+)"(?: and status "(\w+)"(?: and reason "([^"]+)")?)?/g)].map((m) => ({ player: m[1], event: m[2], status: m[3] || "out", reason: m[4] || "Away" }));
     let h = await setup({ email: "cp@example.com", docs: docs() });
-    const first = await asks(h, "set_availability", { replies: [{ player: "Sam S. #7", event: "Saturday", status: "out", reason: "Injured" }, { player: "Levi", event: "Saturday", status: "out", reason: "Away" }] }, "Not saved yet.");
+    // "Sam S. #7" alone could be the other team's Sam S. #7 too: asked. With the team named it is read back,
+    // and what the read-back prints, sent back with no team, is still that Sam.
+    await asks(h, "set_availability", { replies: [{ player: "Sam S. #7", event: "Saturday", status: "out", reason: "Injured" }] }, "could be Sam S. (U8 White) or Sam S. (U10 Red");
+    const first = await asks(h, "set_availability", { team: "U8 White", replies: [{ player: "Sam S. #7", event: "Saturday", status: "out", reason: "Injured" }, { player: "Levi", event: "Saturday", status: "out", reason: "Away" }] }, "Not saved yet.");
     await saves(h, "set_availability", { replies: back(first.text) }, ["u8:f1.p1", "u8:f1.p3"]);
     h = await setup({ email: "cp@example.com", docs: docs() });
-    const two = await asks(h, "set_availability", { replies: [{ player: "Sam S. #7 and Sam S. #4", event: "Saturday and Sunday", status: "out", reason: "Away" }] }, "Not saved yet.");
+    const two = await asks(h, "set_availability", { team: "U8 White", replies: [{ player: "Sam S. #7 and Sam S. #4", event: "Saturday and Sunday", status: "out", reason: "Away" }] }, "Not saved yet.");
     await saves(h, "set_availability", { replies: back(two.text) }, ["u8:c1@2026-12-13.p1", "u8:c1@2026-12-13.p5", "u8:f1.p1", "u8:f1.p5"]);
   });
 
@@ -1022,6 +1025,47 @@ describe("what round 2's checks found that was serious", () => {
     const h = await setup({ email: "li@example.com", docs: { u8: doc } });
     await saves(h, "set_availability", { replies: [{ player: "李明", event: "game:f1", status: "out", reason: "Away" }] }, ["u8:f1.p4"]);
     await asks(h, "set_availability", { replies: [{ player: "⚽", event: "game:f1", status: "out", reason: "Away" }] }, "There's no player called");
+  });
+
+  it("H12: a clear that names a player takes the duty off that player only, and a ref of another team for them is asked about", async () => {
+    memberships.set("cp@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "coach" }, { teamSlug: "u10", teamName: "U10 Red", role: "parent", playerId: "q2", playerName: "Ava K." }]);
+    const docs = (withAva) => {
+      const u8 = U8();
+      u8.fixtures = u8.fixtures.map((f) => (f.id === "f1" ? { ...f, fruit: "p2" } : f));
+      if (withAva) u8.players = [...u8.players, { id: "p7", name: "Ava S.", number: 14, parentEmails: [] }];
+      const u10 = U10();
+      u10.players[0].parentEmails = ["cp@example.com"];
+      u10.fixtures = u10.fixtures.map((f) => ({ ...f, fruit: "q2" }));
+      return { u8, u10 };
+    };
+    const held = ["u10:g1.fruit=q2", "u8:f1.fruit=p2"];
+    let h = await setup({ email: "cp@example.com", docs: docs(false) });
+    expect(await h.written()).toEqual(held);
+    await asks(h, "set_duty", { action: "clear", duty: "fruit", player: "Ava", event: "game:f1" }, "Ava is on U10 Red");
+    h = await setup({ email: "cp@example.com", docs: docs(true) });
+    await asks(h, "set_duty", { action: "clear", duty: "fruit", player: "Ava", event: "game:f1" }, "could be player \"Ava S.\" on U8 White");
+    await asks(h, "set_duty", { action: "clear", duty: "fruit", player: "Ava S.", event: "game:f1" }, "is Mia T.'s family's, not Ava S.'s. To empty it anyway, clear it with no player named.");
+    await saves(h, "set_duty", { action: "clear", duty: "fruit", player: "Mia", event: "game:f1" }, ["u10:g1.fruit=q2"]);
+  });
+
+  it("H13: an assign by a coach of two teams with one team's ref, for a name the other team has exactly, asks which player", async () => {
+    memberships.set("coach@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "coach" }, { teamSlug: "u10", teamName: "U10 Red", role: "coach" }]);
+    const u10 = U10();
+    u10.players = [...u10.players, { id: "q5", name: "Sam", surname: "Smith", number: 6, parentEmails: [] }];
+    const h = await setup({ email: "coach@example.com", docs: { u8: U8(), u10 } });
+    await asks(h, "set_duty", { action: "assign", duty: "fruit", player: "Sam S.", event: "game:g1" }, "could be player");
+    await asks(h, "set_availability", { replies: [{ player: "Sam S.", event: "game:g1", status: "out", reason: "Away" }] }, "could be player");
+    await saves(h, "set_duty", { action: "assign", duty: "fruit", player: "Sam S.", event: "game:f1" }, ["u8:f1.fruit=p1"]);
+  });
+
+  it("H14: a name in another script is found by its first word, and with a number only when it's theirs", async () => {
+    memberships.set("li@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p4", playerName: "Анна К." }]);
+    const doc = U8();
+    doc.players = [...doc.players, { id: "p4", name: "Анна К.", number: 11, parentEmails: ["li@example.com"] }];
+    const h = await setup({ email: "li@example.com", docs: { u8: doc } });
+    await asks(h, "set_availability", { replies: [{ player: "Анна #7", event: "game:f1", status: "out", reason: "Away" }] }, "Nobody called \"Анна\" wears 7.");
+    await asks(h, "set_availability", { replies: [{ player: "Сэм #7", event: "game:f1", status: "out", reason: "Away" }] }, "Nobody called \"Сэм\" wears 7.");
+    await saves(h, "set_availability", { replies: [{ player: "Анна", event: "game:f1", status: "out", reason: "Away" }] }, ["u8:f1.p4"]);
   });
 
   it("H8: a copied line missing only its note's closing bracket is read back by the ref in it, and without one by the game it names", async () => {
