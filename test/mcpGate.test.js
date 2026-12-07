@@ -1068,6 +1068,81 @@ describe("what round 2's checks found that was serious", () => {
     await saves(h, "set_availability", { replies: [{ player: "Анна", event: "game:f1", status: "out", reason: "Away" }] }, ["u8:f1.p4"]);
   });
 
+  it("H15: a clear naming the holder works when they're no longer playing, and a brother's name clears his sister's fruit but not her goal", async () => {
+    const doc = U8();
+    doc.players = [...doc.players,
+      { id: "p6", name: "Zoe G.", number: 20, guest: true, fromISO: "2026-11-01", untilISO: "2026-12-01", parentEmails: [] },
+      { id: "p7", name: "Ella S.", number: 21, parentEmails: ["MUM@example.com"] }];
+    doc.fixtures = doc.fixtures.map((f) => (f.id === "f1" ? { ...f, fruit: "p6" } : f.id === "fc" ? { ...f, fruit: "p7", gk: "p7" } : f));
+    const h = await setup({ email: "coach@example.com", docs: { u8: doc } });
+    expect(await h.written()).toEqual(["u8:f1.fruit=p6", "u8:fc.fruit=p7", "u8:fc.gk=p7"]);
+    await saves(h, "set_duty", { action: "clear", duty: "fruit", player: "Zoe", event: "game:f1" }, ["u8:fc.fruit=p7", "u8:fc.gk=p7"]);
+    await asks(h, "set_duty", { action: "clear", duty: "gk", player: "Sam", event: "game:fc" }, "In goal for Wed 16 Dec vs Redlands 6pm is Ella S.'s, not Sam S.'s. To empty it anyway, clear it with no player named.");
+    await saves(h, "set_duty", { action: "clear", duty: "fruit", player: "Sam", event: "game:fc" }, ["u8:fc.gk=p7"]);
+    await asks(h, "set_duty", { action: "clear", duty: "fruit", player: "Levi", event: "game:f1" }, "Nobody has fruit for Sat 12 Dec vs Rovers 8:30am yet.");
+    await asks(h, "set_duty", { action: "clear", duty: "gk", player: "Levi", event: "game:f1" }, "Nobody is in goal for Sat 12 Dec vs Rovers 8:30am yet.");
+    await asks(h, "set_duty", { action: "clear", duty: "gk", player: "Zed", event: "game:fc" }, "In goal for Wed 16 Dec vs Redlands 6pm is Ella S.'s. There's no player called \"Zed\" on the team. To empty it anyway");
+  });
+
+  it("H16: a refusal to clear tells two players shown alike apart", async () => {
+    const doc = U8();
+    doc.players = [...doc.players, { id: "p6", name: "Sam S.", number: 8, parentEmails: [] }];
+    doc.fixtures = doc.fixtures.map((f) => (f.id === "f1" ? { ...f, fruit: "p6" } : f));
+    const h = await setup({ email: "coach@example.com", docs: { u8: doc } });
+    await asks(h, "set_duty", { action: "clear", duty: "fruit", player: "Sam S. #7", event: "game:f1" }, "is Sam S. #8's family's, not Sam S. #7's.");
+    await saves(h, "set_duty", { action: "clear", duty: "fruit", player: "Sam S. #8", event: "game:f1" }, []);
+  });
+
+  it("H17: names alike only once their accents are off are the one written as said, never the person's own child by default", async () => {
+    memberships.set("cp@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "coach" }, { teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p1", playerName: "José S." }]);
+    const doc = U8();
+    doc.players = [{ ...doc.players[0], name: "José S.", parentEmails: ["cp@example.com"] }, ...doc.players.slice(1), { id: "p6", name: "Jose S.", number: 8, parentEmails: [] }];
+    const h = await setup({ email: "cp@example.com", docs: { u8: doc } });
+    await saves(h, "set_duty", { action: "assign", duty: "fruit", player: "Jose S.", event: "game:f1" }, ["u8:f1.fruit=p6"]);
+    await saves(h, "set_duty", { action: "assign", duty: "fruit", player: "José S.", event: "game:f1" }, ["u8:f1.fruit=p1"]);
+    await saves(h, "set_duty", { action: "assign", duty: "fruit", player: "Jose S", event: "game:fc" }, ["u8:f1.fruit=p1", "u8:fc.fruit=p6"]);
+    // A coach with no child of their own: "Jose S." is Jose, not a question
+    // that "Jose S." could never answer.
+    const coach = await setup({ email: "coach@example.com", docs: { u8: doc } });
+    await saves(coach, "set_duty", { action: "assign", duty: "fruit", player: "Jose S.", event: "game:f2" }, ["u8:f2.fruit=p6"]);
+  });
+
+  it("H18: a first name shared with another family, the surnames in letters fold() drops, is asked about, and either name as written saves", async () => {
+    memberships.set("cp@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "coach" }, { teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p1", playerName: "Sam 王" }]);
+    const doc = U8();
+    doc.players = [{ ...doc.players[0], name: "Sam 王", parentEmails: ["cp@example.com"] }, ...doc.players.slice(1), { id: "p6", name: "Sam 李", number: 8, parentEmails: [] }];
+    const h = await setup({ email: "cp@example.com", docs: { u8: doc } });
+    await asks(h, "set_duty", { action: "assign", duty: "fruit", player: "Sam", event: "game:f1" }, "Sam 李");
+    await saves(h, "set_duty", { action: "assign", duty: "fruit", player: "Sam 李", event: "game:f1" }, ["u8:f1.fruit=p6"]);
+    await saves(h, "set_duty", { action: "assign", duty: "fruit", player: "Sam 王", event: "game:f1" }, ["u8:f1.fruit=p1"]);
+  });
+
+  it("H19: letters with no accent to take off are their plain letter: Duc finds Đức, Lukasz Łukasz, Soren Søren", async () => {
+    const doc = U8();
+    doc.players = [...doc.players,
+      { id: "p6", name: "Đức N.", number: 20, parentEmails: [] },
+      { id: "p7", name: "Łukasz W.", number: 21, parentEmails: [] },
+      { id: "p8", name: "Søren B.", number: 22, parentEmails: [] }];
+    const h = await setup({ email: "coach@example.com", docs: { u8: doc } });
+    await saves(h, "set_duty", { action: "assign", duty: "fruit", player: "Duc", event: "game:f1" }, ["u8:f1.fruit=p6"]);
+    await saves(h, "set_duty", { action: "assign", duty: "fruit", player: "Lukasz", event: "game:fc" }, ["u8:f1.fruit=p6", "u8:fc.fruit=p7"]);
+    await saves(h, "set_duty", { action: "assign", duty: "fruit", player: "Soren B.", event: "game:f2" }, ["u8:f1.fruit=p6", "u8:f2.fruit=p8", "u8:fc.fruit=p7"]);
+  });
+
+  it("H20: a line copied with another team's ref says whose game it is, as the ref alone does", async () => {
+    family();
+    const line = "Round 3 vs Bulls, Sat 12 Dec 10am (ref game:g1)";
+    for (const [tool, args] of [
+      ["set_availability", { replies: [{ player: "Sam", event: line, status: "out", reason: "Away" }] }],
+      ["set_availability", { team: "U8 White", replies: [{ player: "Sam", event: line, status: "out", reason: "Away" }] }],
+      ["set_duty", { action: "take", duty: "fruit", player: "Sam", event: line }]
+    ]) {
+      const r = await asks(await setup({ docs: { u8: U8(), u10: U10() } }), tool, args, "That ref is U10 Red's game (Round 3 vs Bulls, Sat 12 Dec 10am); Sam is on U8 White");
+      expect(r.text).not.toContain("no game with that ref");
+    }
+    await twoStep(await setup({ docs: { u8: U8(), u10: U10() } }), "set_availability", { replies: [{ player: "Ava", event: line, status: "out", reason: "Away" }] }, "game:g1", ["u10:g1.q2"]);
+  });
+
   it("H8: a copied line missing only its note's closing bracket is read back by the ref in it, and without one by the game it names", async () => {
     const split = () => { const d = U8(); d.fixtures = d.fixtures.map((f) => (f.id === "f3" ? { ...f, dateISO: "2026-12-20" } : f)); return { u8: d }; };
     const r = await asks(await setup({ docs: split() }), "set_availability", reply("Round 10, McKain vs Tigers, Sun 20 Dec 9:30am (one reply covers this and McKay vs Lions, Sat 19 Dec 8:30am (ref game:f3)"), "Not saved yet.");
