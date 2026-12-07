@@ -1146,7 +1146,9 @@ const dutiesKicker = (team) => {
 };
 
 // view: the team, hat and view-as this page was opened with (app/page.jsx).
-// Every request names it (lib/pageView.js), set by DashboardHost.
+// Every request names it: the hub and its parts pass its headers themselves
+// (pageNamed, PageNamed), as a request can go after the hub has been left.
+// DashboardHost also sets it as the page view (lib/pageView.js).
 export default function App({ view } = {}) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
