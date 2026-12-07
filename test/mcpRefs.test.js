@@ -325,11 +325,15 @@ async function readBackOf({ posts, reply }, replies) {
 }
 // One event read back; its ref sent back (with no date, from or to, as the
 // read-back says) saves exactly that event. Returns the second answer.
+// When the reply named more players than the event is for, the read-back
+// names the player to send it for.
 async function readBackThenSave(h, r, ref) {
   const said = await readBackOf(h, [r]);
   expect(said).toMatch(/^Not saved yet\. I read /);
-  expect(said).toContain(`(ref ${ref}). Ask the person if that's the one. If they say yes, call set_availability again with event "${ref}"`);
-  return h.reply([{ ...r, event: ref, date: undefined, from: undefined, to: undefined }]);
+  expect(said).toContain(`(ref ${ref}). Ask the person if that's the one. If they say yes, call set_availability again with `);
+  const [, player] = said.match(new RegExp(`again with (?:player "([^"]+)" and )?event "${ref}"`)) || [];
+  expect(said).toMatch(new RegExp(`again with (?:player "[^"]+" and )?event "${ref}"`));
+  return h.reply([{ ...r, ...(player ? { player } : {}), event: ref, date: undefined, from: undefined, to: undefined }]);
 }
 // Several events read back (a span): each named with its ref and whose it
 // is; one reply per ref sent back saves exactly those. `refs`: [player, ref].
