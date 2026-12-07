@@ -19,11 +19,12 @@ import {
 } from "@/lib/dashboardData";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
 import { saveQueue } from "@/lib/saveQueue";
+import { changedKeys, undoChanges } from "@/lib/protect";
 import { apiFetch, answerTeam, headersFor } from "@/lib/pageView";
 import { parsePlayerImport, mergeImportedPlayers, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
 import { parseScheduleImport, onlyGroups, mergeSchedule, scheduleTemplate, stampImport, importBatches, removeImport } from "@/lib/scheduleImport";
 import { planResults, applyResults } from "@/lib/resultsImport";
-import { teamFeatures, teamParentsSee, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, teamRules, ruleLabel, canSuggest, teamSeason, sanitizeSeason, seasonLabel, seasonYears, seasonMonths, KITS, sanitizeStrip, gameKit } from "@/lib/teamSetup";
+import { teamFeatures, teamParentsSee, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, teamRules, ruleLabel, canSuggest, teamSeason, sanitizeSeason, seasonLabel, seasonYears, seasonMonths, KITS, sanitizeStrip, gameKit, getStaff, STAFF_MAX } from "@/lib/teamSetup";
 import { seasonICS } from "@/lib/ics";
 // Competitions (a team's draws beyond its season): labels, list order and
 // what counts toward the season. On a line of its own so the long import
@@ -163,14 +164,6 @@ async function pdfToText(file) {
 }
 
 // Staff list, tolerant of the older flat team fields.
-function getStaff(team) {
-  if (Array.isArray(team.staff)) return team.staff;
-  return [
-    { role: "Head coach", name: team.headCoach || "", mobile: team.headCoachContact || "", email: "", photo: "" },
-    { role: "Assistant coach", name: team.assistantCoach || "", mobile: team.assistantCoachContact || "", email: "", photo: "" },
-    { role: "Manager", name: team.manager || "", mobile: team.managerContact || "", email: "", photo: "" }
-  ].filter(s => s.name);
-}
 
 // downscaleImage moved to lib/clientImage.js (shared with the /admin wizard).
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]; // JS getDay order
@@ -1268,12 +1261,18 @@ export default function App({ view } = {}) {
   // Whole-document write. Optimistic, but undone (and announced) when storage
   // refuses; a super admin viewing as someone else never writes at all.
   // Resolves true once saved, false when it was refused.
+  // It says which of the team's details it changes (teamChanged): the server
+  // keeps every other one as stored (lib/protect.js), so a detail another
+  // coach or Club admin has changed since this page loaded isn't put back by
+  // this page saving a score, say.
   const persist = useCallback(async (next) => {
     if (me?.viewingAs || view?.viewingAs) { setNotice(`Read only while viewing as ${me?.viewingAs || "someone else"}.`); return false; }
     const prev = dataRef.current;
     setData(next);
-    try { await window.storage.set(KEY, JSON.stringify(next), true, pageNamed); return true; }
-    catch (e) { console.error(e); setData(prev); saveFailed(e); return false; }
+    const docChanged = changedKeys(prev, next), teamChanged = changedKeys(prev?.team, next?.team);
+    const body = { ...next, docChanged, teamChanged };
+    try { await window.storage.set(KEY, JSON.stringify(body), true, pageNamed); return true; }
+    catch (e) { console.error(e); setData((cur) => undoChanges(cur, prev, next, docChanged, teamChanged)); saveFailed(e); return false; }
   }, [me, view, pageNamed]);
 
   // Local-only patch: the narrow routes have already written the field, so
@@ -3146,7 +3145,7 @@ function StaffEditor({ t, setT, isCoach }) {
         </div>
       </div>
     ))}
-    <button className="chip" onClick={add}><Plus size={13} />Add staff member</button>
+    {staff.length < STAFF_MAX && <button className="chip" onClick={add}><Plus size={13} />Add staff member</button>}
   </>);
 }
 
@@ -3582,7 +3581,11 @@ function CompetitionSquadsCard({ data, patchLocal }) {
 // shown; a failure puts back what the server last kept and says so.
 function ParentsSeeCard({ team, patchLocal, queueFor }) {
   const cur = teamParentsSee(team);
-  const q = queueFor("parentsSee", (next, signal, named) => fetchJson("/api/team-settings", { parentsSee: next }, { signal, named }));
+  // A tap sends the switch it flipped, alone: the server keeps the others as
+  // stored, so one another coach has flipped since this page loaded stays as
+  // they left it. Taps made while a save is out go together in the next.
+  const q = queueFor("parentsSee", (next, signal, named) => fetchJson("/api/team-settings", { parentsSee: next }, { signal, named }),
+    { merge: (older, newer) => ({ ...older, ...newer }) });
   // The words of a failure live on the queue, so the card on screen says them
   // even if it is not the one the switch was flipped on.
   const [err, setErr] = useState(() => q.error || "");
@@ -3592,8 +3595,9 @@ function ParentsSeeCard({ team, patchLocal, queueFor }) {
     q.error = null; setErr("");
     if (!q.pending()) q.kept = team.parentsSee; // nothing out: what is shown is what is stored
     teamPatch(patchLocal, { parentsSee: next });
-    const r = await q.save(next);
-    if (r.ok) q.kept = r.answer?.team?.parentsSee || r.value;
+    const r = await q.save({ [key]: next[key] });
+    // The answer is every switch as stored.
+    if (r.ok) q.kept = r.answer?.team?.parentsSee || { ...teamParentsSee({ parentsSee: q.kept }), ...r.value };
     if (r.newer) return;
     teamPatch(patchLocal, { parentsSee: q.kept });
     if (!r.ok) { q.error = saveErrorText(r.error); q.show?.(q.error); }

@@ -227,6 +227,20 @@ describe("POST /api/team-settings — parentsSee", () => {
     expect(json.team).toEqual({ parentsSee: expected });
   });
 
+  it("takes the switches sent over those stored: one another coach flipped since this page loaded stays", async () => {
+    coachSession();
+    // Since this page loaded, another coach turned the live score off and the
+    // plan before kick-off on. Only everyone's minutes is sent.
+    getData.mockResolvedValue({ ...DATA(), team: { ...DATA().team, parentsSee: { liveScore: false, planBeforeKickoff: true } } });
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { parentsSee: { everyoneMinutes: true } } }));
+    expect(res.status).toBe(200);
+    const expected = { planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: false, everyoneMinutes: true };
+    expect(setData.mock.calls[0][1].team.parentsSee).toEqual(expected);
+    // The answer has every switch, as stored.
+    expect((await res.json()).team).toEqual({ parentsSee: expected });
+  });
+
   it("coerces a non-object parentsSee to the defaults rather than failing", async () => {
     coachSession();
     const { POST } = await loadRoute({ authOn: true });

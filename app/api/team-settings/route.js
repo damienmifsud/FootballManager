@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getData, setData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
-import { sanitizeParentsSee, sanitizeMatchFormat, sanitizeRules, sanitizeSeason, sanitizeStrip, sanitizeLogo } from "@/lib/teamSetup";
+import { sanitizeParentsSee, teamParentsSee, sanitizeMatchFormat, sanitizeRules, sanitizeSeason, sanitizeStrip, sanitizeLogo } from "@/lib/teamSetup";
 import { cleanFill } from "@/lib/clubs";
 import { siteUrl } from "@/lib/clubSite";
 
@@ -28,8 +28,11 @@ export const dynamic = "force-dynamic";
 // "". logoFill: how far it is enlarged in its circle (1 to FILL_MAX, and 1
 // with no logo). logoSite: the club website it was picked from, for finding
 // it again.
+// parentsSee: the switches sent, each true or false; those not sent stay as
+// they are.
 // Response: { ok: true, team: { <only the provided keys, sanitised> } } so the
-// client can patch its local state with exactly what was stored.
+// client can patch its local state with exactly what was stored (what parents
+// see whole, every switch).
 const SETTING_KEYS = ["parentsSee", "matchFormat", "rules", "season", "strip", "logo", "logoFill", "logoSite"];
 
 export async function POST(req) {
@@ -55,7 +58,14 @@ export async function POST(req) {
 
   // Sanitise only what was sent; anything else on data.team is left as-is.
   const patch = {};
-  if ("parentsSee" in body) patch.parentsSee = sanitizeParentsSee(body.parentsSee);
+  // What parents see goes switch by switch: those sent, over the team's as
+  // they are now, so a switch another coach has flipped since this page
+  // loaded stays as they left it. (A page sends only the switch flipped;
+  // one loaded before that sends them all.)
+  if ("parentsSee" in body) {
+    const sent = body.parentsSee;
+    patch.parentsSee = sanitizeParentsSee(sent && typeof sent === "object" && !Array.isArray(sent) ? { ...teamParentsSee(data.team), ...sent } : sent);
+  }
   if ("matchFormat" in body) patch.matchFormat = sanitizeMatchFormat(body.matchFormat, data.team?.ageGroup);
   if ("rules" in body) patch.rules = sanitizeRules(body.rules);
   if ("season" in body) patch.season = sanitizeSeason(body.season);

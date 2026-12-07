@@ -707,9 +707,11 @@ describe("a competition's link — on Majestri", () => {
       expect([link("Winter Fives").value, teamOn("Winter Fives").tagName, teamOn("Winter Fives").value]).toEqual([MJ_COMP, "INPUT", "Riverside Rockets"]);
       expect([link("Spring Fives").value, teamOn("Spring Fives").value]).toEqual([OTHER_COMP, "Hilltop Hawks"]);
       expect([noteUnder("Winter Fives"), lookups]).toEqual([null, []]);
+      // Sent with a change to the list, each row goes as the form shows it.
+      fireEvent.change(screen.getByLabelText("Competition 2 name"), { target: { value: "Spring Fives 2031" } });
       fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
       await waitFor(() => expect(saves).toHaveLength(1));
-      expect(saves[0].body.competitions).toEqual([SAVED_MJ, { id: "cmaj002", name: "Spring Fives", majestri: { url: OTHER_COMP, team: "Hilltop Hawks" }, link: OTHER_COMP }]);
+      expect(saves[0].body.competitions).toEqual([SAVED_MJ, { id: "cmaj002", name: "Spring Fives 2031", majestri: { url: OTHER_COMP, team: "Hilltop Hawks" }, link: OTHER_COMP }]);
     });
 
     it("Read link reads it for the saved team; a name that is no longer one of its teams is cleared, to be chosen again", async () => {
@@ -739,6 +741,8 @@ describe("a competition's link — on Majestri", () => {
       fireEvent.click(readButton("Winter Fives"));
       await waitFor(() => expect(noteOf("Winter Fives")).toEqual(["Majestri could not be reached.", "adm-msg err", "alert"]));
       expect(teamOn("Winter Fives").value).toBe("Riverside Rockets");
+      // Sent with a change to another row, this one goes as it was saved.
+      fireEvent.change(screen.getByLabelText("Competition 2 name"), { target: { value: "Spring Fives 2031" } });
       fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
       await waitFor(() => expect(saves).toHaveLength(1));
       expect(saves[0].body.competitions[0]).toEqual(SAVED_MJ);
@@ -830,15 +834,26 @@ describe("a team that was set up from links", () => {
     expect([lookups, asked]).toEqual([[], []]);
   });
 
-  it("saving without touching them sends them back as they were, and nothing of what a read showed", async () => {
+  it("a read that finds what was saved changes nothing: saving then sends none of it", async () => {
     await startEdit();
     fireEvent.click(readButton("Winter League"));
     await waitFor(() => expect(noteUnder("Winter League")?.textContent).toBe(FOUND_ON_DRIBL));
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(saves).toHaveLength(1));
     expect(saves[0].method).toBe("PATCH");
-    expect(saves[0].body.squadi).toEqual({ competitionId: "777", divisionId: "20001", teamId: 300001, link: SQ });
-    expect(saves[0].body.competitions).toEqual([{ id: "cdribl001", name: "Winter League", dribl: { url: REQUEST, team: US }, link: DR }]);
+    expect(saves[0].body).toEqual({ changedOnly: true, slug: "u8-blues" });
+  });
+
+  it("saving them with a change sends them as they were apart from it, and nothing of what a read showed", async () => {
+    await startEdit();
+    fireEvent.click(readButton("Winter League"));
+    await waitFor(() => expect(noteUnder("Winter League")?.textContent).toBe(FOUND_ON_DRIBL));
+    fireEvent.change(field("Squadi division ID"), { target: { value: "20002" } });
+    fireEvent.change(screen.getByLabelText("Competition 1 name"), { target: { value: "Winter League 2031" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(saves).toHaveLength(1));
+    expect(saves[0].body.squadi).toEqual({ competitionId: "777", divisionId: "20002", teamId: 300001, link: SQ });
+    expect(saves[0].body.competitions).toEqual([{ id: "cdribl001", name: "Winter League 2031", dribl: { url: REQUEST, team: US }, link: DR }]);
     expect(JSON.stringify(saves[0].body)).not.toMatch(/"note"|"teams"|games found/);
   });
 });

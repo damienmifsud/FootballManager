@@ -401,7 +401,7 @@ describe("TeamWizard — editing a team", () => {
     expect(screen.queryByRole("button", { name: "Add training day" })).toBeNull();
   });
 
-  it("saves with PATCH: the slug, never players or training, and tells the page", async () => {
+  it("saves with PATCH: the slug and only what was changed, never players or training, and tells the page", async () => {
     const onTeamsChanged = vi.fn();
     await open({ onTeamsChanged });
     fireEvent.click(screen.getByRole("button", { name: "Edit Olympic FC U8 White" }));
@@ -411,19 +411,33 @@ describe("TeamWizard — editing a team", () => {
     await waitFor(() => expect(calls).toHaveLength(1));
     const { method, body } = calls[0];
     expect(method).toBe("PATCH");
-    expect(body).toMatchObject({
-      slug: "u8-white", name: "Olympic FC U9 White", ageGroup: "U8", password: "red-kanga-42",
-      season: { startISO: "2027-01-01", endISO: "2027-12-31" },
-      features: { fruitDuty: true, jerseyDuty: true, gkDuty: true, focus: true },
-      staff: [{ role: "Head coach", name: "Dee", mobile: "0400000000", email: "dee@a.com" }, { role: "Physio", name: "Pat", mobile: "", email: "" }]
-    });
-    expect("players" in body).toBe(false);
-    expect("training" in body).toBe(false);
+    // The season, staff, what parents see and the rest are left out, so the
+    // server keeps them as they are now, whatever has changed since the list
+    // loaded. The features go switch by switch: the one switched alone.
+    expect(body).toEqual({ changedOnly: true, slug: "u8-white", name: "Olympic FC U9 White", features: { gkDuty: true } });
     // The button reads "Saving…" while the save is out, so wait for the form to close: Add a team is back.
     await screen.findByRole("button", { name: "Add a team" });
     expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
     expect(onTeamsChanged).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/is live/)).toBeNull(); // the success panel is for new teams only
+  });
+
+  it("sends what parents see and the features switch by switch: only those switched, so one a coach has switched since stays", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Olympic FC U8 White" }));
+    fireEvent.click(sw("Parents can see", "Live score and clock"));
+    fireEvent.click(sw("Parents can see", "Everyone's minutes after the game"));
+    fireEvent.click(sw("Features", "Fruit duty"));
+    // Switched and switched back: not sent.
+    fireEvent.click(sw("Features", "Goalkeeper duty"));
+    fireEvent.click(sw("Features", "Goalkeeper duty"));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].body).toEqual({
+      changedOnly: true, slug: "u8-white",
+      parentsSee: { liveScore: false, everyoneMinutes: true },
+      features: { fruitDuty: false }
+    });
   });
 
   it("prefills the team's other competitions and sends them back with their ids", async () => {
@@ -453,7 +467,7 @@ describe("TeamWizard — editing a team", () => {
     ]);
   });
 
-  it("an edit always sends the list, so removing the last competition removes it", async () => {
+  it("removing the last competition sends an empty list, which removes it; a list left alone isn't sent", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Edit Olympic FC U8 White" }));
     const comps = step("Competitions");
@@ -462,7 +476,7 @@ describe("TeamWizard — editing a team", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0].body.competitions).toEqual([]);
-    // A team that never had any sends an empty list too, which changes nothing.
+    // A team that never had any, saved without adding one, sends no list.
     cleanup();
     calls = [];
     await open();
@@ -470,7 +484,43 @@ describe("TeamWizard — editing a team", () => {
     expect(step("Competitions").queryByLabelText("Competition 1 name")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0].body.competitions).toEqual([]);
+    expect("competitions" in calls[0].body).toBe(false);
+  });
+
+  it("changing only the team code sends the slug and the code, nothing else", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Olympic FC U8 White" }));
+    // The team's own logo arrives first: that is not a change.
+    await waitFor(() => expect(document.querySelector(".lp-crest.lp-lg")?.getAttribute("src")).toBe(TEAM_LOGO));
+    fireEvent.change(screen.getByLabelText("Team code"), { target: { value: "blue-kanga-77" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toEqual({ method: "PATCH", body: { changedOnly: true, slug: "u8-white", password: "blue-kanga-77" } });
+  });
+
+  it("a team whose settings couldn't be loaded says so, and can't be edited until Try again loads them", async () => {
+    // The list as the server sends it when the team's document couldn't be
+    // read: its settings empty. A form opened from that would save the empties.
+    teams = [{ ...U8, readFailed: true, hasData: false, division: "", staff: [], coachPin: "", hasLogo: false }, ENV];
+    await open();
+    expect(within(row("Olympic FC U8 White")).getByText(/Couldn't load this team's settings, so it can't be edited just now/)).toBeTruthy();
+    const edit = screen.getByRole("button", { name: "Edit Olympic FC U8 White" });
+    expect(edit.disabled).toBe(true);
+    fireEvent.click(edit);
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    // Another team is not held up.
+    expect(screen.getByRole("button", { name: "Edit Env Team" }).disabled).toBe(false);
+    expect(within(row("Env Team")).queryByText(/Couldn't load/)).toBeNull();
+
+    // This time the team's document is read.
+    teams = [U8, ENV];
+    fireEvent.click(screen.getByRole("button", { name: "Load the settings of Olympic FC U8 White again" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Edit Olympic FC U8 White" }).disabled).toBe(false));
+    expect(within(row("Olympic FC U8 White")).queryByText(/Couldn't load/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Olympic FC U8 White" }));
+    expect(screen.getByLabelText("Division label").value).toBe("K1 Central");
+    expect(screen.getByLabelText("Head coach name").value).toBe("Dee");
+    expect(calls).toEqual([]);
   });
 
   it("rotating the calendar key asks first", async () => {
@@ -481,6 +531,16 @@ describe("TeamWizard — editing a team", () => {
     expect(calls).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Rotate calendar key" }));
     await waitFor(() => expect(calls).toEqual([{ method: "PATCH", body: { slug: "u8-white", rotateCalendarKey: true } }]));
+  });
+
+  it("stops offering staff rows at twenty", async () => {
+    const coaches = Array.from({ length: 16 }, (_, k) => ({ role: "Coach", name: `Coach ${k + 1}`, mobile: "", email: "" }));
+    teams = [{ ...U8, staff: coaches }, ENV];
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Olympic FC U8 White" }));
+    // Sixteen, and the three standard slots: room for one more.
+    fireEvent.click(screen.getByRole("button", { name: "Add staff member" }));
+    expect(screen.queryByRole("button", { name: "Add staff member" })).toBeNull();
   });
 
   it("a custom staff row can be removed; the standard slots cannot", async () => {
@@ -596,10 +656,12 @@ describe("TeamWizard — two Squadi teams on one squad", () => {
     expect(screen.getByLabelText("Second Squadi team label").value).toBe("McKain");
     expect(screen.getByLabelText("Second Squadi division ID").value).toBe("12960");
     expect(screen.getByText(NOTE)).toBeTruthy();
+    // A change to one row sends both, in their order.
+    fill("Second Squadi team label", "McKains");
     fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0].method).toBe("PATCH");
-    expect(calls[0].body.squadi.map((f) => f.label)).toEqual(["McKay", "McKain"]);
+    expect(calls[0].body.squadi.map((f) => f.label)).toEqual(["McKay", "McKains"]);
     cleanup();
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Edit Olympic FC U8 White" }));
@@ -710,10 +772,20 @@ describe("TeamWizard — two season feeds and another competition together", () 
     expect(screen.getByLabelText("Second Squadi team label").value).toBe("McKain");
     expect(screen.getByLabelText("Competition 1 name").value).toBe("Winterfest");
     expect(String(screen.getByLabelText("Winterfest team ID").value)).toBe("300123");
+    // Saved as it opened, neither is sent: both stay as they are.
     fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0].body.squadi.map((f) => [f.label, String(f.teamId)])).toEqual([["McKay", "133944"], ["McKain", "133943"]]);
-    expect(calls[0].body.competitions.map((c) => [c.id, c.name])).toEqual([["c1a2b3c4d", "Winterfest"], ["c5e6f7a8b", "Premier Invitational"]]);
+    expect(calls[0].body).toEqual({ changedOnly: true, slug: "u9-academy" });
+    // Changed, each is sent whole, and each competition keeps its id.
+    await screen.findByRole("button", { name: "Add a team" }); // the save is done and the form closed
+    calls = [];
+    fireEvent.click(screen.getByRole("button", { name: "Edit U9 Academy" }));
+    fill("Second Squadi team label", "McKains");
+    fill("Competition 1 name", "Winterfest 2027");
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].body.squadi.map((f) => [f.label, String(f.teamId)])).toEqual([["McKay", "133944"], ["McKains", "133943"]]);
+    expect(calls[0].body.competitions.map((c) => [c.id, c.name])).toEqual([["c1a2b3c4d", "Winterfest 2027"], ["c5e6f7a8b", "Premier Invitational"]]);
   });
 
   it("removing the second team sends the season as the single feed it was, competitions untouched", async () => {
@@ -728,7 +800,7 @@ describe("TeamWizard — two season feeds and another competition together", () 
     fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0].body.squadi).toEqual({ competitionId: "1844", divisionId: "12962", teamId: 133944 });
-    expect(calls[0].body.competitions).toHaveLength(2);
+    expect("competitions" in calls[0].body).toBe(false);
   });
 });
 
@@ -797,17 +869,23 @@ describe("TeamWizard — a website link beside each draw", () => {
     ]);
   });
 
-  it("edit loads each link back, and saving unchanged sends them as they were", async () => {
+  it("edit loads each link back; saved untouched they aren't sent, and with another change to their rows they go as they were", async () => {
     teams = [linked(), ENV];
     await edit();
     expect(screen.getByLabelText("Squadi website link").value).toBe(SEASON_LINK);
     expect(screen.getByLabelText("Winterfest website link").value).toBe(WINTER_LINK);
     expect(screen.getByLabelText("Premier Invitational website link").value).toBe(PREMIER_LINK);
+    expect(await save()).toEqual({ changedOnly: true, slug: "u8-white" });
+    await screen.findByRole("button", { name: "Add a team" }); // the save is done and the form closed
+    calls = [];
+    fireEvent.click(screen.getByRole("button", { name: "Edit Olympic FC U8 White" }));
+    fill("Squadi division ID", "10662");
+    fill("Competition 2 name", "Premier Invitational 2027");
     const body = await save();
-    expect(body.squadi).toEqual({ competitionId: "1439", divisionId: "10661", teamId: "110013", link: SEASON_LINK });
+    expect(body.squadi).toEqual({ competitionId: "1439", divisionId: "10662", teamId: "110013", link: SEASON_LINK });
     expect(body.competitions).toEqual([
       { id: "c1a2b3c4d", name: "Winterfest", squadi: { competitionId: "1750", divisionId: "20001", teamId: 300123 }, link: WINTER_LINK },
-      { id: "c5e6f7a8b", name: "Premier Invitational", link: PREMIER_LINK }
+      { id: "c5e6f7a8b", name: "Premier Invitational 2027", link: PREMIER_LINK }
     ]);
   });
 
@@ -861,10 +939,10 @@ describe("TeamWizard — a website link beside each draw", () => {
     expect((await save()).squadi).toEqual({});
   });
 
-  it("an edit of a team with no season sends an empty one, which changes nothing", async () => {
+  it("an edit of a team with no season, saved without adding one, sends none", async () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: "Edit Env Team" }));
-    expect((await save()).squadi).toEqual({});
+    expect("squadi" in (await save())).toBe(false);
   });
 
   it("shows the server's sentence when a link is refused, and keeps what was typed", async () => {
@@ -958,11 +1036,13 @@ describe("TeamWizard — a competition on Dribl", () => {
     // The Squadi competition beside it has an empty Dribl field and no team-name field.
     expect(screen.getByLabelText("Winterfest Dribl fixtures request").value).toBe("");
     expect(screen.queryByLabelText("Winterfest team name on Dribl")).toBeNull();
+    // A change to the other row sends the list, this row as it was.
+    fill("Competition 2 name", "Winterfest 2027");
     fireEvent.click(screen.getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(calls[0].body.competitions).toEqual([
       { id: "cprem0001", name: "Premier Invitational", dribl: { url: REQUEST, team: "Olympic FC U9 White" } },
-      { id: "c1a2b3c4d", name: "Winterfest", squadi: { competitionId: "1750", divisionId: "20001", teamId: 300123 } }
+      { id: "c1a2b3c4d", name: "Winterfest 2027", squadi: { competitionId: "1750", divisionId: "20001", teamId: 300123 } }
     ]);
   });
 
@@ -1009,7 +1089,9 @@ describe("TeamWizard — the playing kit", () => {
     await open();
     fireEvent.click(screen.getByRole("button", { name: `Edit ${U8.name}` }));
     expect(pressed()).toEqual([]);
-    expect((await saveEdit()).strip).toBe("");
+    fireEvent.change(screen.getByLabelText("Division label"), { target: { value: "K2 Central" } });
+    // No kit is sent, so the team keeps what it has: none, or one a coach has set since.
+    expect(await saveEdit()).toEqual({ changedOnly: true, slug: "u8-white", division: "K2 Central" });
   });
 });
 
@@ -1033,9 +1115,12 @@ describe("TeamWizard — the team's own logo", () => {
   it("resizing the team's logo sends its size, not the picture again", async () => {
     await editU8();
     fireEvent.change(screen.getByLabelText("Size in the circle"), { target: { value: "1.3" } });
-    const body = await saved();
-    expect(body).toMatchObject({ logoFill: 1.3, logoSite: "" });
-    expect("logo" in body).toBe(false);
+    expect(await saved()).toEqual({ changedOnly: true, slug: "u8-white", logoFill: 1.3 });
+  });
+
+  it("the team's own logo loading into the form is not a change: saved untouched, nothing about it is sent", async () => {
+    await editU8();
+    expect(await saved()).toEqual({ changedOnly: true, slug: "u8-white" });
   });
 
   it("a new picture is sent, fitted, at its size", async () => {
@@ -1061,6 +1146,51 @@ describe("TeamWizard — the team's own logo", () => {
     expect(await screen.findByText("This team has a logo of its own that couldn't be shown here. Upload or pick one to replace it.")).toBeTruthy();
     const body = await saved();
     expect(["logo", "logoFill", "logoSite"].filter((k) => k in body)).toEqual([]);
+  });
+
+  const upload = async () => {
+    fireEvent.change(document.querySelector(".lp input[type=file]"), { target: { files: [new File(["x"], "crest.jpg", { type: "image/jpeg" })] } });
+    await waitFor(() => expect(document.querySelector(".lp-crest.lp-lg").getAttribute("src")).toBe(FITTED));
+  };
+
+  it("a picture chosen and then removed on a team with no logo of its own sends nothing about the logo", async () => {
+    // So a logo a coach sets in Team settings meanwhile stays.
+    teams = [{ ...U8, hasLogo: false }, ENV];
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: `Edit ${U8.name}` }));
+    await upload();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    // The form is as it opened: opening another team's asks nothing.
+    window.confirm.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: `Edit ${ENV.name}` }));
+    expect(window.confirm).not.toHaveBeenCalled();
+    // Back to it: the same picture and Remove, and the division changed.
+    fireEvent.click(screen.getByRole("button", { name: `Edit ${U8.name}` }));
+    await upload();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.change(screen.getByLabelText("Division label"), { target: { value: "K2 Central" } });
+    expect(await saved()).toEqual({ changedOnly: true, slug: "u8-white", division: "K2 Central" });
+  });
+
+  it("a picture chosen and then removed on a team whose logo couldn't be shown leaves its own logo: the note is back, nothing about it is sent", async () => {
+    await open();
+    const realFetch = global.fetch;
+    global.fetch = vi.fn((url, opts) => (String(url).includes("?logo=") ? Promise.reject(new Error("offline")) : realFetch(url, opts)));
+    fireEvent.click(screen.getByRole("button", { name: `Edit ${U8.name}` }));
+    const NOTE = "This team has a logo of its own that couldn't be shown here. Upload or pick one to replace it.";
+    await screen.findByText(NOTE);
+    await upload();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(screen.getByText(NOTE)).toBeTruthy();
+    const body = await saved();
+    expect(["logo", "logoFill", "logoSite"].filter((k) => k in body)).toEqual([]);
+  });
+
+  it("a new picture on the team's own logo, then removed, still takes the logo away: the form showed it", async () => {
+    await editU8();
+    await upload();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(await saved()).toMatchObject({ logo: "", logoFill: 1 });
   });
 });
 
@@ -1160,9 +1290,10 @@ describe("TeamWizard — where and how a competition is played", () => {
     teams = [{ ...U8, competitions: [{ id: "ccup", name: "Valley Cup" }] }];
     await open();
     fireEvent.click(screen.getByRole("button", { name: `Edit ${U8.name}` }));
+    fill("Valley Cup ground", "Valley Park");
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(calls).toHaveLength(1));
-    expect(calls[0].body.competitions).toEqual([{ id: "ccup", name: "Valley Cup" }]);
+    expect(calls[0].body.competitions).toEqual([{ id: "ccup", name: "Valley Cup", ground: "Valley Park" }]);
   });
 
   it("the ground is sent trimmed, and said back as its games will show it", async () => {

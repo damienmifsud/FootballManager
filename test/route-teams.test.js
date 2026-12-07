@@ -68,7 +68,7 @@ describe("club admins can run the wizard but not delete", () => {
     expect(created.status).toBe(200);
     expect(setStoredTeams).toHaveBeenCalled();
     getStoredTeams.mockResolvedValue([{ slug: "club-made", name: "Club Made", password: "made-code", calendarKey: "k" }]);
-    const edited = await PATCH(fakeRequest({ body: { slug: "club-made", name: "Club Made 2" } }));
+    const edited = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "club-made", name: "Club Made 2" } }));
     expect(edited.status).toBe(200);
   });
 
@@ -96,6 +96,38 @@ describe("GET", () => {
     const bySlug = Object.fromEntries(body.teams.map((t) => [t.slug, t]));
     expect(bySlug["env-a"]).toMatchObject({ source: "env", password: "code-a", coachEmails: ["coach@a.com"] });
     expect(bySlug["wiz-b"]).toMatchObject({ source: "stored", password: "code-b" });
+  });
+
+  it("flags a team whose document couldn't be read, and only that one", async () => {
+    // The wizard won't open its form: it would show the team's settings empty
+    // and save the empties over the real ones.
+    getStoredTeams.mockResolvedValue([
+      { slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" },
+      { slug: "wiz-c", name: "Wiz C", password: "code-c", calendarKey: "key-c" }
+    ]);
+    getData.mockImplementation(async (slug) => {
+      if (slug === "wiz-b") throw new Error("store unavailable");
+      if (slug === "wiz-c") return null; // a team with no document yet
+      return { team: { name: "Env A", division: "K1 Central", staff: [{ role: "Head coach", name: "Byron" }] } };
+    });
+    const { GET } = await asAdmin();
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const bySlug = Object.fromEntries((await res.json()).teams.map((t) => [t.slug, t]));
+    expect(bySlug["wiz-b"]).toMatchObject({ readFailed: true, hasData: false });
+    for (const slug of ["env-a", "wiz-c"]) expect("readFailed" in bySlug[slug]).toBe(false);
+    expect(bySlug["env-a"]).toMatchObject({ hasData: true, division: "K1 Central", staff: [{ role: "Head coach", name: "Byron" }] });
+    expect(bySlug["wiz-c"]).toMatchObject({ hasData: false });
+  });
+
+  it("gives no list when the stored teams can't be read, rather than one without them", async () => {
+    // Club admin has edited env-a, so it is stored: a list without the stored
+    // teams would show it as its env copy, for an edit to be saved over.
+    getStoredTeams.mockRejectedValue(new Error("store unavailable"));
+    const { GET } = await asAdmin();
+    const res = await GET();
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe("Couldn't load the teams. Try again.");
   });
 });
 
@@ -191,6 +223,19 @@ describe("POST — create", () => {
     expect(setStoredTeams).not.toHaveBeenCalled();
   });
 
+  it("creates nothing when the stored teams can't be read, rather than taking a stored team's slug or code as free", async () => {
+    getStoredTeams.mockRejectedValueOnce(new Error("store unavailable")).mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
+    const { POST } = await asAdmin();
+    const res = await POST(fakeRequest({ body: { name: "Wiz B", password: "fresh-code" } }));
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toBe("Couldn't read the club's teams just now, so nothing was saved. Try again.");
+    expect(setStoredTeams).not.toHaveBeenCalled();
+    expect(setData).not.toHaveBeenCalled();
+    // Read again, it works: the slug is taken.
+    expect((await POST(fakeRequest({ body: { name: "Wiz B", password: "fresh-code" } }))).status).toBe(409);
+    expect(setStoredTeams).not.toHaveBeenCalled();
+  });
+
   it("validates name, slug shape and code length", async () => {
     const { POST } = await asAdmin();
     expect((await POST(fakeRequest({ body: { password: "long-enough" } }))).status).toBe(400);
@@ -203,7 +248,7 @@ describe("PATCH — edit", () => {
   it("edits a stored team in place", async () => {
     getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
     const { PATCH } = await asAdmin();
-    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", password: "rotated-code", coachEmails: "new@b.com" } }));
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", password: "rotated-code", coachEmails: "new@b.com" } }));
     expect(res.status).toBe(200);
     const savedList = setStoredTeams.mock.calls[0][0];
     expect(savedList).toHaveLength(1);
@@ -212,7 +257,7 @@ describe("PATCH — edit", () => {
 
   it("takes over an env team into the store", async () => {
     const { PATCH } = await asAdmin();
-    const res = await PATCH(fakeRequest({ body: { slug: "env-a", coachEmails: "extra@a.com" } }));
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "env-a", coachEmails: "extra@a.com" } }));
     expect(res.status).toBe(200);
     expect((await res.json()).tookOver).toBe(true);
     const savedList = setStoredTeams.mock.calls[0][0];
@@ -224,7 +269,7 @@ describe("PATCH — edit", () => {
     getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
     getData.mockResolvedValue({ team: { name: "Wiz B", coachPin: "9" }, players: [{ id: "p1" }], fixtures: [] });
     const { PATCH } = await asAdmin();
-    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", division: "K2 South", features: { gkDuty: false } } }));
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", division: "K2 South", features: { gkDuty: false } } }));
     expect(res.status).toBe(200);
     expect((await res.json()).docUpdated).toBe(true);
     const [, doc] = setData.mock.calls[0];
@@ -237,7 +282,7 @@ describe("PATCH — edit", () => {
     getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
     getData.mockResolvedValue({ team: { name: "Wiz B" }, players: [], fixtures: [] });
     const { PATCH } = await asAdmin();
-    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", features: { suggest: true }, suggestCoaches: [" Dee@A.com ", "not an email", "dee@a.com"] } }));
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", features: { suggest: true }, suggestCoaches: [" Dee@A.com ", "not an email", "dee@a.com"] } }));
     expect(res.status).toBe(200);
     const [, doc] = setData.mock.calls[0];
     expect(doc.team.features.suggest).toBe(true);
@@ -251,7 +296,7 @@ describe("PATCH — edit", () => {
       players: []
     });
     const { PATCH } = await asAdmin();
-    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", coachPin: "1357", staff: [{ role: "Head coach", name: "Byron", mobile: "0400111222" }] } }));
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", coachPin: "1357", staff: [{ role: "Head coach", name: "Byron", mobile: "0400111222" }] } }));
     expect(res.status).toBe(200);
     const [, doc] = setData.mock.calls[0];
     expect(doc.team.coachPin).toBe("1357");
@@ -262,7 +307,7 @@ describe("PATCH — edit", () => {
   it("rotates the calendar key on request", async () => {
     getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
     const { PATCH } = await asAdmin();
-    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", rotateCalendarKey: true } }));
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", rotateCalendarKey: true } }));
     expect(res.status).toBe(200);
     const savedList = setStoredTeams.mock.calls[0][0];
     expect(savedList[0].calendarKey).toMatch(/^[0-9a-f]{32}$/);
@@ -272,8 +317,64 @@ describe("PATCH — edit", () => {
   it("404s unknown slugs and 409s a code used by another team", async () => {
     getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b" }]);
     const { PATCH } = await asAdmin();
-    expect((await PATCH(fakeRequest({ body: { slug: "ghost", name: "X" } }))).status).toBe(404);
-    expect((await PATCH(fakeRequest({ body: { slug: "wiz-b", password: "code-a" } }))).status).toBe(409);
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "ghost", name: "X" } }))).status).toBe(404);
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", password: "code-a" } }))).status).toBe(409);
+  });
+
+  it("asks a page that still sends the whole form to reload, and saves nothing from it; rotating the key is never refused", async () => {
+    getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
+    getData.mockResolvedValue({ team: { name: "Wiz B", staff: [{ role: "Head coach", name: "Dee" }], parentsSee: { liveScore: false } }, players: [] });
+    const { PATCH } = await asAdmin();
+    // A Club admin page opened before the form sent only what was changed:
+    // its whole form, staff and settings as its list had them.
+    const old = { slug: "wiz-b", name: "Wiz B", password: "code-b", division: "K2", staff: [], parentsSee: { liveScore: true }, features: {}, coachPin: "" };
+    const res = await PATCH(fakeRequest({ body: old }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("Club admin has been updated. Reload the page, then make your change again.");
+    expect((await PATCH(fakeRequest({ body: { ...old, changedOnly: "yes" } }))).status).toBe(409);
+    expect(setStoredTeams).not.toHaveBeenCalled();
+    expect(setData).not.toHaveBeenCalled();
+    // Rotate calendar key sends the slug alone with it, then and now.
+    expect((await PATCH(fakeRequest({ body: { slug: "wiz-b", rotateCalendarKey: true } }))).status).toBe(200);
+    expect(setStoredTeams.mock.calls[0][0][0].calendarKey).not.toBe("key-b");
+  });
+
+  // env-a as Club admin has made it: taken over into the store with a new
+  // code, a second coach login, its season's name and a competition.
+  const takenOver = () => ({
+    slug: "env-a", name: "Env A", password: "code-z", calendarKey: "key-z", coachEmails: ["coach@a.com", "second@a.com"],
+    seasonName: "FQ Season", competitions: [{ id: "c1", name: "Winterfest" }]
+  });
+
+  it("saves nothing when the stored teams can't be read, rather than starting from the env copy", async () => {
+    getStoredTeams.mockRejectedValue(new Error("store unavailable"));
+    const { PATCH } = await asAdmin();
+    for (const body of [{ changedOnly: true, slug: "env-a", division: "K2" }, { changedOnly: true, slug: "env-a" }, { slug: "env-a", rotateCalendarKey: true }]) {
+      const res = await PATCH(fakeRequest({ body }));
+      expect(res.status).toBe(503);
+      expect((await res.json()).error).toBe("Couldn't read the club's teams just now, so nothing was saved. Try again.");
+    }
+    expect(setStoredTeams).not.toHaveBeenCalled();
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("reads the stored teams once: a read that fails and one that works after it can't write the env copy over the stored team", async () => {
+    getStoredTeams.mockRejectedValueOnce(new Error("store unavailable")).mockResolvedValue([takenOver()]);
+    const { PATCH } = await asAdmin();
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "env-a", division: "K2" } }))).status).toBe(503);
+    expect(setStoredTeams).not.toHaveBeenCalled();
+    // Read again, it works: the edit starts from the stored team.
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "env-a", coachEmails: "coach@a.com, second@a.com, third@a.com" } }));
+    expect(res.status).toBe(200);
+    expect(setStoredTeams.mock.calls[0][0]).toEqual([{ ...takenOver(), coachEmails: ["coach@a.com", "second@a.com", "third@a.com"] }]);
+  });
+
+  it("checks a new code against the teams as the same read has them", async () => {
+    getStoredTeams.mockResolvedValue([takenOver(), { slug: "wiz-b", name: "Wiz B", password: "code-b" }]);
+    const { PATCH } = await asAdmin();
+    // code-a is env-a's env code, no longer in use: its stored code is code-z.
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", password: "code-a" } }))).status).toBe(200);
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", password: "code-z" } }))).status).toBe(409);
   });
 });
 
@@ -300,23 +401,36 @@ describe("parentsSee — what parents see of match day", () => {
     expect(doc.team.parentsSee).not.toHaveProperty("secretFlag");
   });
 
-  it("PATCH updates only parentsSee on the doc, preserving other team keys and players", async () => {
+  it("PATCH updates only parentsSee on the doc, the switches sent over those stored, preserving other team keys and players", async () => {
     getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
     getData.mockResolvedValue({
       team: { name: "Wiz B", coachPin: "9", division: "K1", features: { gkDuty: false }, parentsSee: { ...DEFAULTS, liveScore: false } },
       players: [{ id: "p1" }], fixtures: [{ id: "f1" }]
     });
     const { PATCH } = await asAdmin();
-    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", parentsSee: { ownChildMinutes: true, everyoneMinutes: "1" } } }));
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", parentsSee: { ownChildMinutes: true, everyoneMinutes: "1" } } }));
     expect(res.status).toBe(200);
     expect((await res.json()).docUpdated).toBe(true);
     const [slug, doc] = setData.mock.calls[0];
     expect(slug).toBe("wiz-b");
-    expect(doc.team.parentsSee).toEqual({ ...DEFAULTS, ownChildMinutes: true, everyoneMinutes: true });
+    // The live score a coach switched off stays off: it wasn't sent.
+    expect(doc.team.parentsSee).toEqual({ ...DEFAULTS, liveScore: false, ownChildMinutes: true, everyoneMinutes: true });
     // Untouched team keys and the rest of the document survive the write.
     expect(doc.team).toMatchObject({ name: "Wiz B", coachPin: "9", division: "K1", features: { gkDuty: false } });
     expect(doc.players).toEqual([{ id: "p1" }]);
     expect(doc.fixtures).toEqual([{ id: "f1" }]);
+  });
+
+  it("PATCH sends the features switch by switch too: those not sent stay as stored", async () => {
+    getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
+    getData.mockResolvedValue({ team: { name: "Wiz B", features: { fruitDuty: false, jerseyDuty: true } }, players: [] });
+    const { PATCH } = await asAdmin();
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", features: { gkDuty: false } } }))).status).toBe(200);
+    expect(setData.mock.calls[0][1].team.features).toEqual({ fruitDuty: false, jerseyDuty: true, gkDuty: false, focus: true, suggest: false });
+    // Anything sent that isn't switches is made the defaults, as it always was.
+    setData.mockClear();
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", features: "all" } }))).status).toBe(200);
+    expect(setData.mock.calls[0][1].team.features).toEqual({ fruitDuty: true, jerseyDuty: false, gkDuty: true, focus: true, suggest: false });
   });
 
   it("GET reports parentsSee merged with defaults for a team whose doc has none", async () => {
@@ -345,17 +459,17 @@ describe("strip — the kit the team wears", () => {
     getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
     getData.mockResolvedValue({ team: { name: "Wiz B", division: "K1", strip: "Red" }, players: [{ id: "p1" }], fixtures: [{ id: "f1", strip: "Blue" }] });
     const { PATCH } = await asAdmin();
-    let res = await PATCH(fakeRequest({ body: { slug: "wiz-b", strip: "Blue" } }));
+    let res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", strip: "Blue" } }));
     expect((await res.json()).docUpdated).toBe(true);
     let doc = setData.mock.calls[0][1];
     expect(doc.team).toEqual({ name: "Wiz B", division: "K1", strip: "Blue" });
     expect(doc.fixtures).toEqual([{ id: "f1", strip: "Blue" }]);
     setData.mockClear();
-    res = await PATCH(fakeRequest({ body: { slug: "wiz-b", strip: "" } }));
+    res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", strip: "" } }));
     doc = setData.mock.calls[0][1];
     expect(doc.team).not.toHaveProperty("strip");
     setData.mockClear();
-    res = await PATCH(fakeRequest({ body: { slug: "wiz-b", password: "code-b2" } }));
+    res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", password: "code-b2" } }));
     expect((await res.json()).docUpdated).toBe(false);
     expect(setData).not.toHaveBeenCalled();
   });
@@ -375,7 +489,7 @@ describe("a competition's ground and match format", () => {
     getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
     getData.mockImplementation(async (slug) => (slug === "wiz-b" ? { team: { name: "Wiz B", matchFormat: { gameLength: 50, periods: 2, playersOnField: 9, hasGK: true, formation: "3-4-1", subInterval: 10 } }, players: [] } : null));
     const { PATCH, GET } = await asAdmin();
-    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", competitions: [
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", competitions: [
       { name: "Summer Fives", ground: " Riverside   Park ", format: { playersOnField: 5, hasGK: true, periods: 2, gameLength: 30 }, majestri: { url: "https://riverside.majestri.com.au/comp-summary?compID=99", team: "Valley Vipers" } },
       { name: "Winter Cup", ground: 42, format: { playersOnField: 50, periods: 2, gameLength: 40 } }
     ] } }));
@@ -423,7 +537,7 @@ describe("staff emails — coach-level login from the staff list", () => {
     });
     const { PATCH } = await asAdmin();
     // Older wizard payload: role/name/mobile only, and Alex renamed away.
-    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", staff: [
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", staff: [
       { role: "Head coach", name: "Byron", mobile: "0400111222" },
       { role: "Manager", name: "Alexandra" }
     ] } }));
@@ -445,7 +559,7 @@ describe("staff emails — coach-level login from the staff list", () => {
       players: []
     });
     const { PATCH } = await asAdmin();
-    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", staff: [
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", staff: [
       { role: "Head coach", name: "Byron", email: "NEW@club.com" },
       { role: "Manager", name: "Alex", email: "" }
     ] } }));
@@ -461,7 +575,7 @@ describe("staff emails — coach-level login from the staff list", () => {
       players: []
     });
     const { PATCH } = await asAdmin();
-    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", staff: [
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", staff: [
       { role: "Goalkeeper coach", name: "Sam", mobile: "", email: "sam@club.com" },
       { role: "Head coach", name: "Byron", mobile: "", email: "byron@club.com" }
     ] } }));
@@ -490,6 +604,66 @@ describe("staff emails — coach-level login from the staff list", () => {
       { role: "Goalkeeper coach", name: "Sam", mobile: "", email: "sam@club.com" }
     ]);
     expect(bySlug["env-a"].staff).toEqual([]); // no doc
+  });
+});
+
+describe("staff — teams from before the staff list, and the most a team can have", () => {
+  const stored = () => getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
+  const coaches = (n) => Array.from({ length: n }, (_, k) => ({ role: "Coach", name: `Coach ${k + 1}`, mobile: "", email: "" }));
+  const older = () => ({ name: "Wiz B", headCoach: "Byron", headCoachContact: "0400111222", assistantCoach: "Ash", manager: "Alex", managerContact: "0400333444" });
+
+  it("GET lists the head coach, assistant and manager of a team that still keeps them the older way", async () => {
+    stored();
+    getData.mockImplementation(async (slug) => (slug === "wiz-b" ? { team: older(), players: [] } : null));
+    const { GET } = await asAdmin();
+    const body = await (await GET()).json();
+    expect(body.teams.find((t) => t.slug === "wiz-b").staff).toEqual([
+      { role: "Head coach", name: "Byron", mobile: "0400111222", email: "" },
+      { role: "Assistant coach", name: "Ash", mobile: "", email: "" },
+      { role: "Manager", name: "Alex", mobile: "0400333444", email: "" }
+    ]);
+  });
+
+  it("adding a staff member to such a team in Club admin keeps the ones it had", async () => {
+    stored();
+    let doc = { team: older(), players: [] };
+    getData.mockImplementation(async (slug) => (slug === "wiz-b" ? doc : null));
+    setData.mockImplementation(async (slug, next) => { if (slug === "wiz-b") doc = next; });
+    const { GET, PATCH } = await asAdmin();
+    const listed = (await (await GET()).json()).teams.find((t) => t.slug === "wiz-b").staff;
+    // What the form sends: the rows it was given, and the one added.
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", staff: [...listed, { role: "Physio", name: "Pat", mobile: "", email: "" }] } }));
+    expect(res.status).toBe(200);
+    expect(doc.team.staff.map((s) => [s.role, s.name, s.mobile])).toEqual([
+      ["Head coach", "Byron", "0400111222"], ["Assistant coach", "Ash", ""], ["Manager", "Alex", "0400333444"], ["Physio", "Pat", ""]
+    ]);
+  });
+
+  it("keeps every staff member up to twenty, where it used to keep only the first six", async () => {
+    stored();
+    getData.mockImplementation(async (slug) => (slug === "wiz-b" ? { team: { name: "Wiz B", staff: coaches(3) }, players: [] } : null));
+    const { POST, PATCH } = await asAdmin();
+    expect((await POST(fakeRequest({ body: { name: "Wiz H", password: "rapid-eagle-28", staff: coaches(8) } }))).status).toBe(200);
+    expect(setData.mock.calls[0][1].team.staff.map((s) => s.name)).toEqual(coaches(8).map((s) => s.name));
+    setData.mockClear();
+    // Twenty named, after the empty slots the form still had: all twenty.
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", staff: [{ role: "Assistant coach", name: "" }, { role: "Manager", name: "  " }, ...coaches(20)] } }));
+    expect(res.status).toBe(200);
+    expect(setData.mock.calls[0][1].team.staff.map((s) => s.name)).toEqual(coaches(20).map((s) => s.name));
+  });
+
+  it("refuses more than twenty, saying so, and saves nothing", async () => {
+    stored();
+    getData.mockImplementation(async (slug) => (slug === "wiz-b" ? { team: { name: "Wiz B", staff: coaches(3) }, players: [] } : null));
+    const { POST, PATCH } = await asAdmin();
+    const posted = await POST(fakeRequest({ body: { name: "Wiz H", password: "rapid-eagle-28", staff: coaches(21) } }));
+    const patched = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", name: "Wiz B2", staff: coaches(21) } }));
+    for (const res of [posted, patched]) {
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe("A team can have at most 20 staff members.");
+    }
+    expect(setStoredTeams).not.toHaveBeenCalled();
+    expect(setData).not.toHaveBeenCalled();
   });
 });
 
@@ -540,22 +714,22 @@ describe("season — the team's window", () => {
     getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
     getData.mockResolvedValue({ team: { name: "Wiz B", division: "K2" }, players: [{ id: "p1" }], fixtures: [], sessions: [{ id: "s1" }] });
     const { PATCH } = await asAdmin();
-    let res = await PATCH(fakeRequest({ body: { slug: "wiz-b", season: SEASON } }));
+    let res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", season: SEASON } }));
     expect(res.status).toBe(200);
     expect((await res.json()).docUpdated).toBe(true);
     expect(setData.mock.calls[0][1].team).toMatchObject({ division: "K2", season: SEASON });
     expect(setData.mock.calls[0][1].sessions).toEqual([{ id: "s1" }]);
 
     getData.mockResolvedValue({ team: { name: "Wiz B", season: SEASON }, players: [], fixtures: [] });
-    res = await PATCH(fakeRequest({ body: { slug: "wiz-b", season: null } }));
+    res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", season: null } }));
     expect((await res.json()).docUpdated).toBe(true);
     expect(setData.mock.calls[1][1].team.season).toBeNull();
 
-    res = await PATCH(fakeRequest({ body: { slug: "wiz-b", season: { startISO: "nope", endISO: "2027-11-30" } } }));
+    res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", season: { startISO: "nope", endISO: "2027-11-30" } } }));
     expect(setData.mock.calls[2][1].team.season).toBeNull(); // invalid → unset
 
     setData.mockClear();
-    res = await PATCH(fakeRequest({ body: { slug: "wiz-b", name: "Wiz B2" } }));
+    res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", name: "Wiz B2" } }));
     expect(setData.mock.calls[0][1].team.season).toEqual(SEASON); // untouched
   });
 
@@ -630,14 +804,14 @@ describe("two Squadi feeds on one squad", () => {
     getStoredTeams.mockResolvedValue([{ slug: "u9", name: "U9 Academy", password: "code-u9", squadi: one }]);
     getData.mockResolvedValue({ team: { name: "U9 Academy" }, players: [], fixtures: [] });
     const { PATCH } = await asAdmin();
-    const res = await PATCH(fakeRequest({ body: { slug: "u9", squadi: [McKay, McKain] } }));
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", squadi: [McKay, McKain] } }));
     expect(res.status).toBe(200);
     expect(setStoredTeams.mock.calls[0][0][0].squadi).toEqual([McKay, McKain]);
     expect(setData.mock.calls[0][1].team.sides).toEqual(["McKay", "McKain"]);
 
     getStoredTeams.mockResolvedValue([{ slug: "u9", name: "U9 Academy", password: "code-u9", squadi: [McKay, McKain] }]);
     getData.mockResolvedValue({ team: { name: "U9 Academy", sides: ["McKay", "McKain"] }, players: [], fixtures: [] });
-    const back = await (await asAdmin()).PATCH(fakeRequest({ body: { slug: "u9", squadi: one } }));
+    const back = await (await asAdmin()).PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", squadi: one } }));
     expect(back.status).toBe(200);
     expect(setStoredTeams.mock.calls.at(-1)[0][0].squadi).toEqual(one);
     expect("sides" in setData.mock.calls.at(-1)[1].team).toBe(false);
@@ -647,10 +821,10 @@ describe("two Squadi feeds on one squad", () => {
     getStoredTeams.mockResolvedValue([{ slug: "u9", name: "U9 Academy", password: "code-u9", squadi: [McKay, McKain] }]);
     getData.mockResolvedValue({ team: { name: "U9 Academy", sides: ["McKay", "McKain"] }, players: [], fixtures: [] });
     const { PATCH } = await asAdmin();
-    expect((await PATCH(fakeRequest({ body: { slug: "u9", squadi: [McKay, { ...McKain, label: "McKay" }] } }))).status).toBe(400);
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", squadi: [McKay, { ...McKain, label: "McKay" }] } }))).status).toBe(400);
     expect(setStoredTeams).not.toHaveBeenCalled();
     expect(setData).not.toHaveBeenCalled();
-    expect((await PATCH(fakeRequest({ body: { slug: "u9", division: "FQA 1" } }))).status).toBe(200);
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", division: "FQA 1" } }))).status).toBe(200);
     expect(setStoredTeams.mock.calls[0][0][0].squadi).toEqual([McKay, McKain]);
     expect(setData.mock.calls[0][1].team.sides).toEqual(["McKay", "McKain"]);
   });
@@ -704,7 +878,7 @@ describe("competitions — the team's other draws", () => {
     };
     getStoredTeams.mockResolvedValue([existing]);
     const { PATCH } = await asAdmin();
-    const res = await PATCH(fakeRequest({ body: { slug: "u10-red", competitions: [
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u10-red", competitions: [
       { id: "c1a2b3c4d", name: "Winterfest 2027", squadi: { competitionId: "1900", divisionId: "22000", teamId: "400000" } },
       { id: "c5e6f7a8b", name: "Premier Invitational", squadi: { competitionId: "1800", divisionId: "21000", teamId: 310000 } },
       { name: "Spring Cup" }
@@ -724,17 +898,17 @@ describe("competitions — the team's other draws", () => {
     const existing = { slug: "u10-red", name: "U10 Red", password: "red-code-1", calendarKey: "k", competitions: [{ id: "c1a2b3c4d", name: "Winterfest" }] };
     getStoredTeams.mockResolvedValue([existing]);
     const { PATCH } = await asAdmin();
-    await PATCH(fakeRequest({ body: { slug: "u10-red", name: "U10 Red Renamed" } }));
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u10-red", name: "U10 Red Renamed" } }));
     expect(setStoredTeams.mock.calls[0][0][0].competitions).toEqual(existing.competitions);
     setStoredTeams.mockClear();
-    await PATCH(fakeRequest({ body: { slug: "u10-red", competitions: [] } }));
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u10-red", competitions: [] } }));
     expect("competitions" in setStoredTeams.mock.calls[0][0][0]).toBe(false);
   });
 
   it("PATCH on an env-defined team takes it over with its competitions, and never touches the team document for them", async () => {
     getData.mockResolvedValue({ team: { name: "Env A" }, players: [], fixtures: [] });
     const { PATCH } = await asAdmin();
-    const res = await PATCH(fakeRequest({ body: { slug: "env-a", competitions: [{ name: "Winterfest", squadi: WINTER }] } }));
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "env-a", competitions: [{ name: "Winterfest", squadi: WINTER }] } }));
     expect(res.status).toBe(200);
     const stored = setStoredTeams.mock.calls[0][0][0];
     expect(stored).toMatchObject({ slug: "env-a", name: "Env A", password: "code-a" });
@@ -768,10 +942,10 @@ describe("competitions — the team's other draws", () => {
   it("the season's ids are sanitised as before: partial ids kept, an all-blank set removes them", async () => {
     getStoredTeams.mockResolvedValue([{ slug: "u10-red", name: "U10 Red", password: "red-code-1", calendarKey: "k", squadi: { competitionId: "1439", divisionId: "10661", teamId: 110020 } }]);
     const { PATCH } = await asAdmin();
-    await PATCH(fakeRequest({ body: { slug: "u10-red", squadi: { competitionId: " 1500 ", divisionId: "", teamId: "" } } }));
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u10-red", squadi: { competitionId: " 1500 ", divisionId: "", teamId: "" } } }));
     expect(setStoredTeams.mock.calls[0][0][0].squadi).toEqual({ competitionId: "1500", divisionId: "", teamId: 0 });
     setStoredTeams.mockClear();
-    await PATCH(fakeRequest({ body: { slug: "u10-red", squadi: { competitionId: "", divisionId: "", teamId: "" } } }));
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u10-red", squadi: { competitionId: "", divisionId: "", teamId: "" } } }));
     expect("squadi" in setStoredTeams.mock.calls[0][0][0]).toBe(false);
   });
 });
@@ -808,14 +982,14 @@ describe("two Squadi feeds and other competitions on one team", () => {
     expect(listed.squadi).toEqual([McKay, McKain]);
     expect(listed.competitions).toEqual(comps);
     // Rename the competition: the two feeds and the sides are untouched.
-    expect((await PATCH(fakeRequest({ body: { slug: "u9", competitions: [{ id: "cwinter01", name: "Winterfest 2027", squadi: WINTER }] } }))).status).toBe(200);
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", competitions: [{ id: "cwinter01", name: "Winterfest 2027", squadi: WINTER }] } }))).status).toBe(200);
     const stored = () => setStoredTeams.mock.calls.at(-1)[0].find((t) => t.slug === "u9");
     let saved = stored();
     expect(saved.squadi).toEqual([McKay, McKain]);
     expect(saved.competitions).toEqual([{ id: "cwinter01", name: "Winterfest 2027", squadi: WINTER }]);
     expect(setData).not.toHaveBeenCalled(); // nothing document-held changed
     // Go back to one season feed: the competitions stay, the sides go.
-    expect((await PATCH(fakeRequest({ body: { slug: "u9", squadi: { competitionId: "1844", divisionId: "12962", teamId: 133944 } } }))).status).toBe(200);
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", squadi: { competitionId: "1844", divisionId: "12962", teamId: 133944 } } }))).status).toBe(200);
     saved = stored();
     expect(saved.squadi).toEqual({ competitionId: "1844", divisionId: "12962", teamId: 133944 });
     expect(saved.competitions).toEqual(comps);
@@ -825,7 +999,7 @@ describe("two Squadi feeds and other competitions on one team", () => {
   it("a bad label refuses the whole save: the competitions sent with it are not stored either", async () => {
     getStoredTeams.mockResolvedValue([{ slug: "u9", name: "U9 Academy", password: "code-u9", squadi: [McKay, McKain] }]);
     const { PATCH } = await asAdmin();
-    const res = await PATCH(fakeRequest({ body: { slug: "u9", squadi: [McKay, { ...McKain, label: "" }], competitions: [{ name: "Winterfest", squadi: WINTER }] } }));
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", squadi: [McKay, { ...McKain, label: "" }], competitions: [{ name: "Winterfest", squadi: WINTER }] } }));
     expect(res.status).toBe(400);
     expect(setStoredTeams).not.toHaveBeenCalled();
   });
@@ -891,7 +1065,7 @@ describe("website links — a copy of each draw's page", () => {
       expect(await res.json()).toEqual({ error: sentence });
     }
     getStoredTeams.mockResolvedValue([{ slug: "u10-red", name: "U10 Red", password: "red-code-1", calendarKey: "k", squadi: { competitionId: "1439", divisionId: "10661", teamId: 110020, link: SEASON } }]);
-    const res = await PATCH(fakeRequest({ body: { slug: "u10-red", name: "Renamed", competitions: [{ name: "Winterfest", link: "www.fq.com.au" }] } }));
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u10-red", name: "Renamed", competitions: [{ name: "Winterfest", link: "www.fq.com.au" }] } }));
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "Winterfest: " + NOT_ONE });
     expect(setStoredTeams).not.toHaveBeenCalled();
@@ -907,7 +1081,7 @@ describe("website links — a copy of each draw's page", () => {
     getStoredTeams.mockResolvedValue([existing]);
     const { PATCH } = await asAdmin();
     // Winterfest gains a link, Premier's changes, the season's is removed (its row is sent without one).
-    await PATCH(fakeRequest({ body: { slug: "u10-red", squadi: { competitionId: "1439", divisionId: "10661", teamId: 110020 },
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u10-red", squadi: { competitionId: "1439", divisionId: "10661", teamId: 110020 },
       competitions: [{ id: "cwinter01", name: "Winterfest", squadi: existing.competitions[0].squadi, link: WINTER }, { id: "cprem0001", name: "Premier Invitational", link: PREMIER + "&league=RNEQXMoZNv" }] } }));
     expect(stored().squadi).toEqual({ competitionId: "1439", divisionId: "10661", teamId: 110020 });
     expect(stored().competitions).toEqual([
@@ -924,7 +1098,7 @@ describe("website links — a copy of each draw's page", () => {
     };
     getStoredTeams.mockResolvedValue([existing]);
     const { PATCH } = await asAdmin();
-    await PATCH(fakeRequest({ body: { slug: "u10-red", name: "U10 Reds" } }));
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u10-red", name: "U10 Reds" } }));
     expect(stored().squadi).toEqual(existing.squadi);
     expect(stored().competitions).toEqual(existing.competitions);
   });
@@ -933,7 +1107,7 @@ describe("website links — a copy of each draw's page", () => {
     getStoredTeams.mockResolvedValue([{ slug: "u10-red", name: "U10 Red", password: "red-code-1", calendarKey: "k", squadi: { competitionId: "", divisionId: "", teamId: 0, link: SEASON } }]);
     getData.mockResolvedValue({ team: { name: "U10 Red", sides: ["McKay", "McKain"] }, players: [], fixtures: [] });
     const { PATCH } = await asAdmin();
-    await PATCH(fakeRequest({ body: { slug: "u10-red", squadi: {} } }));
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u10-red", squadi: {} } }));
     expect("squadi" in stored()).toBe(false);
     expect("sides" in setData.mock.calls[0][1].team).toBe(false);
   });
@@ -1007,20 +1181,20 @@ describe("a competition on Dribl", () => {
     expect(listed.competitions).toEqual([{ id: "cprem", name: "Premier Invitational", dribl: { url: REQUEST } }]);
     const stored = () => setStoredTeams.mock.calls.at(-1)[0].find((t) => t.slug === "u9").competitions;
     // Add the team's name.
-    expect((await PATCH(fakeRequest({ body: { slug: "u9", competitions: [{ id: "cprem", name: "Premier Invitational", dribl: { url: REQUEST, team: "Olympic FC U9 White" } }] } }))).status).toBe(200);
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", competitions: [{ id: "cprem", name: "Premier Invitational", dribl: { url: REQUEST, team: "Olympic FC U9 White" } }] } }))).status).toBe(200);
     expect(stored()).toEqual([{ id: "cprem", name: "Premier Invitational", dribl: { url: REQUEST, team: "Olympic FC U9 White" } }]);
     // Clear the request: the competition stays, with no source, under the same id.
-    expect((await PATCH(fakeRequest({ body: { slug: "u9", competitions: [{ id: "cprem", name: "Premier Invitational", dribl: { url: "", team: "" } }] } }))).status).toBe(200);
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", competitions: [{ id: "cprem", name: "Premier Invitational", dribl: { url: "", team: "" } }] } }))).status).toBe(200);
     expect(stored()).toEqual([{ id: "cprem", name: "Premier Invitational" }]);
     // Swap it for Squadi ids.
-    expect((await PATCH(fakeRequest({ body: { slug: "u9", competitions: [{ id: "cprem", name: "Premier Invitational", squadi: IDS }] } }))).status).toBe(200);
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", competitions: [{ id: "cprem", name: "Premier Invitational", squadi: IDS }] } }))).status).toBe(200);
     expect(stored()).toEqual([{ id: "cprem", name: "Premier Invitational", squadi: IDS }]);
   });
 
   it("PATCH refuses a bad link and changes nothing", async () => {
     getStoredTeams.mockResolvedValue([{ slug: "u9", name: "U9 Academy", password: "code-u9", competitions: [{ id: "cprem", name: "Premier Invitational", dribl: { url: REQUEST } }] }]);
     const { PATCH } = await asAdmin();
-    const res = await PATCH(fakeRequest({ body: { slug: "u9", name: "Renamed", competitions: [{ id: "cprem", name: "Premier Invitational", dribl: { url: "https://evil.example/api/fixtures?tenant=T1" } }] } }));
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", name: "Renamed", competitions: [{ id: "cprem", name: "Premier Invitational", dribl: { url: "https://evil.example/api/fixtures?tenant=T1" } }] } }));
     expect(res.status).toBe(400);
     expect((await res.json()).error).toMatch(/^Premier Invitational: That is not a Dribl fixtures request\./);
     expect(setStoredTeams).not.toHaveBeenCalled();
@@ -1057,9 +1231,9 @@ describe("a competition on Majestri", () => {
     const { GET, PATCH } = await asAdmin();
     expect((await (await GET()).json()).teams.find((t) => t.slug === "u9").competitions).toEqual([{ id: "cfives", name: "Winter Fives", majestri: { url: MCOMP, team: "Riverside Rockets" } }]);
     const stored = () => setStoredTeams.mock.calls.at(-1)[0].find((t) => t.slug === "u9").competitions;
-    expect((await PATCH(fakeRequest({ body: { slug: "u9", competitions: [{ id: "cfives", name: "Winter Fives", majestri: { url: MCOMP, team: "Hilltop Hawks" } }] } }))).status).toBe(200);
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", competitions: [{ id: "cfives", name: "Winter Fives", majestri: { url: MCOMP, team: "Hilltop Hawks" } }] } }))).status).toBe(200);
     expect(stored()).toEqual([{ id: "cfives", name: "Winter Fives", majestri: { url: MCOMP, team: "Hilltop Hawks" } }]);
-    expect((await PATCH(fakeRequest({ body: { slug: "u9", competitions: [{ id: "cfives", name: "Winter Fives" }] } }))).status).toBe(200);
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", competitions: [{ id: "cfives", name: "Winter Fives" }] } }))).status).toBe(200);
     expect(stored()).toEqual([{ id: "cfives", name: "Winter Fives" }]);
   });
 });
@@ -1082,13 +1256,13 @@ describe("the season's own name", () => {
     const { GET, PATCH } = await asAdmin();
     expect((await (await GET()).json()).teams.find((t) => t.slug === "u10").seasonName).toBe("Academy League");
     const stored = () => setStoredTeams.mock.calls.at(-1)[0].find((t) => t.slug === "u10");
-    expect((await PATCH(fakeRequest({ body: { slug: "u10", seasonName: "Spring League" } }))).status).toBe(200);
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u10", seasonName: "Spring League" } }))).status).toBe(200);
     expect(stored().seasonName).toBe("Spring League");
-    expect((await PATCH(fakeRequest({ body: { slug: "u10", seasonName: "  " } }))).status).toBe(200);
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u10", seasonName: "  " } }))).status).toBe(200);
     expect(stored()).not.toHaveProperty("seasonName");
     // Not sent at all, it is left as it was.
     getStoredTeams.mockResolvedValue([{ slug: "u10", name: "U10 Academy", password: "code-u10", seasonName: "Academy League" }]);
-    expect((await PATCH(fakeRequest({ body: { slug: "u10", name: "U10 Academy Blue" } }))).status).toBe(200);
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u10", name: "U10 Academy Blue" } }))).status).toBe(200);
     expect(stored().seasonName).toBe("Academy League");
   });
 });
@@ -1134,16 +1308,16 @@ describe("the team's own logo: its size in the circle and the website it came fr
     const doc = () => ({ team: { name: "Wiz L", logo: LOGO, logoFill: 1.3, logoSite: "https://old.example/" }, players: [] });
     getData.mockImplementation(async () => doc());
     const { PATCH } = await asAdmin();
-    await PATCH(fakeRequest({ body: { slug: "wiz-l", logoFill: 1.5, logoSite: "https://valleywanderers.example/club" } }));
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-l", logoFill: 1.5, logoSite: "https://valleywanderers.example/club" } }));
     expect(setData.mock.calls[0][1].team).toMatchObject({ logo: LOGO, logoFill: 1.5, logoSite: "https://valleywanderers.example/club" });
     setData.mockClear();
-    await PATCH(fakeRequest({ body: { slug: "wiz-l", logo: "", logoFill: 1.5, logoSite: "" } }));
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-l", logo: "", logoFill: 1.5, logoSite: "" } }));
     const team = setData.mock.calls[0][1].team;
     expect("logo" in team).toBe(false);
     expect([team.logoFill, team.logoSite]).toEqual([1, ""]);
     setData.mockClear();
     // Anything else that isn't a logo leaves the one there alone.
-    await PATCH(fakeRequest({ body: { slug: "wiz-l", logo: "https://valleywanderers.example/crest.png" } }));
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-l", logo: "https://valleywanderers.example/crest.png" } }));
     expect(setData.mock.calls[0][1].team).toMatchObject({ logo: LOGO, logoFill: 1.3 });
   });
 });

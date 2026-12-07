@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { preserveNarrowFields } from "@/lib/protect";
+import { preserveNarrowFields, changedKeys, undoChanges } from "@/lib/protect";
 
 // The dashboard posts its whole in-memory copy to /api/data. Everything the
 // narrow routes write (RSVPs, plans, duties, ratings) is missing from that copy if it
@@ -316,5 +316,372 @@ describe("preserveNarrowFields — competition squads (competitionSquads)", () =
     preserveNarrowFields(null, i);
     expect(JSON.stringify(s)).toBe(sBefore);
     expect(JSON.stringify(i)).toBe(iBefore);
+  });
+});
+
+// The team's own settings (data.team). Those with writers of their own (Team
+// settings' cards through /api/team-settings, Club admin's team form through
+// /api/teams) are never taken from a whole-document save. The team's details
+// are, but only those the page says its save changes (teamChanged), so a page
+// opened earlier doesn't put back what another coach or Club admin changed.
+describe("preserveNarrowFields — the team", () => {
+  const SETTINGS = {
+    parentsSee: { planBeforeKickoff: true, liveScore: false },
+    matchFormat: { playersOnField: 9, hasGK: true, periods: 2, gameLength: 50 },
+    rules: [{ id: "bi-period", builtin: true }],
+    season: { startISO: "2027-02-01", endISO: "2027-11-30" },
+    strip: "away",
+    logo: "data:image/png;base64,AAAA",
+    logoFill: 1.2,
+    logoSite: "https://club.example",
+    features: { fruitDuty: true, jerseyDuty: false, gkDuty: true, focus: true, suggest: true },
+    suggestCoaches: ["coach@a.com"],
+    sides: ["Blues", "Whites"]
+  };
+  // What is stored now. Since the coach's page loaded, another coach saved a
+  // new staff list and WhatsApp link, and the settings above were changed on
+  // Team settings' cards and in Club admin.
+  const storedTeam = () => ({
+    name: "Olympic FC U8 White", ageGroup: "U8", division: "K1 Central",
+    whatsapp: "https://chat.whatsapp.com/new", coachPin: "1234",
+    staff: [{ role: "Head coach", name: "Byron" }, { role: "Assistant coach", name: "Sam" }],
+    ...SETTINGS
+  });
+  // What the coach's page holds: the team as it was when it loaded.
+  const pageTeam = () => ({
+    name: "Olympic FC U8 White", ageGroup: "U8", division: "K1 Central",
+    whatsapp: "https://chat.whatsapp.com/old", coachPin: "1234",
+    staff: [{ role: "Head coach", name: "Byron" }],
+    parentsSee: { planBeforeKickoff: false, liveScore: true },
+    matchFormat: { playersOnField: 7, hasGK: true, periods: 2, gameLength: 40 },
+    rules: [],
+    strip: "home"
+  });
+  const storedDoc = () => ({ ...stored(), team: storedTeam() });
+  // The page's save: the score it typed in (stale()), its team, and the list
+  // of the team's keys it changes when it sends one.
+  const save = (team, teamChanged) => ({ ...stale(), team, ...(teamChanged ? { teamChanged } : {}) });
+
+  it("a save that changes nothing on the team (a score, say) leaves the team exactly as stored", () => {
+    const out = preserveNarrowFields(storedDoc(), save(pageTeam(), []));
+    expect(out.team).toEqual(storedTeam());
+    // The score is still saved.
+    expect(out.fixtures.find((f) => f.id === "f1")).toMatchObject({ us: 2, them: 1 });
+  });
+
+  it("takes only the details the page says it changes, and keeps every other one as stored", () => {
+    const out = preserveNarrowFields(storedDoc(), save({ ...pageTeam(), division: "K2 Central" }, ["division"]));
+    expect(out.team).toEqual({ ...storedTeam(), division: "K2 Central" });
+    // Two at once, one of them new to the team.
+    const two = preserveNarrowFields(storedDoc(), save({ ...pageTeam(), name: "Olympic FC U8 Blue", headCoach: "Byron" }, ["name", "headCoach"]));
+    expect(two.team).toEqual({ ...storedTeam(), name: "Olympic FC U8 Blue", headCoach: "Byron" });
+  });
+
+  it("removes a detail the page took off the team", () => {
+    const s = storedDoc();
+    s.team.headCoach = "Byron";
+    const out = preserveNarrowFields(s, save(pageTeam(), ["headCoach"]));
+    expect("headCoach" in out.team).toBe(false);
+    expect(out.team).toEqual(storedTeam());
+  });
+
+  it("never takes a setting with a writer of its own, even when the page lists it, and a team without one stays without one", () => {
+    const listed = Object.keys(SETTINGS);
+    const page = { ...pageTeam(), ...Object.fromEntries(listed.map((k) => [k, "from the page"])) };
+    expect(preserveNarrowFields(storedDoc(), save(page, listed)).team).toEqual(storedTeam());
+    const bare = preserveNarrowFields({ ...stored(), team: { name: "A" } }, save(page, listed));
+    expect(bare.team).toEqual({ name: "A" });
+    for (const key of listed) expect(key in bare.team).toBe(false);
+  });
+
+  it("a page loaded before pages listed their changes: its details are taken as sent, the settings never", () => {
+    const out = preserveNarrowFields(storedDoc(), save(pageTeam()));
+    expect(out.team).toEqual({ ...pageTeam(), ...SETTINGS });
+    // A stored team without the settings stays without them.
+    const { parentsSee, matchFormat, rules, strip, ...details } = pageTeam();
+    const bare = preserveNarrowFields({ ...stored(), team: { name: "A" } }, save(pageTeam()));
+    expect(bare.team).toEqual(details);
+    for (const key of Object.keys(SETTINGS)) expect(key in bare.team).toBe(false);
+  });
+
+  it("anything sent as the list that isn't one is taken as no list", () => {
+    for (const junk of ["name", { name: true }, null, 7]) {
+      const out = preserveNarrowFields(storedDoc(), { ...save(pageTeam()), teamChanged: junk });
+      expect(out.team).toEqual({ ...pageTeam(), ...SETTINGS });
+      expect("teamChanged" in out).toBe(false);
+    }
+  });
+
+  it("never stores the list, with a document stored or without one", () => {
+    expect("teamChanged" in preserveNarrowFields(storedDoc(), save(pageTeam(), ["name"]))).toBe(false);
+    // The first save of a new document is otherwise kept exactly as sent.
+    for (const nothingStored of [null, undefined, "junk", []]) {
+      const out = preserveNarrowFields(nothingStored, save(pageTeam(), ["name"]));
+      expect("teamChanged" in out).toBe(false);
+      expect(out).toEqual(save(pageTeam()));
+    }
+  });
+
+  it("ignores entries in the list that can't be one of the team's own keys", () => {
+    // A request body is parsed from JSON, which makes "__proto__" an own key.
+    const body = JSON.parse(JSON.stringify(save(pageTeam(), [7, null, { k: 1 }, "__proto__", "division"])));
+    body.team = JSON.parse('{"__proto__":{"polluted":true},"name":"Renamed","division":"K2 Central"}');
+    const out = preserveNarrowFields(storedDoc(), body);
+    expect(out.team).toEqual({ ...storedTeam(), division: "K2 Central" });
+    expect(Object.getPrototypeOf(out.team)).toBe(Object.prototype);
+    expect(out.team.polluted).toBeUndefined();
+  });
+
+  it("a save with a list and no team leaves the stored team as it is", () => {
+    for (const team of [undefined, null, "junk", ["x"]]) {
+      const body = save(team, ["name", "staff"]);
+      if (team === undefined) delete body.team;
+      expect(preserveNarrowFields(storedDoc(), body).team).toEqual(storedTeam());
+    }
+  });
+
+  it("a stored document without a team takes the team as sent", () => {
+    for (const team of [undefined, null, "junk", ["x"]]) {
+      const s = { ...stored(), team };
+      if (team === undefined) delete s.team;
+      expect(preserveNarrowFields(s, save(pageTeam(), ["name"])).team).toEqual(pageTeam());
+      expect(preserveNarrowFields(s, save(pageTeam())).team).toEqual(pageTeam());
+    }
+  });
+
+  it("a save with no list whose team isn't a record, or that has none, leaves the stored team as it is", () => {
+    for (const team of [undefined, null, "junk", ["x"]]) {
+      const body = save(team);
+      if (team === undefined) delete body.team;
+      const out = preserveNarrowFields(storedDoc(), body);
+      expect(out.team).toEqual(storedTeam());
+      // So a second save can't then bring the settings only Club admin sets:
+      // the stored team is still there to keep them from.
+      const next = preserveNarrowFields(out, save({ ...pageTeam(), features: { suggest: true }, suggestCoaches: ["me@x.com"], sides: ["A", "B"] }));
+      expect(next.team).toMatchObject({ features: SETTINGS.features, suggestCoaches: SETTINGS.suggestCoaches, sides: SETTINGS.sides });
+    }
+  });
+
+  it("with no stored team to keep from, never takes what only Club admin sets: the features, who may use Suggest, the sides", () => {
+    const page = { ...pageTeam(), features: { suggest: true }, suggestCoaches: ["me@x.com"], sides: ["A", "B"] };
+    const nothingOf = (team) => {
+      for (const key of ["features", "suggestCoaches", "sides"]) expect(key in team).toBe(false);
+    };
+    // The first save of a new document: the rest of the team as sent.
+    for (const nothingStored of [null, undefined]) {
+      for (const list of [undefined, ["name"]]) {
+        const out = preserveNarrowFields(nothingStored, save(page, list));
+        expect(out.team).toEqual(pageTeam());
+        nothingOf(out.team);
+        expect(out.players).toEqual(stale().players);
+      }
+    }
+    // A stored document without a team.
+    for (const team of [undefined, null, "junk", ["x"]]) {
+      const s = { ...stored(), team };
+      if (team === undefined) delete s.team;
+      for (const list of [undefined, ["name"]]) {
+        const out = preserveNarrowFields(s, save(page, list));
+        expect(out.team).toEqual(pageTeam());
+        nothingOf(out.team);
+      }
+    }
+  });
+
+  it("does not mutate either input", () => {
+    const s = storedDoc();
+    const withList = save({ ...pageTeam(), division: "K2 Central", headCoach: undefined }, ["division", "parentsSee", "headCoach"]);
+    const without = save(pageTeam());
+    const before = [s, withList, without].map((x) => JSON.stringify(x));
+    const a = preserveNarrowFields(s, withList);
+    const b = preserveNarrowFields(s, without);
+    expect([s, withList, without].map((x) => JSON.stringify(x))).toEqual(before);
+    expect("teamChanged" in withList).toBe(true);
+    for (const out of [a, b]) {
+      expect(out.team).not.toBe(s.team);
+      expect(out.team).not.toBe(withList.team);
+      expect(out.team).not.toBe(without.team);
+    }
+  });
+});
+
+// Team knowledge (the documents Ask reads) is written by the whole-document
+// save alone. A page says which of the document's keys its save changes
+// (docChanged): one that doesn't list the knowledge leaves it as stored.
+describe("preserveNarrowFields — the team's knowledge", () => {
+  const k1 = { id: "k1", name: "Club by-laws", text: "…" };
+  const k2 = { id: "k2", name: "Training ground map", text: "…" };
+  // Since the coach's page loaded (holding k1), another coach added k2.
+  const storedDoc = (knowledge = [k1, k2]) => ({ ...stored(), knowledge });
+  // The page's save: the score it typed in (stale()), its knowledge, and the
+  // document keys it says it changes when it sends a list.
+  const save = (knowledge, docChanged) => ({
+    ...stale(), ...(knowledge !== undefined ? { knowledge } : {}),
+    ...(docChanged ? { docChanged, teamChanged: [] } : {})
+  });
+
+  it("a save that doesn't list it (a score, say) keeps the documents stored, added and removed since", () => {
+    const out = preserveNarrowFields(storedDoc(), save([k1], ["fixtures"]));
+    expect(out.knowledge).toEqual([k1, k2]);
+    expect(out.fixtures.find((f) => f.id === "f1")).toMatchObject({ us: 2, them: 1 });
+    // Removed since: it stays removed, and none stored stays none.
+    expect(preserveNarrowFields(storedDoc([k2]), save([k1, k2], ["fixtures"])).knowledge).toEqual([k2]);
+    const none = preserveNarrowFields(stored(), save([k1], ["fixtures"]));
+    expect("knowledge" in none).toBe(false);
+  });
+
+  it("a save that lists it takes it as sent: a document added, removed, or all of them gone", () => {
+    expect(preserveNarrowFields(storedDoc([k1]), save([k1, k2], ["knowledge"])).knowledge).toEqual([k1, k2]);
+    expect(preserveNarrowFields(storedDoc(), save([k2], ["knowledge"])).knowledge).toEqual([k2]);
+    const gone = preserveNarrowFields(storedDoc(), save(undefined, ["knowledge", "players", "fixtures"]));
+    expect("knowledge" in gone).toBe(false);
+  });
+
+  it("a page loaded before pages listed their changes: taken as sent", () => {
+    expect(preserveNarrowFields(storedDoc(), save([k1])).knowledge).toEqual([k1]);
+    expect("knowledge" in preserveNarrowFields(storedDoc(), save(undefined))).toBe(false);
+    // Anything sent as the list that isn't one is taken as no list.
+    for (const junk of ["knowledge", { knowledge: true }, null, 7]) {
+      expect(preserveNarrowFields(storedDoc(), { ...save([k1]), docChanged: junk }).knowledge).toEqual([k1]);
+    }
+  });
+
+  it("the list keeps nothing else: the rest of the save is taken as before", () => {
+    const out = preserveNarrowFields(storedDoc(), save([k1], []));
+    expect(out.knowledge).toEqual([k1, k2]);
+    expect(out.players.map((p) => p.name)).toEqual(["Sam", "Ava"]);
+    expect(out.fixtures.find((f) => f.id === "f1")).toMatchObject({ us: 2, them: 1 });
+    expect(out.sessions).toHaveLength(2);
+  });
+
+  it("never stores the list, with a document stored or without one", () => {
+    const out = preserveNarrowFields(storedDoc(), save([k1], ["knowledge"]));
+    expect("docChanged" in out).toBe(false);
+    expect("teamChanged" in out).toBe(false);
+    for (const nothingStored of [null, undefined, "junk", []]) {
+      const first = preserveNarrowFields(nothingStored, save([k1], ["knowledge"]));
+      expect("docChanged" in first).toBe(false);
+      expect(first).toEqual(save([k1]));
+    }
+  });
+
+  it("is the list changedKeys gives: a page's score keeps another coach's document, its own paste goes in", () => {
+    const loaded = { ...stale(), knowledge: [k1] };
+    const scored = { ...loaded, fixtures: loaded.fixtures.map((f) => (f.id === "f2" ? { ...f, us: 1, them: 0 } : f)) };
+    const a = preserveNarrowFields(storedDoc(), { ...scored, docChanged: changedKeys(loaded, scored) });
+    expect(a.knowledge).toEqual([k1, k2]);
+    const k3 = { id: "k3", name: "Kit list", text: "…" };
+    const pasted = { ...loaded, knowledge: [k1, k3] };
+    const b = preserveNarrowFields(storedDoc(), { ...pasted, docChanged: changedKeys(loaded, pasted) });
+    expect(b.knowledge).toEqual([k1, k3]);
+  });
+
+  it("does not mutate either input", () => {
+    const s = storedDoc();
+    const body = save([k1], ["fixtures"]);
+    const before = [s, body].map((x) => JSON.stringify(x));
+    preserveNarrowFields(s, body);
+    expect([s, body].map((x) => JSON.stringify(x))).toEqual(before);
+    expect("docChanged" in body).toBe(true);
+  });
+});
+
+describe("changedKeys", () => {
+  const team = { name: "A", ageGroup: "U8", staff: [{ role: "Head coach", name: "Byron" }], parentsSee: { liveScore: true } };
+
+  it("lists nothing for the same team, or the team rebuilt with the same values", () => {
+    expect(changedKeys(team, team)).toEqual([]);
+    expect(changedKeys(team, JSON.parse(JSON.stringify(team)))).toEqual([]);
+    // As JSON sees it: a key set to undefined is not there.
+    expect(changedKeys({ ...team, gone: undefined }, team)).toEqual([]);
+  });
+
+  it("lists the keys changed, added and removed", () => {
+    const after = { ...team, name: "B", staff: [...team.staff, { role: "Assistant coach", name: "Sam" }], whatsapp: "https://chat.whatsapp.com/x" };
+    delete after.ageGroup;
+    expect(changedKeys(team, after).sort()).toEqual(["ageGroup", "name", "staff", "whatsapp"]);
+  });
+
+  it("takes a team that isn't a record as an empty one", () => {
+    for (const nothing of [undefined, null, "junk", ["x"]]) {
+      expect(changedKeys(nothing, team).sort()).toEqual(Object.keys(team).sort());
+      expect(changedKeys(team, nothing).sort()).toEqual(Object.keys(team).sort());
+      expect(changedKeys(nothing, nothing)).toEqual([]);
+    }
+  });
+
+  it("is the list preserveNarrowFields takes: the page's change goes in, another coach's stays", () => {
+    const loaded = { name: "A", division: "K1", staff: [{ role: "Head coach", name: "Byron" }] };
+    const storedNow = { ...loaded, staff: [...loaded.staff, { role: "Assistant coach", name: "Sam" }] };
+    const edited = { ...loaded, division: "K2" };
+    const out = preserveNarrowFields({ ...stored(), team: storedNow }, { ...stale(), team: edited, teamChanged: changedKeys(loaded, edited) });
+    expect(out.team).toEqual({ ...storedNow, division: "K2" });
+  });
+});
+
+// A failed save is undone on the page: only what it changed, and only where
+// the page still shows what it sent (components/Dashboard.jsx persist).
+describe("undoChanges", () => {
+  const before = () => ({
+    team: { name: "Test FC", division: "K1", whatsapp: "https://chat.whatsapp.com/a" },
+    fixtures: [{ id: "f1" }],
+    knowledge: [{ id: "k1" }]
+  });
+  // A save that renamed the team and took the WhatsApp link off it.
+  const renamed = (doc) => {
+    const team = { ...doc.team, name: "Renamed FC" };
+    delete team.whatsapp;
+    return { ...doc, team };
+  };
+
+  it("puts back what the save changed, a key it removed included", () => {
+    const was = before(), sent = renamed(was);
+    const out = undoChanges(sent, was, sent, changedKeys(was, sent), changedKeys(was.team, sent.team));
+    expect(out).toEqual(before());
+  });
+
+  it("leaves what has changed since: a later save's change, and a detail changed again", () => {
+    const was = before(), sent = renamed(was);
+    const docChanged = changedKeys(was, sent), teamChanged = changedKeys(was.team, sent.team);
+    // While it was out: a document pasted, the division changed and saved.
+    const now = { ...sent, knowledge: [{ id: "k1" }, { id: "k2" }], team: { ...sent.team, division: "K2" } };
+    expect(undoChanges(now, was, sent, docChanged, teamChanged)).toEqual({
+      ...before(), knowledge: [{ id: "k1" }, { id: "k2" }], team: { ...before().team, division: "K2" }
+    });
+    // The name changed again since this save was sent: that one is kept.
+    const again = { ...sent, team: { ...sent.team, name: "Third FC" } };
+    expect(undoChanges(again, was, sent, docChanged, teamChanged).team).toEqual({ ...before().team, name: "Third FC" });
+  });
+
+  it("puts back a whole key the page still shows as it was sent, and leaves one changed since", () => {
+    const was = before();
+    const sent = { ...was, fixtures: [{ id: "f1", us: 2, them: 1 }] };
+    const docChanged = changedKeys(was, sent);
+    expect(docChanged).toEqual(["fixtures"]);
+    expect(undoChanges(sent, was, sent, docChanged, []).fixtures).toEqual([{ id: "f1" }]);
+    const later = { ...sent, fixtures: [{ id: "f1", us: 3, them: 1 }] };
+    expect(undoChanges(later, was, sent, docChanged, []).fixtures).toEqual([{ id: "f1", us: 3, them: 1 }]);
+  });
+
+  it("two saves out at once that both fail leave the page as it was, in either order", () => {
+    const was = before();
+    const a = renamed(was); // Save team details
+    const b = { ...a, knowledge: [{ id: "k1" }, { id: "k2" }] }; // a document pasted while it was out
+    const undoA = (now) => undoChanges(now, was, a, changedKeys(was, a), changedKeys(was.team, a.team));
+    const undoB = (now) => undoChanges(now, a, b, changedKeys(a, b), changedKeys(a.team, b.team));
+    expect(undoB(undoA(b))).toEqual(before());
+    expect(undoA(undoB(b))).toEqual(before());
+    // One goes through: the page shows that one.
+    expect(undoB(b)).toEqual(a);
+    expect(undoA(b)).toEqual({ ...b, team: before().team });
+  });
+
+  it("does not mutate its inputs, and takes a page with no document as the one before", () => {
+    const was = before(), sent = renamed(was);
+    const now = { ...sent, team: { ...sent.team } };
+    const snapshot = [was, sent, now].map((x) => JSON.stringify(x));
+    undoChanges(now, was, sent, changedKeys(was, sent), changedKeys(was.team, sent.team));
+    expect([was, sent, now].map((x) => JSON.stringify(x))).toEqual(snapshot);
+    expect(undoChanges(null, was, sent, ["team"], ["name"])).toBe(was);
   });
 });

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   DEFAULT_FEATURES, teamFeatures, sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo,
+  STAFF_MAX, staffError, getStaff,
   DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, teamParentsSee, sanitizeParentsSee,
   BUILTIN_RULES, DEFAULT_RULES, teamRules, sanitizeRules,
   sanitizeCoachFields, formationFits, sanitizeMatchFormat,
@@ -45,6 +46,40 @@ describe("sanitizeStaff", () => {
     expect(out[0]).toEqual({ role: "Head coach", name: "Byron", mobile: "0400111222", email: "byron@club.com", photo: "" });
     expect(out[1]).toMatchObject({ role: "Coach", name: "NoRole", email: "" });
     expect(sanitizeStaff("junk")).toEqual([]);
+  });
+
+  it("keeps up to twenty named rows, however many empty ones come first", () => {
+    const blank = { role: "Assistant coach", name: "" };
+    const named = Array.from({ length: 20 }, (_, k) => ({ role: "Coach", name: `Coach ${k + 1}` }));
+    const out = sanitizeStaff([blank, blank, ...named]);
+    expect(STAFF_MAX).toBe(20);
+    expect(out.map((s) => s.name)).toEqual(named.map((s) => s.name));
+  });
+});
+
+describe("staffError", () => {
+  const named = (n) => Array.from({ length: n }, (_, k) => ({ name: `Coach ${k + 1}` }));
+
+  it("refuses more than twenty named staff members, and counts only named rows", () => {
+    expect(staffError(named(21))).toBe("A team can have at most 20 staff members.");
+    expect(staffError(named(20))).toBeNull();
+    expect(staffError([...named(20), { name: "" }, { name: "  " }, null])).toBeNull();
+    expect(staffError(undefined)).toBeNull();
+    expect(staffError("junk")).toBeNull();
+  });
+});
+
+describe("getStaff", () => {
+  it("reads the staff list, or for a team from before there was one, its head coach, assistant and manager", () => {
+    const list = [{ role: "Physio", name: "Pat", mobile: "", email: "", photo: "" }];
+    expect(getStaff({ staff: list, headCoach: "Byron" })).toBe(list);
+    expect(getStaff({ staff: [], headCoach: "Byron" })).toEqual([]);
+    expect(getStaff({ headCoach: "Byron", headCoachContact: "0400 111 222", manager: "Alex" })).toEqual([
+      { role: "Head coach", name: "Byron", mobile: "0400 111 222", email: "", photo: "" },
+      { role: "Manager", name: "Alex", mobile: "", email: "", photo: "" }
+    ]);
+    expect(getStaff(undefined)).toEqual([]);
+    expect(getStaff(null)).toEqual([]);
   });
 });
 

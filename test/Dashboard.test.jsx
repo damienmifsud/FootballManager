@@ -1100,8 +1100,8 @@ describe("Settings — parents can see", () => {
     fireEvent.click(sw);
     await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy());
     const body = bodyOf("/api/team-settings");
-    expect(body.parentsSee.planBeforeKickoff).toBe(true);
-    expect(body.parentsSee.liveScore).toBe(true);
+    // The switch flipped, alone: the server keeps the others as stored.
+    expect(body.parentsSee).toEqual({ planBeforeKickoff: true });
     expect(body.matchFormat).toBeUndefined();
     expect(body.rules).toBeUndefined();
     await waitFor(() => expect(screen.getByRole("switch", { name: "Lineup and sub plan before kick-off" }).getAttribute("aria-checked")).toBe("true"));
@@ -1119,6 +1119,18 @@ describe("Settings — parents can see", () => {
     fireEvent.click(sw);
     expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
     expect(screen.getByRole("switch", { name: "Lineup and sub plan before kick-off" }).getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+describe("Settings — Team staff", () => {
+  it("stops offering staff rows at twenty, as Club admin does", async () => {
+    const coaches = Array.from({ length: 19 }, (_, k) => ({ role: "Coach", name: `Coach ${k + 1}`, mobile: "", email: "", photo: "" }));
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team: { ...makeData().team, staff: coaches } })) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Add staff member" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Add staff member" })).toBeNull());
   });
 });
 
@@ -1146,6 +1158,8 @@ describe("Settings — team details draft survives the settings cards", () => {
     expect(saved.team.name).toBe("Renamed FC");
     // The narrow-route field keeps the value the card just saved, not a stale copy.
     expect(saved.team.parentsSee.planBeforeKickoff).toBe(true);
+    // The save says it changes the name alone: the card saved its own.
+    expect(saved.teamChanged).toEqual(["name"]);
     expect(screen.getByDisplayValue("Renamed FC")).toBeTruthy();
   });
 
@@ -1168,6 +1182,129 @@ describe("Settings — team details draft survives the settings cards", () => {
     await waitFor(() => expect(screen.getByRole("switch", { name: "Keeper changes only at the break" }).getAttribute("aria-checked")).toBe("false"));
     expect(screen.getByDisplayValue("Renamed FC")).toBeTruthy();
     expect(storage.set).not.toHaveBeenCalled();
+  });
+});
+
+// A whole-document save says which of the team's details it changes
+// (teamChanged). The server takes only those from it and keeps the rest as
+// stored, so this page doesn't put back what another coach has changed since
+// it loaded (lib/protect.js).
+describe("Saves say which of the team's details they change", () => {
+  it("a save that doesn't touch the team (a new fixture) says it changes none of them", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    fireEvent.click(screen.getByText("Results"));
+    fireEvent.click(await screen.findByText("Add fixture"));
+    fireEvent.click(await screen.findByRole("button", { name: "Away" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save fixture" }));
+    await waitFor(() => expect(storage.set).toHaveBeenCalled());
+    const saved = JSON.parse(storage.set.mock.calls.at(-1)[1]);
+    expect(saved.fixtures.some((x) => x.homeAway === "A")).toBe(true);
+    expect(saved.teamChanged).toEqual([]);
+    // Nor the team's knowledge: the documents stored stay as they are.
+    expect(saved.docChanged).toEqual(["fixtures"]);
+  });
+
+  it("a document added in Team knowledge says it changes the knowledge, and none of the team's details", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ knowledge: [{ id: "k1", name: "Club by-laws", text: "x", chars: 1 }] })) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Paste text" }));
+    fireEvent.change(screen.getByPlaceholderText("Document name"), { target: { value: "Ground map" } });
+    fireEvent.change(screen.getByPlaceholderText("Paste the text…"), { target: { value: "Gate 2, field 4." } });
+    fireEvent.click(screen.getByRole("button", { name: "Add document" }));
+    await waitFor(() => expect(storage.set).toHaveBeenCalled());
+    const saved = JSON.parse(storage.set.mock.calls.at(-1)[1]);
+    expect(saved.knowledge.map((d) => d.name)).toEqual(["Club by-laws", "Ground map"]);
+    expect(saved.docChanged).toEqual(["knowledge"]);
+    expect(saved.teamChanged).toEqual([]);
+  });
+
+  it("a failed save undoes only its own change: two out at once that both fail leave the page as stored, and the name saves again", async () => {
+    // Each save waits until the test answers it.
+    const out = [];
+    storage.set.mockImplementation(() => new Promise((resolve, reject) => out.push({ resolve, reject })));
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    // Save A: the team renamed.
+    fireEvent.change(screen.getByDisplayValue("Test FC"), { target: { value: "Renamed FC" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save team details" }));
+    await waitFor(() => expect(out).toHaveLength(1));
+    // Save B, while A is out: a document pasted in Team knowledge.
+    fireEvent.click(screen.getByRole("button", { name: "Paste text" }));
+    fireEvent.change(screen.getByPlaceholderText("Document name"), { target: { value: "Ground map" } });
+    fireEvent.change(screen.getByPlaceholderText("Paste the text…"), { target: { value: "Gate 2, field 4." } });
+    fireEvent.click(screen.getByRole("button", { name: "Add document" }));
+    await waitFor(() => expect(out).toHaveLength(2));
+    expect(JSON.parse(storage.set.mock.calls[1][1]).teamChanged).toEqual([]);
+    // Both fail, in the order they were sent.
+    await act(async () => { out[0].reject(new Error("offline")); });
+    await act(async () => { out[1].reject(new Error("offline")); });
+    // The page shows what is stored: the name as it was, and no new document.
+    await waitFor(() => expect(screen.getByDisplayValue("Test FC")).toBeTruthy());
+    expect(screen.queryByDisplayValue("Renamed FC")).toBeNull();
+    expect(screen.queryByText("Ground map")).toBeNull();
+    // So renaming again is a change, and saving sends it.
+    fireEvent.change(screen.getByDisplayValue("Test FC"), { target: { value: "Renamed FC" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save team details" }));
+    await waitFor(() => expect(out).toHaveLength(3));
+    const third = JSON.parse(storage.set.mock.calls[2][1]);
+    expect(third.team.name).toBe("Renamed FC");
+    expect(third.teamChanged).toEqual(["name"]);
+    await act(async () => { out[2].resolve({ ok: true }); });
+  });
+
+  it("a failed save leaves what another save changed while it was out", async () => {
+    const out = [];
+    storage.set.mockImplementation(() => new Promise((resolve, reject) => out.push({ resolve, reject })));
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    fireEvent.change(screen.getByDisplayValue("Test FC"), { target: { value: "Renamed FC" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save team details" }));
+    await waitFor(() => expect(out).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Paste text" }));
+    fireEvent.change(screen.getByPlaceholderText("Document name"), { target: { value: "Ground map" } });
+    fireEvent.change(screen.getByPlaceholderText("Paste the text…"), { target: { value: "Gate 2, field 4." } });
+    fireEvent.click(screen.getByRole("button", { name: "Add document" }));
+    await waitFor(() => expect(out).toHaveLength(2));
+    // The paste goes through; the rename fails after it.
+    await act(async () => { out[1].resolve({ ok: true }); });
+    await act(async () => { out[0].reject(new Error("offline")); });
+    await waitFor(() => expect(screen.getByDisplayValue("Test FC")).toBeTruthy());
+    expect(screen.getByText("Ground map")).toBeTruthy();
+  });
+
+  it("Save team details says it changes the details edited, and only those", async () => {
+    stubNarrowRoutes();
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    fireEvent.change(screen.getByDisplayValue("Div 1"), { target: { value: "Div 2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save team details" }));
+    await waitFor(() => expect(storage.set).toHaveBeenCalled());
+    const saved = JSON.parse(storage.set.mock.calls.at(-1)[1]);
+    expect(saved.team.division).toBe("Div 2");
+    expect(saved.teamChanged).toEqual(["division"]);
+  });
+
+  it("Clear everything says it changes the team's name alone", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Clear everything & start fresh" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Yes, clear everything" }));
+    await waitFor(() => expect(storage.set).toHaveBeenCalled());
+    const saved = JSON.parse(storage.set.mock.calls.at(-1)[1]);
+    expect(saved.team.name).toBe("Your Team Name");
+    expect(saved.teamChanged).toEqual(["name"]);
   });
 });
 
