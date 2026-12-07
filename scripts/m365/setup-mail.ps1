@@ -75,7 +75,7 @@ $PSDefaultParameterValues = @{
 # gets its own. The first app's keep the names they were made with.
 $named = if ($AppName -eq "FootballMGR server") { "FootballMGR" } else { $AppName }
 if ($named -eq "FootballMGR" -and $AppName -ne "FootballMGR server") {
-  throw "-AppName '$AppName' would give it the first app's names in Exchange ('FootballMGR mailbox' and 'FootballMGR mailbox only'), so it would share that app's mailbox. Pick another name, such as 'FootballMGR dev'."
+  throw "-AppName '$AppName' would give it the first app's names in Exchange ('FootballMGR mailbox' and 'FootballMGR mailbox only'), so it would share that app's mailbox. Pick another name, such as 'FootballMGR dev'. If it is the first app and you renamed it to this, rename it to something else in Microsoft Entra and run this with that name."
 }
 $MailboxName = "$named mailbox"
 $ScopeName = "$named mailbox only"
@@ -204,8 +204,10 @@ function New-SiteMailbox {
     throw $failure
   }
 }
-# Where -Mailbox is now, in words, for when moving it failed part way and
-# putting it back failed too (Exchange answered both, so it's done with them).
+# Where -Mailbox is now, in words, for when taking it off -Owner's mailbox gave
+# an error, or the shared mailbox couldn't be made and putting it back on
+# -Owner's mailbox gave an error too. Each time Exchange refused, or its answer
+# was lost after it may have done it, so it is asked.
 function Get-AddressNow {
   try { $holders = @(Find-Holders) } catch {
     return "Where it is now couldn't be looked up ($(Words $_)). Look for it in the Exchange admin center (Recipients). If it's on no mailbox, add it back as an alias of $Owner there, or run this again with -NewAddress."
@@ -451,7 +453,15 @@ try {
       # Set before the call: Exchange may take the address off even if this
       # script is stopped (Ctrl+C) before Exchange answers.
       $moving = $true
-      Set-Mailbox -Identity $Owner -EmailAddresses @{ remove = $stored }
+      try { Set-Mailbox -Identity $Owner -EmailAddresses @{ remove = $stored } } catch {
+        # Exchange refused (a mailbox synced from on-premises, say), or its
+        # answer was lost, perhaps after it took the address off. Not a stop: a
+        # catch doesn't run on Ctrl+C. So Exchange is asked where the address is
+        # now, and $moving stays set until it has answered, in case of a stop.
+        $failure = "Taking $Mailbox off $Owner's mailbox gave an error ($(Words $_)). $(Get-AddressNow)"
+        $moving = $false
+        throw $failure
+      }
     }
     Say "Making the shared mailbox $Mailbox ('$DisplayName')"
     try {
@@ -463,8 +473,11 @@ try {
         $failure = $_
         Write-Warning "The shared mailbox couldn't be made, so $Mailbox is going back on $Owner's mailbox."
         try { Set-Mailbox -Identity $Owner -EmailAddresses @{ add = $stored } } catch {
+          # As when taking it off: Exchange is asked where the address is now
+          # while $moving is still set, in case of a stop.
+          $message = "The shared mailbox couldn't be made ($(Words $failure)), and putting $Mailbox back on $Owner's mailbox gave an error too ($(Words $_)). $(Get-AddressNow)"
           $moving = $false
-          throw "The shared mailbox couldn't be made ($(Words $failure)), and putting $Mailbox back on $Owner's mailbox didn't work either ($(Words $_)). $(Get-AddressNow)"
+          throw $message
         }
         $moving = $false
       }
@@ -570,12 +583,22 @@ try {
     # '$AssignmentName' to it, so they're named, not removed. A scope is named
     # too if nothing else uses it.
     $scopes = @($alike | ForEach-Object { "$($_.AllowedResourceScope)" } | Select-Object -Unique)
-    $spare = @(Get-AppAssignments | Where-Object { "$($_.Name)" -ne $AssignmentName -and "$($_.Role)" -eq $Role -and "$($_.Enabled)" -eq "True" -and "$($_.CustomResourceScope)" -in $scopes })
-    $spareNames = @($spare | ForEach-Object { "$($_.Name)" })
-    $inUse = @(Get-ManagementRoleAssignment -RecipientWriteScope CustomRecipientScope | Where-Object { "$($_.CustomResourceScope)" -in $scopes -and "$($_.Name)" -notin $spareNames } | ForEach-Object { "$($_.CustomResourceScope)" })
-    $removes = @($spareNames | ForEach-Object { "Remove-ManagementRoleAssignment -Identity $(Quote $_)" }) + @($scopes | Where-Object { $_ -notin $inUse } | ForEach-Object { "Remove-ManagementScope -Identity $(Quote $_)" })
-    $them = if ($spare.Count -gt 1) { "they" } else { "it" }
-    Write-Warning "'$AppName' can also send from $Mailbox with $(if ($spare.Count) { "the role assignment$(if ($spare.Count -gt 1) { 's' }) $(($spareNames | ForEach-Object { "'$_'" }) -join ', ')" } else { 'another role assignment' }) over $(($scopes | ForEach-Object { "'$_'" }) -join ', ') (from before it was called '$AppName', say). '$AssignmentName' does the same, so $them can go once Exchange has applied '$AssignmentName' to the running site: up to two hours after it was made$(if ($assignedNow) { ', which was just now' }). Until then the site may be sending with $them.$(if ($removes.Count) { " Then, in Exchange Online PowerShell: $($removes -join '; ')" })"
+    # Which assignments those are, and whether anything else uses their scopes,
+    # only say how to remove them. Everything is made and checked by now, so a
+    # failed lookup leaves that out rather than end the run.
+    $spare = @(); $spareNames = @(); $removes = @(); $failed = $null
+    try {
+      $spare = @(Get-AppAssignments | Where-Object { "$($_.Name)" -ne $AssignmentName -and "$($_.Role)" -eq $Role -and "$($_.Enabled)" -eq "True" -and "$($_.CustomResourceScope)" -in $scopes })
+      $spareNames = @($spare | ForEach-Object { "$($_.Name)" })
+      $inUse = @(Get-ManagementRoleAssignment -RecipientWriteScope CustomRecipientScope | Where-Object { "$($_.CustomResourceScope)" -in $scopes -and "$($_.Name)" -notin $spareNames } | ForEach-Object { "$($_.CustomResourceScope)" })
+      $removes = @($spareNames | ForEach-Object { "Remove-ManagementRoleAssignment -Identity $(Quote $_)" }) + @($scopes | Where-Object { $_ -notin $inUse } | ForEach-Object { "Remove-ManagementScope -Identity $(Quote $_)" })
+    } catch { $failed = Words $_ }
+    # How many: those found, or else Exchange's rows (one per role assignment).
+    $count = if ($spare.Count) { $spare.Count } else { $alike.Count }
+    $they = if ($count -gt 1) { "they" } else { "it" }
+    $them = if ($count -gt 1) { "them" } else { "it" }
+    $how = if ($null -ne $failed) { " $(if ($spare.Count) { "How to remove $them" } elseif ($count -gt 1) { 'Which ones those are, and how to remove them,' } else { 'Which one that is, and how to remove it,' }) couldn't be looked up ($failed): run this again later to see." } elseif ($removes.Count) { " Then, in Exchange Online PowerShell: $($removes -join '; ')" } else { "" }
+    Write-Warning "'$AppName' can also send from $Mailbox with $(if ($spare.Count) { "the role assignment$(if ($spare.Count -gt 1) { 's' }) $(($spareNames | ForEach-Object { "'$_'" }) -join ', ')" } elseif ($count -gt 1) { 'other role assignments' } else { 'another role assignment' }) over $(($scopes | ForEach-Object { "'$_'" }) -join ', ') (from before it was called '$AppName', say). '$AssignmentName' does the same, so $they can go once Exchange has applied '$AssignmentName' to the running site: up to two hours after it was made$(if ($assignedNow) { ', which was just now' }). Until then the site may be sending with $them.$how"
   }
   if ($narrowed) {
     Write-Warning "What '$AppName' may do changed just now. Exchange takes up to two hours to apply that to the running site, which until then may still do what it could before."
@@ -586,8 +609,11 @@ try {
     # stop, and may still finish the step it was on, so where the address ends
     # up isn't known yet, and Exchange isn't asked: its answer could take as
     # long as the step it was stopped on, and a second Ctrl+C can't cut this
-    # part short. A run started later finds the address wherever it is then.
-    [Console]::Error.WriteLine("Stopped while moving $Mailbox off $Owner's mailbox. Exchange may still finish the step it was on, and mail to $Mailbox may not arrive until this script has finished. In a few minutes, run it again: it finds $Mailbox wherever it is then, and carries on from there.")
+    # part short. A run started later finds the address wherever it is then:
+    # with -NewAddress, also when it's off -Owner's mailbox while -Owner has
+    # another address on its domain (-NewAddress counts only then). If that
+    # run can't make the mailbox either, nothing puts the address back.
+    [Console]::Error.WriteLine("Stopped while moving $Mailbox off $Owner's mailbox. Exchange may still finish the step it was on, and mail to $Mailbox may not arrive until this script has finished. In a few minutes, run it again with -NewAddress added (by then $Mailbox may be off $Owner's mailbox): it finds $Mailbox wherever it is then, and carries on from there. If that run says the address is new and then can't make the shared mailbox, no mailbox has $Mailbox, and mail to it doesn't arrive until you add it back as an alias of $Owner in the Exchange admin center.")
   }
   try { Disconnect-ExchangeOnline -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } catch { }
 }

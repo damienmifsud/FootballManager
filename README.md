@@ -458,14 +458,18 @@ The first time, Microsoft asks you to let "Microsoft Graph Command Line Tools" m
 app registrations for you: that consent stays on your account (under Enterprise
 applications in the Microsoft Entra admin center) and gives the site nothing. It is safe
 to run again: each step looks first, and changes only what isn't right. If it's stopped
-while it moves the address off your mailbox, mail to the address may not arrive until
-it's run again: a few minutes later, run it again, and it carries on from wherever the
-address is then. A second app (a development site's own, say) gets its own mailbox and
-permission: run the script with `-AppName "<its name>"` (not "FootballMGR", which is the
-first app's) and that mailbox's `-Mailbox`. If you rename the app registration, run the
-script again with `-AppName` set to its new name: it gives the app the permission under
-that name, and says when the one under the old name can go (the site sends with it until
-Exchange has applied the new one) and how to remove it.
+while it moves the address off your mailbox, mail to the address may not arrive until the
+script has finished: a few minutes later, run it again with `-NewAddress` added (the
+address may be off your mailbox by then), and it carries on from wherever the address is
+then. If that run says the address is new and then can't make the shared mailbox, no
+mailbox has the address, and mail to it doesn't arrive until you add it back as an alias
+of yours in the Exchange admin center. A second app (a development site's own, say) gets
+its own mailbox and permission: run the script with `-AppName "<its name>"` (not
+"FootballMGR", which is the first app's) and that mailbox's `-Mailbox`. If you rename the
+app registration (to anything but "FootballMGR"), run the script again with `-AppName`
+set to its new name: it gives the app the permission under that name, and says when the
+one under the old name can go (the site sends with it until Exchange has applied the new
+one) and how to remove it.
 
 The script makes no client secret. Make one in the Microsoft Entra admin center
 (Applications, App registrations, FootballMGR server, Certificates & secrets, New client

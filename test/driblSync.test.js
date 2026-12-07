@@ -140,6 +140,26 @@ describe("syncDribl on a team's page", () => {
     }
   });
 
+  it("a sync given its page's own headers names those, over the page view as it is when it starts", async () => {
+    vi.resetModules();
+    const pageView = await import("@/lib/pageView");
+    const { syncDribl: sync } = await import("@/lib/driblSync");
+    vi.stubGlobal("window", {});
+    // The sync starts once its page has been left (it waits on Squadi's, say):
+    // the page view is then another team's, in another hat.
+    pageView.setPageView({ team: "u10-blue", role: "parent" });
+    try {
+      await sync({ fetchImpl, named: pageView.headersFor({ team: "u9-white", role: "coach" }) });
+      const own = fetchImpl.mock.calls.filter((c) => String(c[0]) === "/api/dribl");
+      expect(own.map(([, o]) => [o.method || "GET", o.headers["X-Page-Team"], o.headers["X-Page-Role"]])).toEqual([
+        ["GET", "u9-white", "coach"], ["POST", "u9-white", "coach"]
+      ]);
+    } finally {
+      pageView.setPageView(null);
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("a sync whose page is left while Dribl is read still posts back for the team it asked for", async () => {
     vi.resetModules();
     const pageView = await import("@/lib/pageView");

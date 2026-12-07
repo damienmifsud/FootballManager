@@ -68,7 +68,9 @@ describe("clientStorage get", () => {
     releaseSync();
     await vi.waitFor(() => expect(order).toEqual(["squadi asked", "squadi answered", "dribl"]));
     // The quiet sync: never forced, so the server's 15-minute throttle decides.
-    expect(syncDribl).toHaveBeenCalledWith();
+    // (It names the page the read was for, here none given.)
+    expect(syncDribl).toHaveBeenCalledTimes(1);
+    expect(syncDribl.mock.calls[0][0]).toEqual({ named: undefined });
   });
 
   it("a Squadi sync that cannot be reached does not stop the Dribl one, and nothing is thrown", async () => {
@@ -132,6 +134,18 @@ describe("clientStorage: the page's own team", () => {
     expect(named(save)["Content-Type"]).toBe("application/json");
   });
 
+  it("headers a page gives for itself are named over the page view as it is by then: the read, its syncs and the save", async () => {
+    pageView.setPageView({ team: "a", role: "parent" }); // the page open by now: another team's, in another hat
+    const own = pageView.headersFor({ team: "b", role: "coach" }); // the hub's, for B, as it was opened
+    await storage.get("k", true, own);
+    await storage.set("k", "{}", true, own);
+    await tick();
+    const calls = global.fetch.mock.calls;
+    expect(calls.map((c) => c[0])).toEqual(expect.arrayContaining(["/api/data", "/api/sync?ifStale=1"]));
+    for (const c of calls) expect(named(c), c[0]).toMatchObject({ "X-Page-Team": "b", "X-Page-Role": "coach" });
+    expect(syncDribl).toHaveBeenCalledWith({ named: own });
+  });
+
   it("names nothing on a page that set no view, as before", async () => {
     await storage.set("k", "{}");
     expect(global.fetch).toHaveBeenCalledWith("/api/data", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
@@ -153,5 +167,17 @@ describe("clientStorage: the page's own team", () => {
     expect(document.cookie).not.toMatch(/whoami_b=/);
     pageView.setPageView(null); // a page with no team of its own: the cookie's, as before
     expect(window.identityGet()).toBe(null);
+  });
+
+  it("a team the page names counts as its own, over a view still left by the page before it", () => {
+    const who = (playerId) => encodeURIComponent(JSON.stringify({ kind: "parent", playerId }));
+    pageView.setPageView({ team: "a", role: "parent" }); // the page being left, for team A
+    document.cookie = "team_slug=b; path=/";
+    document.cookie = `whoami_a=${who("pa")}; path=/`;
+    document.cookie = `whoami_b=${who("pb")}; path=/`;
+    expect(window.identityGet("b")).toEqual({ kind: "parent", playerId: "pb" });
+    window.identitySet({ kind: "parent", playerId: "pb2" }, "b");
+    expect(window.identityGet("b")).toEqual({ kind: "parent", playerId: "pb2" });
+    expect(window.identityGet()).toEqual({ kind: "parent", playerId: "pa" }); // A's, untouched
   });
 });
