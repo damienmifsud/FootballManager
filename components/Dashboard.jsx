@@ -112,11 +112,14 @@ function sampleData() {
 // (window.identityGet/Set) persists this in a cookie; in the preview it's
 // session-only. We never store credentials — this scopes editing and stamps
 // responses, gated behind the team code parents already hold.
-function readIdentity() {
-  try { return (typeof window !== "undefined" && window.identityGet) ? window.identityGet() : null; } catch { return null; }
+// team: the team this page was opened for. It is read during the first
+// render, when the page view (lib/pageView.js) can still be the page being
+// left's, so the page says its own.
+function readIdentity(team) {
+  try { return (typeof window !== "undefined" && window.identityGet) ? window.identityGet(team) : null; } catch { return null; }
 }
-function saveIdentity(v) {
-  try { if (typeof window !== "undefined" && window.identitySet) window.identitySet(v); } catch {}
+function saveIdentity(v, team) {
+  try { if (typeof window !== "undefined" && window.identitySet) window.identitySet(v, team); } catch {}
 }
 const fmtWhen = (ts) => {
   if (!ts) return "";
@@ -1148,8 +1151,8 @@ export default function App({ view } = {}) {
   // Coach mode. Account mode derives it from the server-resolved role (no
   // toggle); legacy team-code mode enters it from the Viewing-as sheet.
   const [isCoach, setIsCoach] = useState(false);
-  const [viewer, setViewerState] = useState(() => readIdentity() || { kind: "guest" });
-  const setViewer = (v) => { setViewerState(v); saveIdentity(v); };
+  const [viewer, setViewerState] = useState(() => readIdentity(view?.team) || { kind: "guest" });
+  const setViewer = (v) => { setViewerState(v); saveIdentity(v, view?.team); };
   const [modal, setModal] = useState(null); // {type, payload}
   // The month the Calendar tab shows ({ year, month }) within the team's
   // season window. Lives here so the root header's kicker can read it. Until
