@@ -528,10 +528,17 @@ describe("POST — where a new team goes", () => {
     expect(res).toMatchObject({ restored: true, team: { slug: "u9-blue" } });
   });
 
-  it("an ID that is a number put on another name's never brings back that team's kept data for a name that makes it", async () => {
-    // "U9 Blue" was placed at u9-blue-2 (u9-blue being a renamed team's), then removed with its data kept.
+  it("a team put at another name's ID with a number on the end is marked so, and is never brought back for a name that makes that ID", async () => {
+    // "U9 Blue" is placed at u9-blue-2 (u9-blue being a renamed team's): its document says so.
     getStoredTeams.mockResolvedValue([{ slug: "u9-blue", name: "U9 Sharks", password: "code-s", calendarKey: "key-s" }]);
-    getData.mockImplementation(async (slug) => (slug === "u9-blue-2" ? { team: { name: "U9 Blue" }, players: [{ id: "p1", parentEmails: ["mum@x.com"] }] } : null));
+    const { POST: first } = await asAdmin();
+    await first(fakeRequest({ body: { name: "U9 Blue" } }));
+    expect(setData.mock.calls.at(-1)[0]).toBe("u9-blue-2");
+    expect(setData.mock.calls.at(-1)[1].team.numberedId).toBe(true);
+    setData.mockClear();
+    // Then removed with its data kept, and renamed by its coach before that, even.
+    getStoredTeams.mockResolvedValue([{ slug: "u9-blue", name: "U9 Sharks", password: "code-s", calendarKey: "key-s" }]);
+    getData.mockImplementation(async (slug) => (slug === "u9-blue-2" ? { team: { name: "U9 Blue", numberedId: true }, players: [{ id: "p1", parentEmails: ["mum@x.com"] }] } : null));
     const { POST } = await asAdmin();
     const other = await (await POST(fakeRequest({ body: { name: "U9 Blue 2" } }))).json();
     expect(other).not.toHaveProperty("restored");
@@ -541,11 +548,17 @@ describe("POST — where a new team goes", () => {
     getStoredTeams.mockResolvedValue([{ slug: "u9-blue", name: "U9 Sharks", password: "code-s", calendarKey: "key-s" }]);
     const own = await (await POST(fakeRequest({ body: { name: "U9 Blue" } }))).json();
     expect(own).toMatchObject({ restored: true, team: { slug: "u9-blue-2" } });
-    // A team kept at its own name's ID that ends in a number is still that name's.
+    // A team kept at its own name's ID is still that name's, whatever its coach renamed it.
     getStoredTeams.mockResolvedValue([]);
-    getData.mockImplementation(async (slug) => (slug === "u9-blue-2" ? { team: { name: "U9 Blue 2" }, players: [{ id: "p2" }] } : null));
-    const plain = await (await POST(fakeRequest({ body: { name: "U9 Blue 2" } }))).json();
-    expect(plain).toMatchObject({ restored: true, team: { slug: "u9-blue-2" } });
+    getData.mockImplementation(async (slug) => (slug === "tigers-2025" ? { team: { name: "Tigers" }, players: [{ id: "p2" }] } : null));
+    const plain = await (await POST(fakeRequest({ body: { name: "Tigers 2025" } }))).json();
+    expect(plain).toMatchObject({ restored: true, team: { slug: "tigers-2025" } });
+  });
+
+  it("a team at the ID its own name makes isn't marked", async () => {
+    const { POST } = await asAdmin();
+    await POST(fakeRequest({ body: { name: "U9 Blue" } }));
+    expect(setData.mock.calls.at(-1)[1].team).not.toHaveProperty("numberedId");
   });
 });
 

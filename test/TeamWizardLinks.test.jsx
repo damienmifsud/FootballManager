@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vites
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
 import TeamWizard, {
   DRIBL_IN_SEASON, MOVED_TO_COMPETITION, DRIBL_KEPT, HAND_CONNECTED, SCORES_UNREAD, LINK_BEING_READ, DRIBL_BY_HAND,
-  arrived, scoresFrom, SCORES_BY_HAND, driblFound, majestriFound, driblCheck, LINK_UNREAD, LEAGUE_SCORES, TWO_TEAMS_UNREAD, TWO_TEAMS_NO_DRAW
+  arrived, scoresFrom, SCORES_BY_HAND, driblFound, majestriFound, driblCheck, LINK_UNREAD, LEAGUE_SCORES, TWO_TEAMS_UNREAD, TWO_TEAMS_NO_DRAW, DRIBL_NOT_REREAD
 } from "@/components/TeamWizard";
 import { SQUADI_NEEDS_TEAM, DRIBL_NEEDS_COMPETITION, feedProvider as feedProviderOf } from "@/lib/feedLinks";
 import { NO_MATCH_CENTRE, readDriblLink } from "@/lib/driblLink";
@@ -1243,7 +1243,7 @@ describe("each row keeps what is its own", () => {
     expect((await create()).competitions[0]).toMatchObject({ dribl: { url: REQUEST }, link: DR });
   });
 
-  it("two teams in the main league: the last step says when one isn't read yet, and one with only some IDs is asked for its draw", async () => {
+  it("two teams in the main league: the last step says when one isn't read yet, and one with no Squadi link to read is asked for its draw", async () => {
     await startCreate();
     paste("Squadi", SQ);
     await waitFor(() => expect(noteOf("Squadi")?.[0]).toBe(LEAGUE_READ_BACK));
@@ -1255,15 +1255,44 @@ describe("each row keeps what is its own", () => {
     goTo("Check and create");
     const fixtures = () => [...document.querySelectorAll(".adm-check-row")].find((r) => r.querySelector("dt").textContent === "Fixtures").querySelector("dd").textContent;
     expect(fixtures()).toBe("Main league: a team's link isn't read yet, so no games can be read from it");
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+    expect(screen.getByRole("alert").textContent).toBe(TWO_TEAMS_UNREAD);
+    // A link to another site has nothing to read: not told to press Read link.
+    goTo("Fixtures");
+    type("Second Squadi", OTHER_SITE);
+    expect(readButton("Second Squadi")).toBeNull();
+    goTo("Check and create");
+    const NOT_CONNECTED = "Main league: a team's draw isn't connected, so no games can be read from it";
+    expect(fixtures()).toBe(NOT_CONNECTED);
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+    expect(screen.getByRole("alert").textContent).toBe(TWO_TEAMS_NO_DRAW);
+    expect(TWO_TEAMS_NO_DRAW).toBe("With two teams in the main league, each one needs its draw: its team's Squadi fixtures link, read, or its competition ID, division ID and team ID.");
+    // Nor is one with only some of its IDs.
     goTo("Fixtures");
     type("Second Squadi", "");
     setId("Second Squadi", "competition ID", "777");
     goTo("Check and create");
-    expect(fixtures()).toBe("Main league's draw IDs aren't all there, so no games can be read from it yet");
+    expect(fixtures()).toBe(NOT_CONNECTED);
     fireEvent.click(screen.getByRole("button", { name: "Create team" }));
     expect(screen.getByRole("alert").textContent).toBe(TWO_TEAMS_NO_DRAW);
-    expect(TWO_TEAMS_NO_DRAW).toBe("With two teams in the main league, each one needs its draw: its link read, or its competition ID, division ID and team ID.");
     expect(saves).toEqual([]);
+  });
+
+  it("one main league with only some of its IDs is said to be missing some, not a link", async () => {
+    await startCreate();
+    setId("Squadi", "competition ID", "777");
+    goTo("Check and create");
+    const fixtures = [...document.querySelectorAll(".adm-check-row")].find((r) => r.querySelector("dt").textContent === "Fixtures").querySelector("dd");
+    expect(fixtures.textContent).toBe("Main league's draw IDs aren't all there, so no games can be read from it yet");
+  });
+
+  it("a club admin's saved Dribl link read again while Dribl can't be reached keeps its draw, and says so rather than that it is unconnected", async () => {
+    dribl.centre = new TypeError("Failed to fetch");
+    await startEdit(CLUB);
+    fireEvent.click(readButton("Winter League"));
+    await waitFor(() => expect(noteOf("Winter League")).toEqual([DRIBL_NOT_REREAD, "adm-msg warn", "status"]));
+    expect(DRIBL_NOT_REREAD).toBe("Dribl couldn't be reached just now, so the link wasn't read again. The draw already connected stays as it was, and its games still come in.");
+    expect((await saveEdit()).competitions[0]).toMatchObject({ dribl: { url: REQUEST }, link: DR });
   });
 
   it("a competition removed takes its own open folds with it: the one below keeps its own", async () => {

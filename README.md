@@ -1363,7 +1363,9 @@ which Dribl turns away. If Dribl's answer is not what the app expects, the box s
 naming the fields it found, the link is still kept, and the super admin can paste the
 request by hand as below. A club admin is told only that the link will be kept when the
 team is saved, to try **Read link** again later or ask whoever runs the site, and that
-the team list shows **Draw not connected** until then. A Dribl or Majestri link pasted into the main
+the team list shows **Draw not connected** until then; the link is kept with no request,
+so it does. A saved link read again while Dribl can't be reached keeps the draw it had,
+and says so. A Dribl or Majestri link pasted into the main
 league's row is moved to a competition row of its own and read there.
 
 #### A competition whose draw is on Dribl

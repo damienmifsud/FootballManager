@@ -254,14 +254,16 @@ export const DRIBL_IN_SEASON = `The main league's games come from Squadi. A draw
 export const MOVED_TO_COMPETITION = (site) => `That's a draw on ${site}, so it has been added under Other competitions. The main league's draw is read from Squadi.`;
 // A draw the club admin's link couldn't connect: said without the workings.
 export const DRIBL_KEPT = "The link will be kept when you save, so families can open the draw, but its games can't be read from it yet. Try Read link again later, or ask whoever runs this site to connect it: the team list shows Draw not connected until then.";
+// The same link read again when Dribl couldn't be reached: the draw saved stays.
+export const DRIBL_NOT_REREAD = "Dribl couldn't be reached just now, so the link wasn't read again. The draw already connected stays as it was, and its games still come in.";
 // A link to a draw's page that nothing has been read from yet.
 export const LINK_UNREAD = "No games come in from this link until it is read. Press Read link.";
 // The main league's scores are the coaches' to enter (app/api/sync/route.js).
 export const LEAGUE_SCORES = "The main league's scores are entered by the team's coaches. Another competition can take its scores from its draw, under its More options.";
 // A draw connected by its IDs (entered by hand) with no link to show.
 export const HAND_CONNECTED = "Connected to its draw.";
-// The same, when a team has no link to read, only some of its IDs.
-export const TWO_TEAMS_NO_DRAW = "With two teams in the main league, each one needs its draw: its link read, or its competition ID, division ID and team ID.";
+// The same, when a team has no Squadi link to read.
+export const TWO_TEAMS_NO_DRAW = "With two teams in the main league, each one needs its draw: its team's Squadi fixtures link, read, or its competition ID, division ID and team ID.";
 export const TWO_TEAMS_UNREAD = "With two teams in the main league, each one's link has to be read before saving: press Read link on each, or remove one.";
 // What driblCheck finds, as a club admin can act on it.
 export const SCORES_UNREAD = "Scores can't be read from this draw yet, so the coaches enter them by hand.";
@@ -781,9 +783,11 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
       const said = String(e?.message || e);
       // A Dribl link that couldn't be turned into its fixtures request: the
       // super admin can still paste the request by hand; a club admin is told
-      // the link is kept and someone will finish it.
-      const text = parsed.provider !== "dribl" ? said : superAdmin ? `${said} ${DRIBL_BY_HAND}` : DRIBL_KEPT;
-      patch((r) => (!current(r) ? r : { ...r, note: { kind: parsed.provider === "dribl" && !superAdmin ? "warn" : "err", text } }), parsed.link);
+      // the link is kept and someone will finish it, or, when the row still
+      // has the request it was saved with (the same link read again), that
+      // its draw stays as it was.
+      const text = (r) => (parsed.provider !== "dribl" ? said : superAdmin ? `${said} ${DRIBL_BY_HAND}` : r.dribl.url.trim() ? DRIBL_NOT_REREAD : DRIBL_KEPT);
+      patch((r) => (!current(r) ? r : { ...r, note: { kind: parsed.provider === "dribl" && !superAdmin ? "warn" : "err", text: text(r) } }), parsed.link);
     }
   };
 
@@ -839,7 +843,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
       const bad = labels.some((l) => !l) ? "Give each Squadi team a label, like McKay and McKain."
         : labels[0].toLowerCase() === labels[1].toLowerCase() ? "The two Squadi team labels must be different."
         // A pair is two draws: each needs its IDs, which reading its link fills in.
-        : !rows.every(leagueReady) ? (rows.filter((r) => !leagueReady(r)).every((r) => r.link.trim()) ? TWO_TEAMS_UNREAD : TWO_TEAMS_NO_DRAW)
+        : !rows.every(leagueReady) ? (rows.filter((r) => !leagueReady(r)).every((r) => onSquadi(r.link)) ? TWO_TEAMS_UNREAD : TWO_TEAMS_NO_DRAW)
         : "";
       if (bad) { fail(bad, "fixtures"); return; }
     }
@@ -1620,10 +1624,12 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                   ["fixtures", "Fixtures", <>
                     {!leagueRows.length ? "Main league not added yet"
                       : leagueRows.every(leagueReady) ? "Main league linked"
-                      : <span className="warn-text">{leagueRows.filter((r) => !leagueReady(r)).some((r) => !r.link.trim())
-                        ? "Main league's draw IDs aren't all there, so no games can be read from it yet"
-                        : leagueRows.length === 2 ? "Main league: a team's link isn't read yet, so no games can be read from it"
-                        : "Main league link kept, but no games can be read from it yet"}</span>}
+                      : <span className="warn-text">{leagueRows.length === 2
+                        ? (leagueRows.filter((r) => !leagueReady(r)).every((r) => onSquadi(r.link))
+                          ? "Main league: a team's link isn't read yet, so no games can be read from it"
+                          : "Main league: a team's draw isn't connected, so no games can be read from it")
+                        : leagueRows[0].link.trim() ? "Main league link kept, but no games can be read from it yet"
+                        : "Main league's draw IDs aren't all there, so no games can be read from it yet"}</span>}
                     {namedComps.length > 0 && <span className="sub">Also {andList(namedComps.map(({ c, i }) => c.name.trim() || `competition ${i + 1}`))}</span>}
                     {compsWaiting.length > 0 && <span className="sub"><span className="warn-text">
                       {`No games come in from ${andList(compsWaiting.map(({ c, i }) => c.name.trim() || `competition ${i + 1}`))} until ${compsWaiting.length === 1 ? "its draw is" : "their draws are"} connected.`}
