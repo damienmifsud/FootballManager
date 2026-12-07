@@ -5,7 +5,7 @@
 // the store).
 //
 // Setting a team up is a guided run of steps, one showing at a time, in the
-// order the questions come up: the team (name, age group, season), who
+// order the questions come up: the team (name, age group, division), who
 // coaches it (their emails are their logins), where its games come from (the
 // draw's link), its players and families, its training, then extras that all
 // start with a sensible default, and a last check before it is created.
@@ -16,11 +16,13 @@
 //
 // `scope` is who is setting up: "super" (the site's owner) or "club" (a club
 // admin). What only the site's owner deals with is shown to the super admin
-// alone: the team code and calendar key, the team's ID, where it is defined,
+// alone: the calendar key, the team's ID, where it is defined,
 // Remove, Suggest (the AI lineup, which the owner pays for), a draw's IDs and
 // requests entered by hand, and what a Dribl link says about the opposition's
 // logos (the club logo library) and the shape of Dribl's answer. The server
-// holds the same lines (app/api/teams/route.js).
+// holds the same lines (app/api/teams/route.js). The team code is shown to
+// nobody and never sent: the server makes one up for a new team and leaves an
+// edited team's as it is.
 //
 // Direction C: one hairline card in the AdminShell, team rows split by
 // hairlines, numbered steps (Anton numerals), switches for on/off choices,
@@ -28,7 +30,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from "react";
 import { Plus, RefreshCw, X, Check, ExternalLink, ChevronLeft, ChevronRight, AlertTriangle } from "lucide-react";
 import { parsePlayerImport, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
-import { DEFAULT_FEATURES, FEATURE_LABELS, DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, STAFF_ROLES, seasonLabel, KITS, friendlyCode, sanitizeSeason } from "@/lib/teamSetup";
+import { DEFAULT_FEATURES, FEATURE_LABELS, DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, STAFF_ROLES, seasonLabel, KITS, SEASON_YEAR } from "@/lib/teamSetup";
 import { MAX_COMPETITIONS, websiteLink, websiteLinkProblem, SEASON_NAME_MAX, GROUND_MAX, formatWords, squadiReady } from "@/lib/competitions";
 import { defaultFormatForAgeGroup } from "@/lib/planner";
 import { parseFeedLink, feedProvider } from "@/lib/feedLinks";
@@ -38,7 +40,14 @@ import { driblStatus, driblReady } from "@/lib/dribl";
 import { AdminSwitch } from "@/components/AdminShell";
 import LogoPicker from "@/components/LogoPicker";
 
-const AGE_GROUPS = ["U6", "U7", "U8", "U9", "U10", "U11", "U12+"];
+// U6 and U7 play in-house games with no draw to find, so they aren't offered.
+const AGE_GROUPS = ["U8", "U9", "U10", "U11", "U12", "U13", "U14", "U15", "U16"];
+// A team already saved with an age group that isn't offered keeps its chip
+// while it is edited, so opening and saving its form doesn't change it.
+const ageChips = (own) => (!own || AGE_GROUPS.includes(own) ? AGE_GROUPS : [own, ...AGE_GROUPS]);
+// U12 used to be offered as "U12+": a team saved with that shows U12 chosen,
+// and is saved as U12 only when its form is saved.
+const ageForEdit = (age) => (age === "U12+" ? "U12" : age || "");
 const slugify = (name) => String(name || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 // A new team's ID is made from its name (app/api/teams/route.js), so a name
 // has to make one: two letters or numbers at least.
@@ -49,7 +58,6 @@ export const NAME_MAKES_NO_ID = "Give the team a name with at least two letters 
 const STAFF_MAX = 6;
 const TRAINING_MAX = 7;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-export const SEASON_DATES_BAD = "The season has to finish on or after the day it starts, and no more than 18 months later.";
 
 // The steps of the team form, in the order they are asked. `create` steps are
 // only for a new team: an existing team's players and training are its
@@ -69,11 +77,11 @@ const TEAM_FEATURES = Object.keys(DEFAULT_FEATURES).filter((k) => k !== "suggest
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const WEEKDAYS = [["1", "Mon"], ["2", "Tue"], ["3", "Wed"], ["4", "Thu"], ["5", "Fri"], ["6", "Sat"], ["0", "Sun"]];
 // Season window (team.season): weekly training and the calendar only run
-// inside it; blank means the team follows the current calendar year.
-const BLANK_SEASON = { startISO: "", endISO: "" };
-const seasonForEdit = (season) => ({ startISO: season?.startISO || "", endISO: season?.endISO || "" });
-const thisYear = new Date().getFullYear();
-const SEASON_YEARS = [thisYear - 1, thisYear, thisYear + 1, thisYear + 2];
+// inside it. A new team's is the whole of SEASON_YEAR (lib/teamSetup.js). An
+// edited team's is sent back as it was loaded, null when it has none (it then
+// follows the current calendar year): the setup never changes it.
+const newSeason = () => ({ startISO: `${SEASON_YEAR}-01-01`, endISO: `${SEASON_YEAR}-12-31` });
+const seasonForEdit = (season) => (season?.startISO && season?.endISO ? { startISO: season.startISO, endISO: season.endISO } : null);
 // The season's Squadi rows: one feed, or two for one squad that plays as two
 // teams each round (each row then needs a label, which names that side on
 // every game). Each row can carry its draw's website link. `note` is what
@@ -89,12 +97,10 @@ const onSquadi = (link) => feedProvider(String(link || "").trim()) === "squadi";
 const seasonFeedsForEdit = (squadi) => (Array.isArray(squadi) && squadi.length ? squadi.slice(0, 2).map(squadiRow) : [squadiRow(squadi || {})]);
 const rowFilled = (r) => !!(String(r.competitionId).trim() || String(r.divisionId).trim() || String(r.teamId).trim() || String(r.link).trim());
 const SIDE_LABEL_MAX = 12;
-// `password` is the team code: only the super admin sees it, and a new team
-// left without one gets one from the server.
 const BLANK = {
-  name: "", ageGroup: "U8", password: "", coachEmails: "",
+  name: "", ageGroup: "U8", coachEmails: "",
   strip: "Red", // the kit the team wears: a new team wears the home kit until changed
-  division: "", whatsapp: "", season: { ...BLANK_SEASON },
+  division: "", whatsapp: "", season: newSeason(),
   squadi: [squadiRow()], // the season: one row, or two for a two-team squad
   seasonName: "", // what the club calls the season ("FQ Season"); blank is "Season"
   competitions: [], // every other competition: { id?, name, squadi: { competitionId, divisionId, teamId }, dribl: { url, team }, majestri: { url, team, teamId }, scores, link, note, teams }
@@ -550,7 +556,6 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
   const [editSlug, setEditSlug] = useState(null); // slug being edited, else creating
   const [created, setCreated] = useState(null);   // the new team's panel
   const [saved, setSaved] = useState("");         // the name of the team an edit just saved
-  const [reveal, setReveal] = useState({});       // slug -> show code
   const [copied, setCopied] = useState("");
   // The step showing, and whether moving to it should take the focus there.
   const [stepKey, setStepKey] = useState("team");
@@ -589,10 +594,8 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
   const openCreate = () => {
     setEditSlug(null);
     showForm({
-      ...BLANK, squadi: [squadiRow()], season: { ...BLANK_SEASON }, features: { ...DEFAULT_FEATURES }, suggestCoaches: [], parentsSee: { ...DEFAULT_PARENTS_SEE },
-      training: [], competitions: [], staff: BLANK.staff.map((s) => ({ ...s })),
-      // The super admin sees the code, and starts with one made up; anyone else's new team gets its code from the server.
-      password: superAdmin ? friendlyCode() : ""
+      ...BLANK, squadi: [squadiRow()], season: newSeason(), features: { ...DEFAULT_FEATURES }, suggestCoaches: [], parentsSee: { ...DEFAULT_PARENTS_SEE },
+      training: [], competitions: [], staff: BLANK.staff.map((s) => ({ ...s }))
     });
   };
   const openEdit = (t) => {
@@ -600,7 +603,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
     showForm({
       // A team with no age group (one set in the environment, whose document
       // has none either) shows none chosen, and is saved without one.
-      name: t.name, ageGroup: t.ageGroup || "", password: t.password || "", strip: t.strip || "",
+      name: t.name, ageGroup: ageForEdit(t.ageGroup), strip: t.strip || "",
       coachEmails: (t.coachEmails || []).join(", "),
       division: t.division || "", whatsapp: t.whatsapp || "", season: seasonForEdit(t.season),
       squadi: seasonFeedsForEdit(t.squadi), seasonName: t.seasonName || "",
@@ -817,21 +820,13 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
     savedRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
   }, [saved]);
 
-  // The team code is the super admin's: a new team may go without (the server
-  // makes one up), but one typed in, or an edited team's, is 4 characters or more.
-  const code = form ? form.password.trim() : "";
-  const codeOk = !superAdmin || code.length >= 4 || (!editSlug && !code);
   // A new team's name has to make an ID; an edited team keeps the one it has.
   const nameOk = !!form && (!!editSlug || SLUG_RE.test(slugify(form.name)));
-  // Season dates the server would drop: one missing, the wrong way round, or too far apart.
-  const seasonOk = !form || (!form.season.startISO && !form.season.endISO) || !!sanitizeSeason(form.season);
 
   const submit = async () => {
     // What the server would refuse, said here first with the step it is on.
     if (!form.name.trim()) { fail("Give the team a name.", "team"); return; }
     if (!editSlug && !nameOk) { fail(NAME_MAKES_NO_ID, "team"); return; }
-    if (!seasonOk) { fail(SEASON_DATES_BAD, "team"); return; }
-    if (!codeOk) { fail("The team code needs at least 4 characters.", "extras"); return; }
     // A link still being read has filled nothing in yet: saving now would keep
     // the link and none of what it is about to find.
     if ([...form.squadi, ...form.competitions].some((r) => r.note?.kind === "busy")) { fail(LINK_BEING_READ, "fixtures"); return; }
@@ -888,12 +883,11 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
         ...(c.ground.trim() ? { ground: c.ground.trim() } : {}),
         ...(c.format && c.formatOk ? { format: { playersOnField: c.format.playersOnField, hasGK: !!c.format.hasGK, periods: c.format.periods, gameLength: c.format.gameLength } } : {})
       }));
-    const season = form.season.startISO || form.season.endISO ? { startISO: form.season.startISO, endISO: form.season.endISO } : null;
+    // A new team's season is this year's; an edited team's goes back as it came.
+    const season = form.season;
     const staff = form.staff.filter((s) => s.name.trim()).map(({ role, name, mobile, email }) => ({ role, name, mobile, email }));
     const payload = {
       name: form.name, ageGroup: form.ageGroup,
-      // The code only from the super admin, and on a new team only when there is one.
-      ...(superAdmin && (editSlug || code) ? { password: code } : {}),
       // On an edit the main league is always sent, so emptying its rows removes it.
       coachEmails: form.coachEmails, ...(squadi ? { squadi } : editSlug ? { squadi: {} } : {}),
       // Always sent, so emptying the name makes the season "Season" again.
@@ -941,8 +935,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
           ...j.team, restored: !!j.restored, coaches,
           players: players.length, families: players.filter((p) => (p.parentEmails || []).length).length,
           trainingSeeded: j.trainingSeeded || 0,
-          fixtures: { connected: rows.some(leagueReady) || sentComps.some(compReady), waiting },
-          season: !!season
+          fixtures: { connected: rows.some(leagueReady) || sentComps.some(compReady), waiting }
         });
       } else setSaved(form.name.trim());
       setForm(null); setEditSlug(null);
@@ -1004,7 +997,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
           {created.restored && (
             <div className="plain" style={{ marginTop: 8 }}>
               This team was set up before and its data was kept, so its staff, players, games and settings from then are back.
-              It has the name and age group{created.season ? ", and the season," : ""} given here, but the staff, players, training and extras entered here weren't used: change them in the team itself, or with Edit.
+              It has the name and age group, and the season, given here, but the staff, players, training and extras entered here weren't used: change them in the team itself, or with Edit.
             </div>
           )}
           <ul className="adm-ready plain">
@@ -1022,13 +1015,6 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
             <li>{fixturesLine(created.fixtures)}</li>
           </ul>
           <div className="plain" style={{ marginTop: 8 }}>Everyone signs in at {origin} with their email.</div>
-          {superAdmin && created.password && (
-            <div className="plain" style={{ marginTop: 8 }}>
-              Team code: <b className="adm-mono">{created.password}</b>{" "}
-              <button className="adm-link" onClick={() => copy(created.password, "newcode")}>{copied === "newcode" ? "Copied" : "Copy"}</button>
-              <span className="adm-note"> (only used if the site runs without account sign-in)</span>
-            </div>
-          )}
           <div className="adm-form">
             <button className="adm-btn sm" onClick={() => openDashboard(created)}>Open {created.name}</button>
             <button className="adm-btn soft sm" onClick={openCreate}><Plus size={14} aria-hidden="true" />Add another team</button>
@@ -1060,15 +1046,6 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                 </div>
                 <div className="adm-team-meta">
                   {superAdmin && <span>Slug <b>{t.slug}</b></span>}
-                  {superAdmin && t.password && (
-                    <span>
-                      Code <b>{reveal[t.slug] ? t.password : "••••••"}</b>{" "}
-                      <button className="adm-link" aria-label={`${reveal[t.slug] ? "Hide" : "Show"} the team code for ${t.name}`}
-                        onClick={() => setReveal((r) => ({ ...r, [t.slug]: !r[t.slug] }))}>{reveal[t.slug] ? "Hide" : "Show"}</button>{" "}
-                      <button className="adm-link" aria-label={`Copy the team code for ${t.name}`}
-                        onClick={() => copy(t.password, "code" + t.slug)}>{copied === "code" + t.slug ? "Copied" : "Copy"}</button>
-                    </span>
-                  )}
                   <span>{coaches.length ? `Coaches: ${coaches.join(", ")}` : "No coach logins yet"}</span>
                 </div>
                 <div className="adm-team-acts">
@@ -1134,7 +1111,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
 
             <div className="adm-fl adm-gap">Age group</div>
             <div className="adm-chips" role="group" aria-label="Age group">
-              {AGE_GROUPS.map((a) => (
+              {ageChips(editSlug ? ageForEdit(teams?.find((t) => t.slug === editSlug)?.ageGroup) : "").map((a) => (
                 <button key={a} type="button" aria-pressed={form.ageGroup === a} className={"adm-chip" + (form.ageGroup === a ? " on" : "")}
                   onClick={() => setForm((f) => ({ ...f, ageGroup: a }))}>
                   {a}
@@ -1143,43 +1120,16 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
             </div>
             <div className="adm-note">{form.ageGroup ? `${capital(ageNote(form.ageGroup))} The coach can change how the team plays in Team settings.` : "No age group set."}</div>
 
-            <div className="adm-fl adm-gap">Season</div>
-            <div className="adm-chips" role="group" aria-label="Season">
-              {SEASON_YEARS.map((yr) => {
-                const on = form.season.startISO === `${yr}-01-01` && form.season.endISO === `${yr}-12-31`;
-                return (
-                  <button key={yr} type="button" aria-pressed={on} className={"adm-chip" + (on ? " on" : "")}
-                    onClick={() => setForm((f) => ({ ...f, season: { startISO: `${yr}-01-01`, endISO: `${yr}-12-31` } }))}>
-                    {yr}
-                  </button>
-                );
-              })}
+            <label className="adm-fl adm-gap" htmlFor={`${uid}-division`}>Division</label>
+            <input id={`${uid}-division`} className="adm-inp" placeholder="e.g. Kangaroos K1 Central, FQA2" value={form.division}
+              onChange={(e) => setForm((f) => ({ ...f, division: e.target.value }))} />
+            <div className="adm-note">Shown on the team's home screen, and used to find the team's draw.</div>
+
+            {/* The season is not asked: a new team's is this year's, and an edited team's stays as it is. */}
+            <div className="adm-note adm-gap">
+              {!editSlug ? `Season: ${SEASON_YEAR} (1 January to 31 December).`
+                : form.season ? `Season: ${seasonLabel(form.season)}` : "Season: follows the calendar year"}
             </div>
-            <div className="adm-note">
-              {form.season.startISO || form.season.endISO
-                ? "The calendar and weekly training run inside the season."
-                : "Not set: the team follows the calendar year. The calendar and weekly training run inside the season."}
-            </div>
-            <Disclosure label="Other dates" name="Other dates for the season"
-              initiallyOpen={!!(form.season.startISO || form.season.endISO) && !SEASON_YEARS.some((yr) => form.season.startISO === `${yr}-01-01` && form.season.endISO === `${yr}-12-31`)}>
-              <div className="adm-grid2">
-                <div>
-                  <label className="adm-fl" htmlFor="tw-season-start">Season starts</label>
-                  <input id="tw-season-start" type="date" className="adm-inp" value={form.season.startISO}
-                    onChange={(e) => setForm((f) => ({ ...f, season: { ...f.season, startISO: e.target.value } }))} />
-                </div>
-                <div>
-                  <label className="adm-fl" htmlFor="tw-season-end">Season finishes</label>
-                  <input id="tw-season-end" type="date" className="adm-inp" value={form.season.endISO}
-                    onChange={(e) => setForm((f) => ({ ...f, season: { ...f.season, endISO: e.target.value } }))} />
-                </div>
-              </div>
-              <div className="adm-note">For a season that crosses the new year, like a summer competition.</div>
-              {!seasonOk && <div className="adm-note warn-text">{SEASON_DATES_BAD}</div>}
-            </Disclosure>
-            {(form.season.startISO || form.season.endISO) && (
-              <button type="button" className="adm-link" onClick={() => setForm((f) => ({ ...f, season: { ...BLANK_SEASON } }))}>Clear the season</button>
-            )}
           </Step>
 
           <Step {...stepProps("coaches")}
@@ -1560,12 +1510,10 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
             </Sub>
             <Sub title="On the team's home screen">
               <div className="adm-line" style={{ marginTop: 0 }}>
-                <input className="adm-inp" style={{ flex: "1 1 180px" }} aria-label="Division label" placeholder="Division (e.g. Kangaroos K1 Central Hub)" value={form.division}
-                  onChange={(e) => setForm((f) => ({ ...f, division: e.target.value }))} />
                 <input className="adm-inp" style={{ flex: "1 1 180px" }} aria-label="WhatsApp group link" placeholder="WhatsApp group link" value={form.whatsapp}
                   onChange={(e) => setForm((f) => ({ ...f, whatsapp: e.target.value }))} />
               </div>
-              <div className="adm-note">The division shows beside the age group, and the WhatsApp link as a button. The coach can change both in Team settings.</div>
+              <div className="adm-note">The WhatsApp link shows as a button. The coach can change it in Team settings.</div>
             </Sub>
             {superAdmin && (
               <Sub title="Site admin">
@@ -1591,16 +1539,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                     })}
                   </div>
                 )}
-                <label className="adm-fl adm-gap" htmlFor={`${uid}-code`}>Team code</label>
-                <div className="adm-line" style={{ marginTop: 0 }}>
-                  <input id={`${uid}-code`} className="adm-inp adm-mono" style={{ flex: 1, minWidth: 0 }} aria-label="Team code" value={form.password}
-                    onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))} />
-                  <button type="button" className="adm-btn soft" onClick={() => setForm((f) => ({ ...f, password: friendlyCode() }))}><RefreshCw size={15} aria-hidden="true" />New code</button>
-                </div>
-                <div className="adm-note">
-                  Only used if the site runs without account sign-in: then everyone types it to log in, so it must be unique across teams.
-                  {editSlug ? "" : " Left empty, one is made up."} The calendar key is made automatically.
-                </div>
+                <div className="adm-note">The calendar key is made automatically.</div>
                 {editSlug && (<>
                   <button type="button" disabled={busy} className="adm-btn soft sm" style={{ marginTop: 8 }} onClick={() => rotateKey(editSlug)}>
                     <RefreshCw size={13} aria-hidden="true" />Rotate calendar key
@@ -1616,9 +1555,8 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
               <dl className="adm-check">
                 {[
                   ["team", "Team", <>
-                    {form.name.trim() || <span className="warn-text">No name yet</span>} · {form.ageGroup}
-                    <span className="sub">{!seasonOk ? <span className="warn-text">The season's dates need fixing</span>
-                      : form.season.startISO ? `Season ${seasonLabel(form.season)}` : "Season follows the calendar year"}</span>
+                    {form.name.trim() || <span className="warn-text">No name yet</span>} · {form.ageGroup}{form.division.trim() ? ` · ${form.division.trim()}` : ""}
+                    <span className="sub">{`Season ${seasonLabel(form.season)}`}</span>
                   </>],
                   ["coaches", "Coaches", coachesWithEmail.length
                     ? <>{andList(coachesWithEmail.map((c) => c.name || c.email))}<span className="sub">{coachesWithEmail.length === 1 ? "Can sign in with their email." : "Can sign in with their emails."}</span></>
@@ -1664,7 +1602,6 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
           )}
           {saving && slowSave && <div className="adm-note" role="status" style={{ marginTop: 20 }}>{STILL_SAVING}</div>}
           {!editSlug && stepKey === "team" && !form.name.trim() && <div className="adm-note" style={{ marginTop: 16 }}>Give the team a name to go on.</div>}
-          {superAdmin && !codeOk && <div className="adm-note warn-text" style={{ marginTop: 16 }}>The team code needs at least 4 characters (Extras, Site admin).</div>}
           <div className="adm-actions">
             {editSlug ? (<>
               <button disabled={busy} className="adm-btn" onClick={submit}>{saving ? "Saving…" : "Save changes"}</button>

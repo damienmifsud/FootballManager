@@ -261,6 +261,24 @@ describe("POST — create", () => {
     expect(doc.players).toEqual([]);
   });
 
+  it("a new team of an older age group starts with that age group's format: 9 a side at U12, 11 a side from U13", async () => {
+    const { POST } = await asAdmin();
+    const SEASON = { startISO: "2027-01-01", endISO: "2027-12-31" };
+    for (const [ageGroup, format] of [
+      ["U12", { gameLength: 60, periods: 2, playersOnField: 9, hasGK: true, formation: "3-4-1", subInterval: 10 }],
+      ["U13", { gameLength: 60, periods: 2, playersOnField: 11, hasGK: true, formation: "4-3-3", subInterval: 10 }],
+      ["U14", { gameLength: 60, periods: 2, playersOnField: 11, hasGK: true, formation: "4-3-3", subInterval: 10 }],
+      ["U15", { gameLength: 80, periods: 2, playersOnField: 11, hasGK: true, formation: "4-3-3", subInterval: 10 }],
+      ["U16", { gameLength: 80, periods: 2, playersOnField: 11, hasGK: true, formation: "4-3-3", subInterval: 10 }]
+    ]) {
+      // As the setup sends it: this year's season, a division, and no team code.
+      const res = await POST(fakeRequest({ body: { name: `Riverside ${ageGroup}`, ageGroup, season: SEASON, division: "FQA2" } }));
+      expect(res.status, ageGroup).toBe(200);
+      expect((await res.json()).team.password, ageGroup).toMatch(/^[a-z]+-[a-z]+-\d\d$/);
+      expect(setData.mock.calls.at(-1)[1].team, ageGroup).toMatchObject({ ageGroup, matchFormat: format, season: SEASON, division: "FQA2" });
+    }
+  });
+
   it("seeds an imported Majestri roster (sanitized) into the starter doc", async () => {
     const { POST } = await asAdmin();
     const players = [
@@ -724,6 +742,30 @@ describe("PATCH — the name and age group the team shows", () => {
     await PATCH(fakeRequest({ body: { slug: "env-a", name: "Env A", ageGroup: "U8" } }));
     // Not the default of any age group the team was: the coach's, so kept.
     expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "Env A", ageGroup: "U8", matchFormat: own });
+  });
+
+  it("a save with no team code, as the setup sends it, leaves the code and the calendar key as they are, for the super admin too", async () => {
+    getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", ageGroup: "U8", password: "code-b", calendarKey: "key-b" }]);
+    getData.mockResolvedValue({ team: { name: "Wiz B", ageGroup: "U8", matchFormat: { ...U8 } }, players: [] });
+    const { PATCH } = await asAdmin();
+    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", name: "Wiz B Blue", ageGroup: "U8", division: "K1", season: null } }));
+    expect(res.status).toBe(200);
+    expect(setStoredTeams.mock.calls.at(-1)[0][0]).toMatchObject({ slug: "wiz-b", name: "Wiz B Blue", password: "code-b", calendarKey: "key-b" });
+    expect(setData.mock.calls.at(-1)[1].team).toMatchObject({ name: "Wiz B Blue", division: "K1" });
+  });
+
+  it("a team saved as U12+ is written as U12 when the setup saves it so; a format that is U12's default stays, and so does one from before", async () => {
+    const U12 = defaultFormatForAgeGroup("U12");
+    getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", ageGroup: "U12+", password: "code-b", calendarKey: "key-b" }]);
+    getData.mockResolvedValue({ team: { name: "Wiz B", ageGroup: "U12+", matchFormat: { ...U12 } }, players: [] });
+    const { PATCH } = await asAdmin();
+    await PATCH(fakeRequest({ body: { slug: "wiz-b", name: "Wiz B", ageGroup: "U12" } }));
+    expect(setStoredTeams.mock.calls.at(-1)[0][0].ageGroup).toBe("U12");
+    expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "Wiz B", ageGroup: "U12", matchFormat: U12 });
+    // The 7 a side format a U12+ team was given before is no age group's default now: it is kept as the team's own.
+    getData.mockResolvedValue({ team: { name: "Wiz B", ageGroup: "U12+", matchFormat: { ...U8 } }, players: [] });
+    await PATCH(fakeRequest({ body: { slug: "wiz-b", name: "Wiz B", ageGroup: "U12" } }));
+    expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "Wiz B", ageGroup: "U12", matchFormat: U8 });
   });
 
   it("a format still the default of the age group the setup knew moves too, when the coach had changed only the age group", async () => {

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
-import TeamWizard, { NAME_MAKES_NO_ID, SEASON_DATES_BAD } from "@/components/TeamWizard";
+import TeamWizard, { NAME_MAKES_NO_ID } from "@/components/TeamWizard";
+import { SEASON_YEAR } from "@/lib/teamSetup";
 
 // The team setup on /admin as a guided run of steps: moving between them (the
 // step nav, Next and Back, where Cancel sits), the last check before a new
@@ -11,7 +12,6 @@ import TeamWizard, { NAME_MAKES_NO_ID, SEASON_DATES_BAD } from "@/components/Tea
 // Reached the way a person reaches them: a step is used only while it shows,
 // and a fold only once it is opened. Everyone below is made up.
 const YEAR = new Date().getFullYear() + 1;
-const FRIENDLY = /^[a-z]+-[a-z]+-\d\d$/;
 const CREATE_STEPS = ["Team", "Coaches", "Fixtures", "Players and families", "Training", "Extras", "Check and create"];
 const EDIT_STEPS = ["Team", "Coaches", "Fixtures", "Extras"];
 const numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`);
@@ -49,7 +49,8 @@ beforeEach(() => {
     calls.push({ method, body });
     if (reply) { const r = reply(method, body); if (r) return r; }
     if (method === "POST") {
-      const team = { slug: "riverside-u9", name: body.name, password: body.password, source: "stored", coachEmails: [] };
+      // The code is the server's to make up: the setup sends none.
+      const team = { slug: "riverside-u9", name: body.name, password: "server-made-77", source: "stored", coachEmails: [] };
       teams = [...teams, team];
       return { ok: true, json: async () => ({ ok: true, team, playersImported: (body.players || []).length, trainingSeeded: (body.training || []).length }) };
     }
@@ -252,7 +253,7 @@ describe("TeamWizard steps — an edit's parts", () => {
     expect(body.slug).toBe("u8-white");
   });
 
-  it("Save changes waits for a name and, for the site's owner, a code of four characters or more; the name note is a new team's only", async () => {
+  it("Save changes waits for a name only, for the site's owner too: no team code is asked or sent; the name note is a new team's only", async () => {
     await open();
     editTeam(U8.name);
     fill("Team name", "  ");
@@ -262,24 +263,20 @@ describe("TeamWizard steps — an edit's parts", () => {
     goTo("Extras");
     click("Save changes");
     expect(screen.getByRole("alert").textContent).toBe("Give the team a name.");
+    expect(calls).toEqual([]);
     click("Go to Team");
     expect(screen.queryByRole("button", { name: "Go to Team" })).toBeNull();
     fill("Team name", "Olympic FC U8 White");
     goTo("Extras");
-    expect(sub("Site admin").getByLabelText("Team code").value).toBe("red-kanga-42");
-    fill("Team code", "abc");
-    expect(screen.getByText("The team code needs at least 4 characters (Extras, Site admin).")).toBeTruthy();
+    // Site admin has Suggest and the calendar key, and nothing about a code.
+    expect(sub("Site admin").queryByLabelText("Team code")).toBeNull();
+    expect(sub("Site admin").queryByRole("button", { name: "New code" })).toBeNull();
+    expect(document.querySelector(".adm-wizard").textContent).not.toMatch(/team code/i);
+    expect(document.querySelector(".adm-wizard").innerHTML).not.toContain("red-kanga-42");
     click("Save changes");
-    expect(screen.getByRole("alert").textContent).toBe("The team code needs at least 4 characters.");
-    // An edited team keeps a code: emptied, it cannot be saved either.
-    fill("Team code", "");
-    click("Save changes");
-    expect(screen.getByRole("alert").textContent).toBe("The team code needs at least 4 characters.");
-    expect(calls).toEqual([]);
-    fill("Team code", "abcd");
-    expect(screen.queryByText("The team code needs at least 4 characters (Extras, Site admin).")).toBeNull();
-    click("Save changes");
-    expect((await sent()).password).toBe("abcd");
+    const body = await sent();
+    expect(body.name).toBe("Olympic FC U8 White");
+    expect("password" in body).toBe(false);
   });
 
   it("a club admin's edit waits for a name only", async () => {
@@ -306,7 +303,8 @@ describe("TeamWizard steps — Check and create", () => {
     expect(checkRows().map((r) => r.querySelector("dt").textContent)).toEqual(["Team", "Coaches", "Fixtures", "Players", "Training", "Extras"]);
     expect(step("Check and create").getAllByRole("button", { name: /^Change / }).map((b) => b.getAttribute("aria-label")))
       .toEqual(["Change team", "Change coaches", "Change fixtures", "Change players", "Change training", "Change extras"]);
-    expect(checked("Team").textContent).toBe("Riverside U9 · U8Season follows the calendar year");
+    expect(checked("Team").textContent).toBe(`Riverside U9 · U8Season ${SEASON_YEAR}`);
+    expect(SEASON_YEAR).toBe(2027);
     const goesTo = [["team", "Team"], ["coaches", "Coaches"], ["fixtures", "Fixtures"], ["players", "Players and families"], ["training", "Training"], ["extras", "Extras"]];
     for (const [part, title] of goesTo) {
       goTo("Check and create");
@@ -319,9 +317,10 @@ describe("TeamWizard steps — Check and create", () => {
     }
     // A change made there is read back on the way to creating.
     goTo("Team");
-    fireEvent.click(within(screen.getByRole("group", { name: "Season" })).getByRole("button", { name: String(YEAR) }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Age group" })).getByRole("button", { name: "U9" }));
+    fill("Division", "Kangaroos K1");
     goTo("Check and create");
-    expect(checked("Team").textContent).toBe(`Riverside U9 · U8Season ${YEAR}`);
+    expect(checked("Team").textContent).toBe("Riverside U9 · U9 · Kangaroos K1Season 2027");
   });
 
   it("warns while no coach has an email; a row with no name or a bad email is no login, and the extra coach logins count once each", async () => {
@@ -355,7 +354,7 @@ describe("TeamWizard steps — Check and create", () => {
 });
 
 describe("TeamWizard steps — the panel after creating a team", () => {
-  it("says who can sign in, the players and families, the training and the fixtures, where everyone signs in, and gives the site's owner the code with Copy", async () => {
+  it("says who can sign in, the players and families, the training and the fixtures, where everyone signs in, and keeps the team code to itself", async () => {
     const writeText = vi.fn();
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     const onTeamsChanged = vi.fn();
@@ -375,9 +374,6 @@ describe("TeamWizard steps — the panel after creating a team", () => {
     goTo("Training");
     click("Add training day");
     click("Add training day");
-    goTo("Extras");
-    const code = sub("Site admin").getByLabelText("Team code").value;
-    expect(code).toMatch(FRIENDLY);
     createTeam();
     const panel = await panelOf("Riverside U9");
     expect(panel.getAttribute("role")).toBe("status");
@@ -391,13 +387,12 @@ describe("TeamWizard steps — the panel after creating a team", () => {
     ]);
     expect(panel.textContent).toContain(`Everyone signs in at ${window.location.origin} with their email.`);
     expect(panel.textContent).not.toContain("set up before");
-    // The code the request carried, the server's answer, shown with Copy.
-    expect(calls[0].body.password).toBe(code);
-    expect(within(panel).getByText(code).closest("div").textContent).toContain(`Team code: ${code}`);
-    fireEvent.click(within(panel).getByRole("button", { name: "Copy" }));
-    expect(writeText).toHaveBeenLastCalledWith(code);
-    expect(within(panel).getByRole("button", { name: "Copied" })).toBeTruthy();
-    expect(within(panel).getAllByRole("button").map((b) => b.textContent)).toEqual(["Copied", "Open Riverside U9", "Add another team", "Done"]);
+    // No code went with the request, and the one the server made up is shown nowhere, with nothing to copy.
+    expect("password" in calls[0].body).toBe(false);
+    expect(panel.textContent).not.toMatch(/Team code/);
+    expect(document.body.textContent).not.toContain("server-made-77");
+    expect(within(panel).getAllByRole("button").map((b) => b.textContent)).toEqual(["Open Riverside U9", "Add another team", "Done"]);
+    expect(writeText).not.toHaveBeenCalled();
     // The form is closed, the page told, and the list has the new team.
     expect(screen.queryByRole("heading", { level: 3, name: "New team" })).toBeNull();
     expect(button("Add a team")).toBeTruthy();
@@ -443,19 +438,22 @@ describe("TeamWizard steps — the panel after creating a team", () => {
     ]);
   });
 
-  it("a code left empty is made up by the server, and the panel shows that one", async () => {
-    reply = (method, body) => (method === "POST"
-      ? { ok: true, json: async () => ({ ok: true, team: { slug: "riverside-u9", name: body.name, password: body.password || "server-made-77", source: "stored" } }) }
-      : null);
-    await open();
-    addTeam();
-    fill("Team name", "Riverside U9");
-    goTo("Extras");
-    fill("Team code", "");
-    createTeam();
-    const panel = await panelOf("Riverside U9");
-    expect("password" in calls[0].body).toBe(false);
-    expect(within(panel).getByText("server-made-77").closest("div").textContent).toContain("Team code: server-made-77");
+  it("the code the server makes up is not shown in the panel, to the site's owner or a club admin", async () => {
+    for (const scope of ["super", "club"]) {
+      calls = [];
+      render(<TeamWizard scope={scope} />);
+      await screen.findByText(U8.name);
+      addTeam();
+      fill("Team name", "Riverside U9");
+      createTeam();
+      const panel = await panelOf("Riverside U9");
+      expect("password" in calls[0].body, scope).toBe(false);
+      expect(panel.textContent, scope).not.toMatch(/Team code/);
+      expect(document.body.textContent, scope).not.toContain("server-made-77");
+      expect(within(panel).queryByRole("button", { name: "Copy" })).toBeNull();
+      cleanup();
+      teams = [U8, ENV];
+    }
   });
 
   it("a team set up before: the panel says its data is back and what was entered here wasn't used, and has no players line", async () => {
@@ -472,11 +470,13 @@ describe("TeamWizard steps — the panel after creating a team", () => {
     createTeam();
     const panel = await panelOf("Riverside U9");
     expect(panel.textContent).toContain("This team was set up before and its data was kept, so its staff, players, games and settings from then are back.");
-    expect(panel.textContent).toContain("It has the name and age group given here, but the staff, players, training and extras entered here weren't used: change them in the team itself, or with Edit.");
+    // A new team always carries this year's season, so a team brought back is given it too.
+    expect(calls[0].body.season).toEqual({ startISO: `${SEASON_YEAR}-01-01`, endISO: `${SEASON_YEAR}-12-31` });
+    expect(panel.textContent).toContain("It has the name and age group, and the season, given here, but the staff, players, training and extras entered here weren't used: change them in the team itself, or with Edit.");
     const lines = panelLines(panel);
     expect(lines.some((l) => /player|families/.test(l))).toBe(false);
     expect(lines.some((l) => /training session/.test(l))).toBe(false);
-    expect(within(panel).getByText("old-code-12")).toBeTruthy();
+    expect(panel.textContent).not.toContain("old-code-12");
     expect(panel.textContent).toContain(`Everyone signs in at ${window.location.origin} with their email.`);
     expect(within(panel).getByRole("button", { name: "Open Riverside U9" })).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "Done" })).toBeTruthy();
@@ -497,7 +497,7 @@ describe("TeamWizard steps — the panel after creating a team", () => {
     expect(panel.textContent).not.toMatch(/can sign in now: .*Damien/);
   });
 
-  it("Open goes to the new team; Add another team starts afresh with a new code; Done puts the panel away", async () => {
+  it("Open goes to the new team; Add another team starts afresh; Done puts the panel away", async () => {
     await open();
     addTeam();
     fill("Team name", "Riverside U9");
@@ -512,8 +512,9 @@ describe("TeamWizard steps — the panel after creating a team", () => {
     expect(shownSteps()).toEqual(["Team"]);
     expect(screen.getByText("Step 1 of 7")).toBeTruthy();
     expect(screen.getByLabelText("Team name").value).toBe("");
+    expect(screen.getByLabelText("Division").value).toBe("");
     goTo("Extras");
-    expect(sub("Site admin").getByLabelText("Team code").value).toMatch(FRIENDLY);
+    expect(sub("Site admin").queryByLabelText("Team code")).toBeNull();
     // Closing that form does not bring the panel back.
     fireEvent.click(within(underFooter()).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByText("Riverside U9 is set up")).toBeNull();
@@ -558,16 +559,17 @@ describe("TeamWizard steps — the panel after creating a team", () => {
 });
 
 describe("TeamWizard steps — the club admin and the site's owner", () => {
-  it("the list: the site's owner sees each team's source, ID, code, calendar link and Remove; a club admin sees none of them", async () => {
+  it("the list: the site's owner sees each team's source, ID, calendar link and Remove, and a club admin none of them; neither sees a team code", async () => {
     await open();
     const u8 = within(screen.getByText(U8.name).closest(".adm-team"));
     const env = within(screen.getByText(ENV.name).closest(".adm-team"));
     expect(u8.getByText("Created here")).toBeTruthy();
     expect(env.getByText("Set in the environment")).toBeTruthy();
     expect(u8.getByText("u8-white").parentElement.textContent).toBe("Slug u8-white");
-    expect(u8.getByText("••••••")).toBeTruthy();
-    expect(u8.getByRole("button", { name: `Show the team code for ${U8.name}` })).toBeTruthy();
-    expect(u8.getByRole("button", { name: `Copy the team code for ${U8.name}` })).toBeTruthy();
+    // The team code is not in the row, hidden or otherwise.
+    expect(u8.getByText("u8-white").closest(".adm-team-meta").textContent).toBe("Slug u8-whiteCoaches: Dee, coach@a.com");
+    expect(screen.queryByRole("button", { name: /team code/ })).toBeNull();
+    for (const text of ["••••••", "red-kanga-42", "env-code-1"]) expect(document.body.textContent).not.toContain(text);
     expect(u8.getByRole("button", { name: `Copy the calendar link for ${U8.name}` }).textContent).toBe("Copy calendar link");
     expect(u8.getByRole("button", { name: `Remove ${U8.name}` })).toBeTruthy();
     // Only a team made here can be removed, and only a team with a key offers its calendar.
@@ -577,6 +579,7 @@ describe("TeamWizard steps — the club admin and the site's owner", () => {
 
     await openClub();
     for (const text of ["Created here", "Set in the environment", "u8-white", "env-team", "••••••"]) expect(screen.queryByText(text)).toBeNull();
+    for (const text of ["red-kanga-42", "env-code-1"]) expect(document.body.textContent).not.toContain(text);
     expect(screen.queryByText(/^Slug/)).toBeNull();
     expect(screen.queryByRole("button", { name: /team code/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /calendar link/ })).toBeNull();
@@ -625,7 +628,7 @@ describe("TeamWizard steps — the club admin and the site's owner", () => {
     expect(panelLines(panel)[0]).toBe("1 coach can sign in now: Dee.");
   });
 
-  it("the site owner's new team: the ID, both Enter by hand folds, and Site admin; the request carries the friendly code shown and who has Suggest", async () => {
+  it("the site owner's new team: the ID, both Enter by hand folds, and Site admin without a team code; the request carries who has Suggest and no code", async () => {
     await open();
     addTeam();
     fill("Team name", "Riverside U9");
@@ -652,9 +655,9 @@ describe("TeamWizard steps — the club admin and the site's owner", () => {
       .toEqual(["Playing kit", "Duties and features", "What parents see", "Team logo", "On the team's home screen", "Site admin"]);
     const admin = sub("Site admin");
     expect(admin.getByText("Only the super admin sees this part.")).toBeTruthy();
-    const code = admin.getByLabelText("Team code").value;
-    expect(code).toMatch(FRIENDLY);
-    expect(admin.getByRole("button", { name: "New code" })).toBeTruthy();
+    expect(admin.queryByLabelText("Team code")).toBeNull();
+    expect(admin.queryByRole("button", { name: "New code" })).toBeNull();
+    expect(admin.getByText("The calendar key is made automatically.")).toBeTruthy();
     // A new team has no calendar key to rotate yet.
     expect(admin.queryByRole("button", { name: "Rotate calendar key" })).toBeNull();
     // Suggest is the site owner's, here and not among the team's own switches.
@@ -668,7 +671,7 @@ describe("TeamWizard steps — the club admin and the site's owner", () => {
     fireEvent.click(who.getByRole("switch", { name: "Suggest for Dee" }));
     createTeam();
     const body = await sent();
-    expect(body.password).toBe(code);
+    expect("password" in body).toBe(false);
     expect(body.suggestCoaches).toEqual(["dee@a.com"]);
     expect(body.features.suggest).toBe(true);
     expect("coachPin" in body).toBe(false);
@@ -682,21 +685,21 @@ describe("TeamWizard steps — the club admin and the site's owner", () => {
     const body = await sent();
     expect(body.suggestCoaches).toEqual([]);
     expect(body.features.suggest).toBe(false);
-    expect(body.password).toMatch(FRIENDLY);
+    expect("password" in body).toBe(false);
   });
 
-  it("editing: the site's owner sees the code and Rotate calendar key and sends the code and Suggest; a club admin sees neither and sends neither", async () => {
+  it("editing: the site's owner sees Rotate calendar key and sends Suggest; a club admin sees neither and sends neither; no one sees or sends the code", async () => {
     await open();
     editTeam(U8.name);
     goTo("Fixtures");
     expect(button("Enter by hand: the main league's draw")).toBeTruthy();
     goTo("Extras");
-    expect(sub("Site admin").getByLabelText("Team code").value).toBe("red-kanga-42");
+    expect(sub("Site admin").queryByLabelText("Team code")).toBeNull();
     expect(sub("Site admin").getByRole("button", { name: "Rotate calendar key" })).toBeTruthy();
     expect(sub("Site admin").getByRole("switch", { name: "Suggest for Dee" }).getAttribute("aria-checked")).toBe("true");
     click("Save changes");
     let body = await sent();
-    expect(body.password).toBe("red-kanga-42");
+    expect("password" in body).toBe(false);
     expect(body.suggestCoaches).toEqual(["dee@a.com"]);
     cleanup();
     calls = [];
@@ -808,11 +811,14 @@ describe("TeamWizard steps — the age group", () => {
     expect(pressed()).toEqual(["U8"]);
     expect(ageNote()).toBe("U8: 7 a side with a keeper, 2 halves of 20 minutes, to begin with." + AGE_TAIL);
     const plays = {
-      U6: "4 a side, no keeper, 2 halves of 20 minutes",
-      U7: "4 a side, no keeper, 2 halves of 20 minutes",
       U9: "7 a side with a keeper, 2 halves of 20 minutes",
       U10: "9 a side with a keeper, 2 halves of 25 minutes",
       U11: "9 a side with a keeper, 2 halves of 25 minutes",
+      U12: "9 a side with a keeper, 2 halves of 30 minutes",
+      U13: "11 a side with a keeper, 2 halves of 30 minutes",
+      U14: "11 a side with a keeper, 2 halves of 30 minutes",
+      U15: "11 a side with a keeper, 2 halves of 40 minutes",
+      U16: "11 a side with a keeper, 2 halves of 40 minutes",
       U8: "7 a side with a keeper, 2 halves of 20 minutes"
     };
     for (const [age, words] of Object.entries(plays)) {
@@ -820,10 +826,9 @@ describe("TeamWizard steps — the age group", () => {
       expect(pressed()).toEqual([age]);
       expect(ageNote()).toBe(`${age}: ${words}, to begin with.${AGE_TAIL}`);
     }
-    // The note follows the chip for the oldest group too.
-    fireEvent.click(ages.getByRole("button", { name: "U12+" }));
-    expect(pressed()).toEqual(["U12+"]);
-    expect(ageNote()).toMatch(/^U12\+: .+, to begin with\. The coach can change how the team plays in Team settings\.$/);
+    // U8 to U16, a chip each (U6 and U7 play in-house, with no draw to find); the old U12+ chip is gone.
+    expect(ages.getAllByRole("button").map((b) => b.textContent)).toEqual(["U8", "U9", "U10", "U11", "U12", "U13", "U14", "U15", "U16"]);
+    expect(ages.queryByRole("button", { name: "U12+" })).toBeNull();
     fireEvent.click(ages.getByRole("button", { name: "U10" }));
     fill("Team name", "Riverside U10");
     createTeam();
@@ -836,6 +841,17 @@ describe("TeamWizard steps — the age group", () => {
     const ages = within(screen.getByRole("group", { name: "Age group" }));
     expect(ages.getByRole("button", { name: "U9" }).getAttribute("aria-pressed")).toBe("true");
     expect(ageNote()).toBe("U9: 7 a side with a keeper, 2 halves of 20 minutes, to begin with." + AGE_TAIL);
+  });
+
+  it("an edit of a team saved as U12+ opens with U12 chosen and its note, and saves it as U12", async () => {
+    teams = [U8, { ...ENV, ageGroup: "U12+" }];
+    await open();
+    editTeam(ENV.name);
+    const ages = within(screen.getByRole("group", { name: "Age group" }));
+    expect(ages.getByRole("button", { name: "U12" }).getAttribute("aria-pressed")).toBe("true");
+    expect(ageNote()).toBe("U12: 9 a side with a keeper, 2 halves of 30 minutes, to begin with." + AGE_TAIL);
+    click("Save changes");
+    expect((await sent()).ageGroup).toBe("U12");
   });
 });
 
@@ -857,25 +873,40 @@ describe("TeamWizard steps — what is checked before saving, and what is said a
     expect(button("Next").disabled).toBe(false);
   });
 
-  it("season dates the wrong way round are said on the Team step and the last one, and nothing is sent until they are fixed", async () => {
+  it("the season is said and not asked, so there are no dates to get wrong: a new team is created for this year's", async () => {
     await open();
     addTeam();
     fill("Team name", "Riverside U9");
-    unfold("Other dates for the season");
-    fill("Season starts", `${YEAR}-06-01`);
-    fill("Season finishes", `${YEAR}-01-31`);
-    expect(step("Team").getByText(SEASON_DATES_BAD)).toBeTruthy();
-    expect(SEASON_DATES_BAD).toBe("The season has to finish on or after the day it starts, and no more than 18 months later.");
+    expect(step("Team").getByText("Season: 2027 (1 January to 31 December).")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Season" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Other dates for the season" })).toBeNull();
+    expect(screen.queryByLabelText("Season starts")).toBeNull();
+    expect(screen.queryByLabelText("Season finishes")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear the season" })).toBeNull();
     goTo("Check and create");
-    expect(checked("Team").textContent).toBe("Riverside U9 · U8The season's dates need fixing");
+    expect(checked("Team").textContent).toBe("Riverside U9 · U8Season 2027");
     click("Create team");
-    expect(screen.getByRole("alert").textContent).toBe(SEASON_DATES_BAD);
-    expect(calls).toEqual([]);
-    click("Go to Team");
-    fill("Season finishes", `${YEAR}-11-30`);
-    expect(step("Team").queryByText(SEASON_DATES_BAD)).toBeNull();
-    createTeam();
-    expect((await sent()).season).toEqual({ startISO: `${YEAR}-06-01`, endISO: `${YEAR}-11-30` });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect((await sent()).season).toEqual({ startISO: "2027-01-01", endISO: "2027-12-31" });
+  });
+
+  it("an edit says the team's season and sends it back as it was, whatever year it is", async () => {
+    const season = { startISO: `${YEAR - 2}-01-01`, endISO: `${YEAR - 2}-12-31` };
+    teams = [{ ...U8, season }, ENV];
+    await open();
+    editTeam(U8.name);
+    expect(step("Team").getByText(`Season: ${YEAR - 2}`)).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Season" })).toBeNull();
+    click("Save changes");
+    expect((await sent()).season).toEqual(season);
+    cleanup();
+    calls = [];
+    // A team with none follows the calendar year, and is sent back with none.
+    await open();
+    editTeam(ENV.name);
+    expect(step("Team").getByText("Season: follows the calendar year")).toBeTruthy();
+    click("Save changes");
+    expect((await sent()).season).toBeNull();
   });
 
   it("up to six people on the staff: Add someone else goes at six, and more named than that are said not to be kept", async () => {
