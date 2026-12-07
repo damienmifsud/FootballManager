@@ -110,6 +110,16 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-pill.lg{font-size:11px;padding:5px 10px;}
 .adm-pill.wrap{white-space:normal;border-radius:12px;line-height:1.3;text-align:left;}
 .adm-chips{display:flex;gap:6px;flex-wrap:wrap;}
+.adm-combo{position:relative;}
+.adm-combo-list{list-style:none;margin:4px 0 0;padding:4px;border:1px solid var(--line);border-radius:12px;background:#fff;max-height:260px;overflow:auto;}
+.adm-combo-list li{padding:8px 10px;border-radius:8px;font-size:14px;cursor:pointer;}
+.adm-combo-list li.at,.adm-combo-list li:hover{background:var(--soft,#f1f1f1);}
+.adm-clubline{display:flex;align-items:center;gap:10px;margin-top:8px;}
+.adm-clubcrest{width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0;}
+.adm-kitrow{margin-bottom:12px;}
+.adm-swatches{display:flex;flex-wrap:wrap;gap:8px;}
+.adm-swatch{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);padding:0;cursor:pointer;flex-shrink:0;}
+.adm-swatch.on{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--ink);}
 .adm-chip{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:999px;padding:7px 12px;font:inherit;font-size:12px;font-weight:700;
   cursor:pointer;min-height:34px;}
 .adm-chip.on{background:var(--pitch);color:#fff;border-color:var(--pitch);}

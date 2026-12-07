@@ -81,3 +81,34 @@ describe("crestFor / clubByKey", () => {
     expect(clubByKey("lions-fc").name).toBe("Lions FC");
   });
 });
+
+import { ourCrest, clubCrestOrOurs } from "@/lib/clubs";
+
+describe("ourCrest — the crest a team shows as its own", () => {
+  const LOGO = "data:image/png;base64,abc";
+  it("is the team's own logo when it has one, whatever its club", () => {
+    expect(ourCrest({ logo: LOGO })).toBe(LOGO);
+    expect(ourCrest({ logo: LOGO, club: "brisbane-city" })).toBe(LOGO);
+    expect(ourCrest({ logo: LOGO, club: "The Gap FC" })).toBe(LOGO);
+  });
+
+  it("is its club's built-in crest when the club has artwork", () => {
+    expect(ourCrest({ club: "brisbane-city" })).toBe("/crests/brisbane-city.png");
+    expect(ourCrest({ club: "olympic-fc", logo: "" })).toBe(OUR_CREST);
+  });
+
+  it("is nothing, for the initials, when its club has no artwork: never another club's crest", () => {
+    expect(ourCrest({ club: "the-gap" })).toBe("");
+    expect(ourCrest({ club: "Valley Wanderers" })).toBe("");
+  });
+
+  it("is the bundled crest, as before, only for a team with no club set", () => {
+    for (const team of [undefined, null, {}, { club: "" }, { club: "  " }, { club: 7 }, { logo: 7 }]) expect(ourCrest(team)).toBe(OUR_CREST);
+  });
+
+  it("clubCrestOrOurs is the same without the team's own logo: what stands in for it", () => {
+    expect(clubCrestOrOurs({ logo: LOGO, club: "brisbane-city" })).toBe("/crests/brisbane-city.png");
+    expect(clubCrestOrOurs({ logo: LOGO, club: "the-gap" })).toBe("");
+    expect(clubCrestOrOurs({ logo: LOGO })).toBe(OUR_CREST);
+  });
+});

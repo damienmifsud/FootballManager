@@ -117,8 +117,8 @@ describe("TeamWizard steps — a new team's step nav", () => {
     // What the hidden steps hold is drawn but out of reach until they show.
     expect(screen.queryByRole("button", { name: "Add someone else" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add training day" })).toBeNull();
-    // Opening the form puts the cursor in the name, not on the step's title.
-    expect(document.activeElement).toBe(screen.getByLabelText("Team name"));
+    // Opening the form puts the cursor in the first question, the club, not on the step's title.
+    expect(document.activeElement).toBe(screen.getByLabelText("Club"));
   });
 
   it("Next waits for a name, with a note saying so; a name of spaces is no name", async () => {
