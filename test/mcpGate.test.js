@@ -1401,6 +1401,28 @@ describe("what round 2's checks found that was serious", () => {
     await twoStep(await both(), "set_availability", { replies: [{ player: "احمد س.", event: "Saturday", status: "out", reason: "Sick" }] }, "game:g1", ["u10:g1.q2"]);
   });
 
+  it("H31: a whole name typed plain, written so for another family's child on one team, never passes over the family's own child on the other team", async () => {
+    for (const [other, mine] of [["Zoe S.", "Zoë S."], ["احمد", "أحمد"], ["احمد س.", "أحمد س."], ["שרה כ.", "שָׂרָה כ."]]) {
+      memberships.set("cp@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "coach" }, { teamSlug: "u10", teamName: "U10 Red", role: "parent", playerId: "q2", playerName: mine }]);
+      const u8 = U8(), u10 = U10();
+      u8.players = [...u8.players, { id: "p6", name: other, number: 20, parentEmails: [] }];
+      u10.players[0] = { ...u10.players[0], name: mine, parentEmails: ["cp@example.com"] };
+      const h = () => setup({ email: "cp@example.com", docs: { u8, u10 } });
+      await asks(await h(), "set_availability", { replies: [{ player: other, event: "Saturday", status: "out", reason: "Sick" }] }, "could be");
+      await asks(await h(), "set_duty", { action: "take", duty: "fruit", player: other, event: "Saturday" }, "could be");
+      // Naming the team settles it.
+      await twoStep(await h(), "set_availability", { team: "U8 White", replies: [{ player: other, event: "Saturday", status: "out", reason: "Sick" }] }, "game:f1", ["u8:f1.p6"]);
+    }
+    // One child on two teams, spelt as the other team has it, with this
+    // team's ref: this team's.
+    family();
+    const u8 = U8(), u10 = U10();
+    u8.players[0] = { ...u8.players[0], name: "Zoë S." };
+    u10.players[0] = { ...u10.players[0], name: "Zoe S." };
+    await saves(await setup({ docs: { u8, u10 } }), "set_availability", { replies: [{ player: "Zoe S.", event: "game:f1", status: "out", reason: "Sick" }] }, ["u8:f1.p1"]);
+    await saves(await setup({ docs: { u8, u10 } }), "set_availability", { replies: [{ player: "Zoë S.", event: "game:g1", status: "out", reason: "Sick" }] }, ["u10:g1.q2"]);
+  });
+
   it("H8: a copied line missing only its note's closing bracket is read back by the ref in it, and without one by the game it names", async () => {
     const split = () => { const d = U8(); d.fixtures = d.fixtures.map((f) => (f.id === "f3" ? { ...f, dateISO: "2026-12-20" } : f)); return { u8: d }; };
     const r = await asks(await setup({ docs: split() }), "set_availability", reply("Round 10, McKain vs Tigers, Sun 20 Dec 9:30am (one reply covers this and McKay vs Lions, Sat 19 Dec 8:30am (ref game:f3)"), "Not saved yet.");
