@@ -1120,14 +1120,31 @@ describe("what round 2's checks found that was serious", () => {
     expect(done.text).not.toMatch(/(^|\n)Zoë: /);
   });
 
-  it("H18: a first name shared with another family, the surnames in letters fold() drops, is asked about, and either name as written saves", async () => {
-    memberships.set("cp@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "coach" }, { teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p1", playerName: "Sam 王" }]);
+  it("H18: a first name with a surname in another alphabet is only the start of that name: the family's own Sam, or a question, never another family's Sam 王 unsaid", async () => {
+    memberships.set("cp@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "coach" }, { teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p1", playerName: "Sam S." }]);
     const doc = U8();
-    doc.players = [{ ...doc.players[0], name: "Sam 王", parentEmails: ["cp@example.com"] }, ...doc.players.slice(1), { id: "p6", name: "Sam 李", number: 8, parentEmails: [] }];
+    doc.players = [{ ...doc.players[0], parentEmails: ["cp@example.com"] }, ...doc.players.slice(1), { id: "p6", name: "Sam 王.", number: 8, parentEmails: [] }];
     const h = await setup({ email: "cp@example.com", docs: { u8: doc } });
-    await asks(h, "set_duty", { action: "assign", duty: "fruit", player: "Sam", event: "game:f1" }, "Sam 李");
-    await saves(h, "set_duty", { action: "assign", duty: "fruit", player: "Sam 李", event: "game:f1" }, ["u8:f1.fruit=p6"]);
-    await saves(h, "set_duty", { action: "assign", duty: "fruit", player: "Sam 王", event: "game:f1" }, ["u8:f1.fruit=p1"]);
+    await saves(h, "set_duty", { action: "take", duty: "fruit", player: "Sam", event: "game:f1" }, ["u8:f1.fruit=p1"]);
+    const coach = await setup({ email: "coach@example.com", docs: { u8: doc } });
+    await asks(coach, "set_duty", { action: "assign", duty: "fruit", player: "Sam", event: "game:f1" }, "\"Sam\" could be Sam S. or Sam 王.");
+    await asks(coach, "set_availability", { replies: [{ player: "Sam", event: "game:f1", status: "out", reason: "Away" }] }, "Which one?");
+    await saves(coach, "set_duty", { action: "assign", duty: "fruit", player: "Sam 王.", event: "game:f1" }, ["u8:f1.fruit=p6"]);
+    // A player entered as just "Sam", beside Sam 王: each name as printed
+    // is that one player.
+    const two = U8();
+    two.players = [{ ...two.players[0], name: "Sam 王" }, ...two.players.slice(1), { id: "p6", name: "Sam", number: 8, parentEmails: [] }];
+    const c2 = await setup({ email: "coach@example.com", docs: { u8: two } });
+    await saves(c2, "set_duty", { action: "assign", duty: "fruit", player: "Sam", event: "game:f1" }, ["u8:f1.fruit=p6"]);
+    await saves(c2, "set_duty", { action: "assign", duty: "fruit", player: "Sam 王", event: "game:f1" }, ["u8:f1.fruit=p1"]);
+    // The family's own Sam 王 beside another family's Sam 李, both written
+    // "Sam" first: their own, as for any two Sams.
+    memberships.set("cp@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "coach" }, { teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p1", playerName: "Sam 王" }]);
+    const three = U8();
+    three.players = [{ ...three.players[0], name: "Sam 王", parentEmails: ["cp@example.com"] }, ...three.players.slice(1), { id: "p6", name: "Sam 李", number: 8, parentEmails: [] }];
+    const c3 = await setup({ email: "cp@example.com", docs: { u8: three } });
+    await saves(c3, "set_duty", { action: "take", duty: "fruit", player: "Sam", event: "game:f1" }, ["u8:f1.fruit=p1"]);
+    await saves(c3, "set_duty", { action: "assign", duty: "fruit", player: "Sam 李", event: "game:f1" }, ["u8:f1.fruit=p6"]);
   });
 
   it("H19: letters with no accent to take off are their plain letter: Duc finds Đức, Lukasz Łukasz, Soren Søren", async () => {
@@ -1203,7 +1220,7 @@ describe("what round 2's checks found that was serious", () => {
     }
     await asks(h, "set_duty", { action: "clear", duty: "gk", player: "my kids", event: "game:f1" }, "In goal for Sat 12 Dec vs Rovers 8:30am is Levi H.'s, not yours.");
     // Handing back the family's own names the child whose it is.
-    await asks(h, "set_duty", { action: "hand_back", duty: "fruit", player: "Noah", event: "game:g1" }, "is Ava K.'s family's, not Noah P.'s.");
+    await asks(h, "set_duty", { action: "hand_back", duty: "fruit", player: "Noah", event: "game:g1" }, "is Ava K.'s family's. You can only answer for your own child on that team: Ava K.");
     await asks(h, "set_duty", { action: "hand_back", duty: "fruit", player: "Zed", event: "game:g1" }, "There's no player called \"Zed\"");
     await saves(h, "set_duty", { action: "hand_back", duty: "fruit", player: "Ava", event: "game:g1" }, ["u8:f1.fruit=p2", "u8:f1.gk=p3"]);
     // A family's goal is the keeper's own: a sister can't hand it back.
@@ -1247,6 +1264,32 @@ describe("what round 2's checks found that was serious", () => {
     expect(q.text).toContain("Sam S #8");
     await saves(h, "set_duty", { action: "assign", duty: "fruit", player: "Sam S #8", event: "game:f1" }, ["u8:f1.fruit=p6"]);
     await saves(h, "set_duty", { action: "assign", duty: "fruit", player: "Sam S. #7", event: "game:f1" }, ["u8:f1.fruit=p1"]);
+  });
+
+  it("H25: a family hands a duty back by the name it took it with, and its own child written as typed is theirs", async () => {
+    // A parent of Sam S., beside another family's player entered as just "Sam".
+    const doc = U8();
+    doc.players = [...doc.players, { id: "p6", name: "Sam", number: 8, parentEmails: [] }];
+    const h = await setup({ docs: { u8: doc } });
+    await saves(h, "set_duty", { action: "take", duty: "fruit", player: "Sam", event: "game:f1" }, ["u8:f1.fruit=p1"]);
+    await saves(h, "set_duty", { action: "hand_back", duty: "fruit", player: "Sam", event: "game:f1" }, []);
+    // Zoe S., theirs, beside another family's Zoë K.
+    const zoe = U8();
+    zoe.players = [{ ...zoe.players[0], name: "Zoe S." }, ...zoe.players.slice(1), { id: "p6", name: "Zoë K.", number: 8, parentEmails: [] }];
+    const z = await setup({ docs: { u8: zoe } });
+    await saves(z, "set_duty", { action: "take", duty: "fruit", player: "Zoe", event: "game:f1" }, ["u8:f1.fruit=p1"]);
+    await twoStep(z, "set_duty", { action: "hand_back", duty: "fruit", player: "Zoe", event: "Saturday" }, "game:f1", []);
+    // A coach who is that parent: "Zoe" is their own Zoe S. too.
+    memberships.set("mum@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "coach" }, { teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p1", playerName: "Zoe S." }]);
+    const cz = await setup({ docs: { u8: zoe } });
+    await saves(cz, "set_availability", { replies: [{ player: "Zoe", event: "game:f1", status: "out", reason: "Away" }] }, ["u8:f1.p1"]);
+    // A parent's name for two other families' children alike once folded
+    // is refused as someone else's child, not as nobody.
+    memberships.set("dad@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p2", playerName: "Mia T." }]);
+    const jose = U8();
+    jose.players = [...jose.players, { id: "p6", name: "José", number: 8, parentEmails: [] }, { id: "p7", name: "Jose", number: 9, parentEmails: [] }];
+    const dad = await setup({ email: "dad@example.com", docs: { u8: jose } });
+    await asks(dad, "set_duty", { action: "take", duty: "fruit", player: "Jose", event: "game:f1" }, "You can only answer for your own child on that team");
   });
 
   it("H8: a copied line missing only its note's closing bracket is read back by the ref in it, and without one by the game it names", async () => {
