@@ -811,8 +811,6 @@ describe("TeamWizard steps — the age group", () => {
     expect(pressed()).toEqual(["U8"]);
     expect(ageNote()).toBe("U8: 7 a side with a keeper, 2 halves of 20 minutes, to begin with." + AGE_TAIL);
     const plays = {
-      U6: "4 a side, no keeper, 2 halves of 20 minutes",
-      U7: "4 a side, no keeper, 2 halves of 20 minutes",
       U9: "7 a side with a keeper, 2 halves of 20 minutes",
       U10: "9 a side with a keeper, 2 halves of 25 minutes",
       U11: "9 a side with a keeper, 2 halves of 25 minutes",
@@ -828,8 +826,8 @@ describe("TeamWizard steps — the age group", () => {
       expect(pressed()).toEqual([age]);
       expect(ageNote()).toBe(`${age}: ${words}, to begin with.${AGE_TAIL}`);
     }
-    // U6 to U16, a chip each; the old U12+ chip is gone.
-    expect(ages.getAllByRole("button").map((b) => b.textContent)).toEqual(["U6", "U7", "U8", "U9", "U10", "U11", "U12", "U13", "U14", "U15", "U16"]);
+    // U8 to U16, a chip each (U6 and U7 play in-house, with no draw to find); the old U12+ chip is gone.
+    expect(ages.getAllByRole("button").map((b) => b.textContent)).toEqual(["U8", "U9", "U10", "U11", "U12", "U13", "U14", "U15", "U16"]);
     expect(ages.queryByRole("button", { name: "U12+" })).toBeNull();
     fireEvent.click(ages.getByRole("button", { name: "U10" }));
     fill("Team name", "Riverside U10");

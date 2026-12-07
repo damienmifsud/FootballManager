@@ -285,13 +285,14 @@ describe("TeamWizard — creating a team", () => {
     await open();
     addTeam();
     const ages = within(screen.getByRole("group", { name: "Age group" }));
-    expect(ages.getAllByRole("button").map((b) => b.textContent)).toEqual(["U6", "U7", "U8", "U9", "U10", "U11", "U12", "U13", "U14", "U15", "U16"]);
+    expect(ages.getAllByRole("button").map((b) => b.textContent)).toEqual(["U8", "U9", "U10", "U11", "U12", "U13", "U14", "U15", "U16"]);
     const tail = " The coach can change how the team plays in Team settings.";
     expect(step("Team").getByText("U8: 7 a side with a keeper, 2 halves of 20 minutes, to begin with." + tail)).toBeTruthy();
     fireEvent.click(ages.getByRole("button", { name: "U10" }));
     expect(step("Team").getByText("U10: 9 a side with a keeper, 2 halves of 25 minutes, to begin with." + tail)).toBeTruthy();
-    fireEvent.click(ages.getByRole("button", { name: "U6" }));
-    expect(step("Team").getByText("U6: 4 a side, no keeper, 2 halves of 20 minutes, to begin with." + tail)).toBeTruthy();
+    // U6 and U7 play in-house, with no draw to find: not offered.
+    expect(ages.queryByRole("button", { name: "U6" })).toBeNull();
+    expect(ages.queryByRole("button", { name: "U7" })).toBeNull();
     // The older age groups: 9 a side at U12, 11 a side from U13, longer halves from U15.
     for (const [age, words] of [
       ["U12", "9 a side with a keeper, 2 halves of 30 minutes"], ["U13", "11 a side with a keeper, 2 halves of 30 minutes"],
@@ -879,6 +880,20 @@ describe("TeamWizard — editing a team", () => {
     editTeam("Olympic FC U8 White");
     saveChanges();
     expect((await sent()).ageGroup).toBe("U12");
+  });
+
+  it("a team already saved as U6 keeps its chip on Edit, and a new team is not offered it", async () => {
+    teams = [{ ...U8, ageGroup: "U6" }, ENV];
+    await open();
+    editTeam("Olympic FC U8 White");
+    const ages = within(screen.getByRole("group", { name: "Age group" }));
+    expect(ages.getAllByRole("button").map((b) => b.textContent)).toEqual(["U6", "U8", "U9", "U10", "U11", "U12", "U13", "U14", "U15", "U16"]);
+    expect(ages.getByRole("button", { name: "U6" }).getAttribute("aria-pressed")).toBe("true");
+    // Another age picked and U6 picked again: the chip stays while the form is open.
+    fireEvent.click(ages.getByRole("button", { name: "U9" }));
+    fireEvent.click(ages.getByRole("button", { name: "U6" }));
+    saveChanges();
+    expect((await sent()).ageGroup).toBe("U6");
   });
 
   it("a club admin's edit has no code, calendar key, Suggest or draw IDs, and sends neither code nor Suggest", async () => {

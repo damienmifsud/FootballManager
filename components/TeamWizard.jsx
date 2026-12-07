@@ -40,7 +40,11 @@ import { driblStatus, driblReady } from "@/lib/dribl";
 import { AdminSwitch } from "@/components/AdminShell";
 import LogoPicker from "@/components/LogoPicker";
 
-const AGE_GROUPS = ["U6", "U7", "U8", "U9", "U10", "U11", "U12", "U13", "U14", "U15", "U16"];
+// U6 and U7 play in-house games with no draw to find, so they aren't offered.
+const AGE_GROUPS = ["U8", "U9", "U10", "U11", "U12", "U13", "U14", "U15", "U16"];
+// A team already saved with an age group that isn't offered keeps its chip
+// while it is edited, so opening and saving its form doesn't change it.
+const ageChips = (own) => (!own || AGE_GROUPS.includes(own) ? AGE_GROUPS : [own, ...AGE_GROUPS]);
 // U12 used to be offered as "U12+": a team saved with that shows U12 chosen,
 // and is saved as U12 only when its form is saved.
 const ageForEdit = (age) => (age === "U12+" ? "U12" : age || "");
@@ -1107,7 +1111,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
 
             <div className="adm-fl adm-gap">Age group</div>
             <div className="adm-chips" role="group" aria-label="Age group">
-              {AGE_GROUPS.map((a) => (
+              {ageChips(editSlug ? ageForEdit(teams?.find((t) => t.slug === editSlug)?.ageGroup) : "").map((a) => (
                 <button key={a} type="button" aria-pressed={form.ageGroup === a} className={"adm-chip" + (form.ageGroup === a ? " on" : "")}
                   onClick={() => setForm((f) => ({ ...f, ageGroup: a }))}>
                   {a}

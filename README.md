@@ -1020,7 +1020,7 @@ Extras can be filled in later with **Edit**; players and training are added in t
 itself, on its Squad and Calendar tabs. The numbered steps at the top go straight to any
 step, and nothing typed in one is lost by moving to another.
 
-1. **Team**: its name, age group (U6 to U16, which sets how it plays to begin with, said
+1. **Team**: its name, age group (U8 to U16, which sets how it plays to begin with, said
    under the chips) and division (shown on the team's home screen, and used to find the
    team's draw). The name needs at least two letters or numbers in it, as the team's ID
    is made from it. The season is not asked: a new team is set up for 2027, 1 January to
@@ -1061,12 +1061,14 @@ A team starts with its age group's format, which its coach can change in Team se
 
 | Age group | Players a side | Game |
 |---|---|---|
-| U6, U7 | 4, no keeper | 2 x 20 minutes |
 | U8, U9 | 7 with a keeper | 2 x 20 minutes |
 | U10, U11 | 9 with a keeper | 2 x 25 minutes |
 | U12 | 9 with a keeper | 2 x 30 minutes |
 | U13, U14 | 11 with a keeper | 2 x 30 minutes |
 | U15, U16 | 11 with a keeper | 2 x 40 minutes |
+
+U6 and U7 are not offered: they play in-house games, with no draw to find. A team already
+saved as U6 or U7 keeps its age group, which shows as a chip of its own on Edit.
 
 A team saved as U12+ before (how U12 was offered then) shows U12 chosen on Edit, and is
 saved as U12 when its form is saved. Its match format stays as it was until then, and
