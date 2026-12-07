@@ -207,7 +207,7 @@ const scoresSite = (c) => (onMajestri(c) ? "Majestri" : hasSquadiIds(c.squadi) ?
 // fixtures request by this browser (lib/driblLink.js), since Dribl turns
 // servers away. Whichever it is, what was found is read back under the field
 // before anything is saved, and the link itself is kept as the website link.
-export const DRIBL_IN_SEASON = "The main league's games come from Squadi. For a draw on Dribl or Majestri, use Add a competition below and paste its link there.";
+export const DRIBL_IN_SEASON = `The main league's games come from Squadi. A draw on Dribl or Majestri goes in a competition of its own, and all ${MAX_COMPETITIONS} are in use: remove one below, or paste the link into one of them.`;
 // A Dribl or Majestri link pasted for the main league is moved to a
 // competition of its own and read there, rather than turned away.
 export const MOVED_TO_COMPETITION = (site) => `That's a draw on ${site}, so it has been added under Other competitions. The main league's draw is read from Squadi.`;
@@ -239,7 +239,7 @@ const formShape = (f) => JSON.stringify({
   competitions: f.competitions.map(({ note, teams, ...c }) => ({ ...c, squadi: idsAsText(c.squadi) }))
 });
 const STILL_SAVING_MS = 20_000;
-export const DRIBL_BY_HAND = "The link is kept. To sync this draw, its fixtures request can still be pasted in the Dribl box by hand (see the note below).";
+export const DRIBL_BY_HAND = "The link is kept. To sync this draw, its fixtures request can still be pasted by hand under Enter by hand.";
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // ", 4 with their scores" after a count of games, when some have one.
 const withScores = (n) => (n > 0 ? `, ${n} with ${n === 1 ? "its score" : "their scores"}` : "");
@@ -799,7 +799,9 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
       onTeamsChanged?.();
       if (!editSlug) {
         // What the panel says about who can sign in now, from what was sent.
-        const coaches = suggestCandidates(form).map((c) => c.name || c.email);
+        // A team brought back keeps the staff list it had, so of what was
+        // sent only the extra coach emails are logins.
+        const coaches = suggestCandidates(j.restored ? { ...form, staff: [] } : form).map((c) => c.name || c.email);
         const players = j.restored ? [] : imported.players;
         setCreated({
           ...j.team, restored: !!j.restored, coaches,
@@ -846,7 +848,8 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
   const kitWords = (strip) => { const k = KITS.find((x) => x.strip === strip); return k ? `${k.side} kit (${k.colour})` : "No kit set"; };
   // A main-league row read by its link, or set up by its IDs.
   const leagueRows = form ? form.squadi.filter(rowFilled) : [];
-  const namedComps = form ? form.competitions.filter((c) => c.name.trim() || c.link.trim() || hasSquadiIds(c.squadi) || c.dribl.url.trim()) : [];
+  // The competitions that will be kept, each named as its row is in the Fixtures step.
+  const namedComps = form ? form.competitions.map((c, i) => ({ c, i })).filter(({ c }) => c.name.trim() || c.link.trim() || hasSquadiIds(c.squadi) || c.dribl.url.trim()) : [];
   const coachesWithEmail = form ? suggestCandidates(form) : [];
 
   return (
@@ -859,14 +862,16 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
           <div className="adm-done-t"><Check size={16} aria-hidden="true" />{created.name} is set up</div>
           {created.restored && (
             <div className="plain" style={{ marginTop: 8 }}>
-              This team was set up before and its data was kept, so its players, games and settings from then are back.
-              The players, training and extras entered here weren't used: change them in the team itself, or with Edit.
+              This team was set up before and its data was kept, so its staff, players, games and settings from then are back.
+              The staff, players, training and extras entered here weren't used: change them in the team itself, or with Edit.
             </div>
           )}
           <ul className="adm-ready plain">
-            <li>{created.coaches.length
-              ? `${created.coaches.length === 1 ? "1 coach" : `${created.coaches.length} coaches`} can sign in now: ${andList(created.coaches)}.`
-              : "No coach has an email yet, so nobody can sign in to run the team. Add one with Edit."}</li>
+            {created.restored
+              ? created.coaches.length > 0 && <li>{`Coach ${created.coaches.length === 1 ? "login" : "logins"} added: ${andList(created.coaches)}.`}</li>
+              : <li>{created.coaches.length
+                ? `${created.coaches.length === 1 ? "1 coach" : `${created.coaches.length} coaches`} can sign in now: ${andList(created.coaches)}.`
+                : "No coach has an email yet, so nobody can sign in to run the team. Add one with Edit."}</li>}
             {!created.restored && <li>{created.families
               ? `${plural(created.players, "player")} added, ${created.families} with a parent's email: those families can sign in with it.`
               : created.players
@@ -1370,7 +1375,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                   </div>
                 );
               })}
-              <div className="adm-note">Of match day. The coach can change these any time in Team settings.</div>
+              <div className="adm-note">What families see of match day. The coach can change these any time in Team settings.</div>
             </Sub>
             <Sub title="Team logo">
               {form.logoState === "loading"
@@ -1447,7 +1452,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                     : <span className="warn-text"><AlertTriangle size={13} aria-hidden="true" /> No coach with an email yet, so nobody can sign in to run the team.</span>],
                   ["fixtures", "Fixtures", <>
                     {leagueRows.length ? "Main league linked" : "Main league not added yet"}
-                    {namedComps.length > 0 && <span className="sub">Also {andList(namedComps.map((c, i) => c.name.trim() || `competition ${i + 1}`))}</span>}
+                    {namedComps.length > 0 && <span className="sub">Also {andList(namedComps.map(({ c, i }) => c.name.trim() || `competition ${i + 1}`))}</span>}
                   </>],
                   ["players", "Players", imported.players.length
                     ? <>{plural(imported.players.length, "player")}<span className="sub">{imported.players.filter((p) => (p.parentEmails || []).length).length} with a parent's email</span></>

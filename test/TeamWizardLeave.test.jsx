@@ -4,12 +4,17 @@ import { render, screen, fireEvent, cleanup, waitFor, act } from "@testing-libra
 import TeamWizard from "@/components/TeamWizard";
 import { COMP as MJ_COMP } from "./helpers/majestriPage";
 
-// Leaving the team form in Club admin with changes in it. Edit on another team
-// (or on the same team, which starts the form again) and Open (which leaves the
-// page) would throw away what has been typed, so they ask first; with nothing
-// changed they don't. The team's own logo arriving after the form opens is not
-// a change. Cancel is the button for throwing it away, and does not ask.
-// Everyone and everything is made up.
+// Leaving the team form on /admin with changes in it. Edit on another team
+// (or on the same team, which starts the form again), Open (which leaves the
+// page) and Cancel (which closes the form) would throw away what has been
+// typed, so they ask first; with nothing changed they don't. The team's own
+// logo arriving after the form opens is not a change. Moving between the
+// form's steps is not leaving it: every step keeps what was typed in it.
+//
+// The form is a run of steps, one showing at a time, reached here as a person
+// reaches them: through the step list, Next and Back. These are a club admin's
+// (the wizard's default scope), but for removing a team, which only the site's
+// owner (scope "super") can do. Everyone and everything is made up.
 const { fitLogo, fileToDataUrl } = vi.hoisted(() => ({ fitLogo: vi.fn(), fileToDataUrl: vi.fn() }));
 vi.mock("@/lib/logoFit", () => ({ fitLogo, fileToDataUrl }));
 const FITTED = "data:image/png;base64,Zml0dGVk";
@@ -54,9 +59,22 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); document.cookie = "team_slug=; path=/; max-age=0"; });
 
-const open = async () => { render(<TeamWizard />); await screen.findByText(OTTERS.name); };
+// Who is setting up: a club admin (the wizard's default, so rendered with no
+// scope at all), or the super admin.
+const open = async (who = "club") => {
+  render(who === "club" ? <TeamWizard /> : <TeamWizard scope={who} />);
+  await screen.findByText(OTTERS.name);
+};
 const button = (name) => screen.getByRole("button", { name });
 const nameBox = () => screen.getByLabelText("Team name");
+// Moving between steps as a person does, by the step list ("3. Fixtures").
+const goTo = (title) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^\\d+\\. ${title}$`) }));
+// Whether a step is the one showing (the others are there, but hidden).
+const showing = (title) => {
+  const s = [...document.querySelectorAll("section.adm-step")].find((el) => el.querySelector("h4")?.textContent === title);
+  if (!s) throw new Error(`There is no ${title} step.`);
+  return !s.hidden;
+};
 // Edit the Otters, and wait for their own logo to arrive in the form.
 const editOtters = async () => {
   fireEvent.click(button(`Edit ${OTTERS.name}`));
@@ -223,6 +241,7 @@ describe("TeamWizard — leaving a form with changes in it", () => {
   it("reading a saved link again, with nothing changed, is not a change", async () => {
     await open();
     fireEvent.click(button(`Edit ${HERONS.name}`));
+    goTo("Fixtures");
     fireEvent.click(button("Read link for Squadi"));
     await screen.findByText(/3 games found/);
     fireEvent.click(button(`Edit ${ROVERS.name}`));
@@ -232,6 +251,7 @@ describe("TeamWizard — leaving a form with changes in it", () => {
   it("reading a saved competition's link again, which brings back its teams, is not a change", async () => {
     await open();
     fireEvent.click(button(`Edit ${HERONS.name}`));
+    goTo("Fixtures");
     fireEvent.click(button("Read link for Winter Fives"));
     await screen.findByText(/5 games found/);
     fireEvent.click(button(`Edit ${ROVERS.name}`));
@@ -239,7 +259,7 @@ describe("TeamWizard — leaving a form with changes in it", () => {
   });
 
   it("removing the team that is open in the form closes its form", async () => {
-    await open();
+    await open("super"); // Remove is the site owner's alone
     fireEvent.click(button(`Edit ${ROVERS.name}`));
     fireEvent.change(nameBox(), { target: { value: "Riverside U10 Rovers Gold" } });
     fireEvent.click(button(`Remove ${ROVERS.name}`)); // asks twice, as removing always does
@@ -249,12 +269,85 @@ describe("TeamWizard — leaving a form with changes in it", () => {
     expect(asked()).toHaveLength(2); // the removal's own two questions, nothing about discarding
   });
 
-  it("Cancel throws the changes away without asking", async () => {
+  it("with nothing changed, Cancel closes the form without asking", async () => {
     await open();
     await editOtters();
-    fireEvent.change(nameBox(), { target: { value: "Riverside U9 Otters Blue" } });
+    goTo("Extras");
     fireEvent.click(button("Cancel"));
     expect(asked()).toEqual([]);
     expect(screen.queryByLabelText("Team name")).toBeNull();
+  });
+
+  it("with a change, Cancel asks first: Cancel keeps the form as typed, OK throws the changes away", async () => {
+    await open();
+    await editOtters();
+    fireEvent.change(nameBox(), { target: { value: "Riverside U9 Otters Blue" } });
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(button("Cancel"));
+    expect(asked()).toEqual([`Discard your changes to ${OTTERS.name}?\n\nOK: discard them and close the form.\nCancel: keep editing.`]);
+    expect(nameBox().value).toBe("Riverside U9 Otters Blue");
+    fireEvent.click(button("Cancel"));
+    expect(asked()).toHaveLength(2);
+    expect(screen.queryByLabelText("Team name")).toBeNull();
+    expect(saves).toEqual([]);
+    // Opened again, it is the team as saved.
+    fireEvent.click(button(`Edit ${OTTERS.name}`));
+    expect(nameBox().value).toBe(OTTERS.name);
+  });
+
+  it("a new team's Cancel asks too, from its first step and from the later ones", async () => {
+    await open();
+    fireEvent.click(button("Add a team"));
+    fireEvent.click(button("Cancel")); // nothing typed: no question
+    expect(asked()).toEqual([]);
+    expect(screen.queryByLabelText("Team name")).toBeNull();
+    fireEvent.click(button("Add a team"));
+    fireEvent.change(nameBox(), { target: { value: "Riverside U8 Kingfishers" } });
+    const question = "Discard the new team you started (Riverside U8 Kingfishers)?\n\nOK: discard it and close the form.\nCancel: keep editing.";
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(button("Cancel"));
+    expect(asked()).toEqual([question]);
+    expect(nameBox().value).toBe("Riverside U8 Kingfishers");
+    // On a later step Cancel sits under Back and Next, and asks the same.
+    fireEvent.click(button("Next"));
+    expect(showing("Coaches")).toBe(true);
+    window.confirm.mockReturnValueOnce(false);
+    fireEvent.click(button("Cancel"));
+    expect(asked()).toEqual([question, question]);
+    expect(showing("Coaches")).toBe(true);
+    fireEvent.click(button("Cancel"));
+    expect(asked()).toHaveLength(3);
+    expect(screen.queryByLabelText("Team name")).toBeNull();
+    expect(saves).toEqual([]);
+  });
+
+  it("moving between the steps is not leaving: nothing is asked, and what was typed in each is kept", async () => {
+    await open();
+    await editOtters();
+    fireEvent.change(nameBox(), { target: { value: "Riverside U9 Otters Blue" } });
+    goTo("Coaches");
+    fireEvent.change(screen.getByLabelText("Head coach name"), { target: { value: "Dana Reed" } });
+    goTo("Extras");
+    fireEvent.change(screen.getByLabelText("Division label"), { target: { value: "Under 9 Blue" } });
+    goTo("Team");
+    expect(asked()).toEqual([]);
+    expect(showing("Team")).toBe(true);
+    expect(nameBox().value).toBe("Riverside U9 Otters Blue");
+    expect(screen.getByLabelText("Head coach name").value).toBe("Dana Reed");
+    expect(screen.getByLabelText("Division label").value).toBe("Under 9 Blue");
+    // The team's own logo, loaded in the Extras step, is still there too.
+    expect(document.querySelector(".lp-crest.lp-lg").getAttribute("src")).toBe(OWN_LOGO);
+    // And a new team's Next and Back ask nothing either.
+    fireEvent.click(button("Cancel")); // asks: OK
+    expect(asked()).toHaveLength(1);
+    fireEvent.click(button("Add a team"));
+    fireEvent.change(nameBox(), { target: { value: "Riverside U8 Kingfishers" } });
+    fireEvent.click(button("Next"));
+    fireEvent.change(screen.getByLabelText("Head coach name"), { target: { value: "Dana Reed" } });
+    fireEvent.click(button("Back"));
+    expect(asked()).toHaveLength(1);
+    expect(showing("Team")).toBe(true);
+    expect(nameBox().value).toBe("Riverside U8 Kingfishers");
+    expect(screen.getByLabelText("Head coach name").value).toBe("Dana Reed");
   });
 });

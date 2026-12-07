@@ -83,6 +83,13 @@ function sanitizeTeam(input, existing = {}) {
   return t;
 }
 const newCompetitionId = () => "c" + crypto.randomBytes(4).toString("hex");
+// A team as a save answers it: the code and calendar key are credentials the
+// super admin alone is shown (GET keeps the same line).
+const answered = (team, gate) => {
+  if (!gate.clubAdmin) return team;
+  const { password, calendarKey, ...rest } = team;
+  return rest;
+};
 // Two match formats the same in every part the age group sets.
 const FORMAT_KEYS = ["gameLength", "periods", "playersOnField", "hasGK", "formation", "subInterval"];
 const sameFormat = (a, b) => FORMAT_KEYS.every((k) => (a?.[k] ?? null) === (b?.[k] ?? null));
@@ -179,8 +186,9 @@ export async function POST(req) {
   const slug = body?.slug ? String(body.slug).trim() : slugify(name);
   if (!SLUG_RE.test(slug)) return NextResponse.json({ error: "bad slug (lowercase letters, numbers, dashes)" }, { status: 400 });
   // With account sign-in nobody types the team code, so the setup sends one
-  // only when the super admin chose it; otherwise one is made up here.
-  const chosen = String(body?.password || "").trim();
+  // only when the super admin chose it; otherwise one is made up here. The
+  // code is the super admin's: a club admin's is never taken.
+  const chosen = gate.clubAdmin ? "" : String(body?.password || "").trim();
   if (chosen && chosen.length < 4) return NextResponse.json({ error: "team code must be at least 4 characters" }, { status: 400 });
 
   const squadiBad = body?.squadi != null ? squadiError(body.squadi) : null;
@@ -195,7 +203,9 @@ export async function POST(req) {
   if (linksBad) return NextResponse.json({ error: linksBad }, { status: 400 });
 
   clearTeamsCache();
-  if ((await getTeams()).some((t) => t.slug === slug)) return NextResponse.json({ error: `A team called "${name}" is already set up (its ID is ${slug}). Give this one a different name.` }, { status: 409 });
+  // Different names can come to the same ID, so the team named is the one already set up.
+  const taken = (await getTeams()).find((t) => t.slug === slug);
+  if (taken) return NextResponse.json({ error: `A team called "${taken.name || name}" is already set up (its ID is ${slug}). Give this one a different name.` }, { status: 409 });
   if (chosen && (await clash("password", chosen))) return NextResponse.json({ error: "that team code is already used by another team — codes must be unique" }, { status: 409 });
   let password = chosen;
   for (let tries = 0; !password && tries < 50; tries++) {
@@ -249,7 +259,7 @@ export async function POST(req) {
     seeded = players.length;
   }
 
-  return NextResponse.json({ ok: true, team, playersImported: seeded, trainingSeeded: fresh ? sessions.length : 0, ...(fresh ? {} : { restored: true }) });
+  return NextResponse.json({ ok: true, team: answered(team, gate), playersImported: seeded, trainingSeeded: fresh ? sessions.length : 0, ...(fresh ? {} : { restored: true }) });
 }
 
 // PATCH: edit a team. Stored teams edit in place; editing an env-defined team
@@ -360,7 +370,7 @@ export async function PATCH(req) {
     }
   }
 
-  return NextResponse.json({ ok: true, team: next, tookOver: i === -1 && !current.stored, docUpdated });
+  return NextResponse.json({ ok: true, team: answered(next, gate), tookOver: i === -1 && !current.stored, docUpdated });
 }
 
 // DELETE: remove a wizard-created team's registration. The team's data
