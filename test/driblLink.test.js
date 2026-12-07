@@ -241,6 +241,32 @@ describe("readDriblDraw — what a request's draw says before it is saved", () =
     expect(noDate.problem).toBe(`${NOT_READABLE} A game's date reads: "sometime".`);
     expect(noDate.draw.ours).toBe(US);
   });
+
+  // The club list is the super admin's to read (the club logo library): a club
+  // admin setting a team up reads the draw alone.
+  it("asks for no club list with withClubs false, and says clubs is null; the draw is read the same", async () => {
+    const d = fixtures(ONE_TEAM);
+    expect(await readDriblDraw({ url: REQUEST, team: US }, d.fetchImpl, { withClubs: false })).toEqual({
+      draw: { games: 3, ourGames: 3, ourPast: 0, ourFinished: 0, ourResults: 0, shape: expect.any(Object), teams: [US, "Hilltop United U8", "Lakeside Rovers U8", "Valley Wanderers U8"], ours: US, problem: "", logos: expect.any(Object), competition: "Winter League", league: "Under 8" },
+      problem: "", clubs: null
+    });
+    expect(d.urls()).toEqual([REQUEST]);
+    // A draw Dribl does not give is said the same way, still with no club list asked for.
+    const down = dribl({ [REQUEST]: answer({}, 500), [CLUBS]: answer({ data: [] }) });
+    expect(await readDriblDraw({ url: REQUEST }, down.fetchImpl, { withClubs: false })).toEqual({ draw: null, problem: "Dribl responded 500", clubs: null });
+    // (A refused draw is asked for again after a wait, lib/dribl.js: the draw and nothing else.)
+    expect([...new Set(down.urls())]).toEqual([REQUEST]);
+  });
+
+  it("still asks for the club list by default, and with withClubs true", async () => {
+    for (const options of [undefined, {}, { withClubs: true }]) {
+      const d = fixtures(ONE_TEAM);
+      const got = await readDriblDraw({ url: REQUEST }, d.fetchImpl, options);
+      expect(got.clubs, JSON.stringify(options)).toEqual(NO_CLUBS);
+      expect(got.draw.games).toBe(3);
+      expect(d.urls()).toEqual([REQUEST, CLUBS]);
+    }
+  });
 });
 
 describe("readDriblLink — a pasted link, all the way", () => {
@@ -264,6 +290,27 @@ describe("readDriblLink — a pasted link, all the way", () => {
     const d = dribl({ [BY_BOTH]: answer({ data: CENTRE }), [REQUEST]: answer({}, 503) });
     // (The club list is asked for alongside and fails the same way; it says so on its own.)
     expect(await readDriblLink(LINK, { fetchImpl: d.fetchImpl })).toEqual({ link: LINK, url: REQUEST, draw: null, problem: "Dribl responded 503", clubs: { error: UNREACHABLE } });
+  });
+
+  it("with withClubs false reads the draw and asks for no club list: clubs is null", async () => {
+    const d = dribl({ [BY_BOTH]: answer({ data: CENTRE }), [REQUEST]: answer({ data: TWO_TEAMS }), [CLUBS]: answer({ data: [] }) });
+    const got = await readDriblLink(LINK, { team: "Riverside FC U8 Blues", fetchImpl: d.fetchImpl, withClubs: false });
+    expect(got).toMatchObject({ link: LINK, url: REQUEST, problem: "", clubs: null });
+    expect([got.draw.games, got.draw.ours, got.draw.ourGames]).toEqual([4, "Riverside FC U8 Blues", 2]);
+    expect(d.urls()).toEqual([BY_BOTH, REQUEST]);
+    // A draw that could not be read still gives the request and the reason, and still no club list.
+    const down = dribl({ [BY_BOTH]: answer({ data: CENTRE }), [REQUEST]: answer({}, 503), [CLUBS]: answer({ data: [] }) });
+    expect(await readDriblLink(LINK, { fetchImpl: down.fetchImpl, withClubs: false })).toEqual({ link: LINK, url: REQUEST, draw: null, problem: "Dribl responded 503", clubs: null });
+    expect([...new Set(down.urls())]).toEqual([BY_BOTH, REQUEST]);
+  });
+
+  it("reads the club list with withClubs true, as it does by default", async () => {
+    for (const options of [{}, { withClubs: true }]) {
+      const d = dribl({ [BY_BOTH]: answer({ data: CENTRE }), [REQUEST]: answer({ data: ONE_TEAM }), [CLUBS]: answer({ data: [] }) });
+      const got = await readDriblLink(LINK, { fetchImpl: d.fetchImpl, ...options });
+      expect(got.clubs, JSON.stringify(options)).toEqual(NO_CLUBS);
+      expect(d.urls()).toEqual([BY_BOTH, REQUEST, CLUBS]);
+    }
   });
 
   it("throws when no request could be worked out, and reads no draw", async () => {
