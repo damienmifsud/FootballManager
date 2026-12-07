@@ -1020,10 +1020,20 @@ Extras can be filled in later with **Edit**; players and training are added in t
 itself, on its Squad and Calendar tabs. The numbered steps at the top go straight to any
 step, and nothing typed in one is lost by moving to another.
 
-1. **Team**: its name, age group (U8 to U16, which sets how it plays to begin with, said
-   under the chips) and division (shown on the team's home screen, and used to find the
-   team's draw). The name needs at least two letters or numbers in it, as the team's ID
-   is made from it. The season is not asked: a new team is set up for 2027, 1 January to
+1. **Team**: its club first, then its age group (U8 to U16, which sets how it plays to
+   begin with, said under the chips), its division (shown on the team's home screen, and
+   used to find the team's draw) and its name.
+   - **Club** is typed, with the clubs built into the app offered underneath as it is
+     typed (the arrow keys and Enter work too). Picking one decides the logo the team
+     shows, when the app has that club's crest (it is shown beside the name), and fills
+     in its kit colours on the Extras step. A club that isn't listed can be typed in
+     full: the team then shows its initials until a logo is added. The list is
+     `CLUB_DIRECTORY` in `lib/clubDirectory.js`, the one place to add a club.
+   - **Team name** is suggested from the club, age group and division ("Brisbane City FC
+     U10 FQA2") until a name is typed in the box, which is then the team's. It needs at
+     least two letters or numbers in it, as the team's ID is made from it.
+
+   The season is not asked: a new team is set up for 2027, 1 January to
    31 December, and the step says so. (The year is `SEASON_YEAR` in `lib/teamSetup.js`,
    the one place to change each year.)
 2. **Coaches**: the staff list, up to six people. Everyone given an email here can sign
@@ -1042,8 +1052,12 @@ step, and nothing typed in one is lost by moving to another.
    with it, so families can sign in.
 5. **Training**: weekly sessions, up to seven, on the team calendar and every family's
    subscribed one. A day with no start time isn't kept.
-6. **Extras**: the kit, duties and features, what parents see, the team's logo, and the
-   WhatsApp link on the team's home screen. Each starts with a default.
+6. **Extras**: the kit (the colour of the home kit and of the away kit, and which of
+   them the team usually wears), duties and features, what parents see, the team's
+   logo, and the WhatsApp link on the team's home screen. Each starts with a default.
+   The kit colours come from the club when it is one of those in Football Queensland's
+   kit register, and either can be changed. The team's logo is not asked for when the
+   app has the club's crest and the team has no logo of its own.
 7. **Check and create**: what the team will be set up with, a **Change** button for each
    part, and a warning when no coach has an email (nobody could sign in to run it) or a
    draw is added that no games can come in from yet.
@@ -1053,7 +1067,11 @@ missing or wrong, they say what it is, with **Go to** the step it is on. Once it
 created the page says who can sign in now (the coaches by name, how many families),
 whether games will come in and from which draws not yet, what is still missing, and where
 everyone signs in, with **Open** for the team. Editing a team shows the Team, Coaches,
-Fixtures and Extras steps, with **Save changes** on each. An edit leaves the team's
+Fixtures and Extras steps, with **Save changes** on each. A team set up before clubs
+were asked for has none: its Club box is empty and can stay that way, and nothing about
+it changes until one is given. An edit never changes the team's name by itself, and
+changes its kit colours only when its club is changed to one in the kit register (and
+no colour was picked by hand in the form). An edit leaves the team's
 season as it is: the Team step says which it is (or that the team follows the calendar
 year), and the coach changes it in Team settings.
 
@@ -1723,8 +1741,19 @@ second one:
 
 ### The team's own logo
 
-A team shows the club's crest until it has a logo of its own. The coach sets one in
-**Team settings → Club logo**, and an admin in Club admin → the team → **Edit** → **Extras**:
+A team shows its club's crest until it has a logo of its own (`ourCrest` in
+`lib/clubs.js`):
+
+- its own logo, when it has one;
+- else the crest of the club chosen in team setup, when the app has artwork for it
+  (`public/crests`);
+- else, for a team whose club has no artwork here, its initials;
+- a team with no club set (one set up before clubs were asked for) shows Olympic FC's
+  crest, as every team did when the app was that club's.
+
+The coach sets a logo in **Team settings → Club logo**, and an admin in Club admin → the
+team → **Edit** → **Extras**. That part of Extras is left out while the team's club has a
+crest here and the team has no logo of its own: there is nothing to choose.
 
 - **Upload a picture**, or **find it on the club's website**: paste the website, tap
   **Find logos**, and pick the club's logo from what the page offers, read the same careful
@@ -1740,7 +1769,7 @@ A team shows the club's crest until it has a logo of its own. The coach sets one
   families' phones never ask the club's site for it. **Save logo** saves the logo, its size
   and the website it came from (for finding it again) on their own, through
   `/api/team-settings`; **Undo changes** goes back to what is saved, and **Remove** goes
-  back to the club's crest.
+  back to the club's crest (or the initials, as above).
 - **Who can.** Reading a website needs someone signed in: the team's coaches, club admins
   and the super admin (`/api/logo-site`), not while viewing as someone else, and each
   sign-in gets 30 reads in ten minutes. In team-code mode only an upload is offered.
@@ -1750,15 +1779,30 @@ and the Ask tab's answers are plain text, so they name the opposition without a 
 
 ### The kit to wear
 
-The club has two kits: home (red) and away (blue). Each team wears one of them as a
-rule, set in **team setup**: Club admin → the team → **Playing kit**, or the coach's
-Team settings → **Playing kit**. A new team starts in the home kit. For a colour clash
-the coach switches one game to the other kit on its **Edit** sheet, and choosing the
-team's kit there again puts the game back on it.
+A team has two kits, home and away, each in a colour chosen from fifteen (`KIT_COLOURS`
+in `lib/clubDirectory.js`): red and blue until others are chosen. Each team wears one of
+them as a rule. Both are set in **team setup**: Club admin → the team → **Extras** →
+**Playing kit**, or the coach's Team settings → **Playing kit**, where a colour saves as
+it is tapped. A new team starts in the home kit. For a colour clash the coach switches
+one game to the other kit on its **Edit** sheet, and choosing the team's kit there again
+puts the game back on it.
 
-A coming game's kit shows on the Next game card, on the game's own screen ("Red kit",
-beside when to arrive), in its WhatsApp message, on the match day pitch, and in Ask.
-A team with no kit set shows none, unless the coach gave a game its own.
+Choosing a club in team setup fills in its home and away colours when it is in the
+lookup built into the app, read off the jersey pictures in
+[Football Queensland's kit register for the FQ Academy, 2026](https://footballqueensland.com.au/wp-content/uploads/2026/02/FQ-Kit-Register-2026-FQ-Academy.pdf).
+They are a starting point: the form says where they came from, and either can be
+changed. A colour picked by hand is never replaced.
+
+A coming game's kit shows on the Next game card, on the game's own screen ("Sky blue
+kit", beside when to arrive), in its WhatsApp message, on the match day pitch (the
+shirts are that colour), and in Ask. A team with no kit set shows none, unless the
+coach gave a game its own.
+
+What is stored: `team.club` (the club's key in the directory, or its name as typed),
+`team.kit` (`{ home, away }`, colour keys) and `team.strip`, which is still `"Red"` for
+the home kit and `"Blue"` for the away kit whatever colour they are now, as is a game's
+own `strip`: those were the two kits' colours when the app was one club's, and every
+game already saved holds them.
 
 ---
 

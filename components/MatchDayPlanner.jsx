@@ -19,7 +19,7 @@ import {
 import { buildLineupCtx, fillLineup, ruleReceipts, hasRatings, OPPOSITION_CHIPS, sanitizeOpposition } from "@/lib/lineup";
 import { fmtDate, initials, sideOf, roundLabel } from "@/lib/dashboardData";
 import { oppCrestFor, crestFill } from "@/lib/clubs";
-import { gameKit, teamRules, teamParentsSee } from "@/lib/teamSetup";
+import { gameKit, teamKits, teamRules, teamParentsSee } from "@/lib/teamSetup";
 import { sanitizeMatchLog, scoreOf, addGoal, addNote, removeEntry, matchMinute, newLogId, boardNames } from "@/lib/liveGame";
 import { useAlarmPref, useSubAlarm, useWakeLock } from "@/components/matchday/liveHooks";
 import MatchLogCard from "@/components/matchday/MatchLogCard";
@@ -172,8 +172,14 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, pl
     setTimer(timerFrom(p.timer));
   }, [isCoach, fixture.plan]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The shirts on the pitch: the game's kit (its own, else the team's), red when neither says.
-  const kit = gameKit(data.team, fixture)?.strip === "Blue" ? "#2857C4" : "#C8102E";
+  // The shirts on the pitch: the game's kit (its own, else the team's) in the
+  // team's colour for it, and the home kit's when neither says.
+  const shirt = (gameKit(data.team, fixture) || teamKits(data.team)[0]).hex;
+  const shirtText = kitFg(shirt);
+  // The same colour picks out what is chosen on the planner's own white
+  // cards (chips, buttons, borders). A white kit would vanish there, so it
+  // is picked out in ink instead; the shirts stay white.
+  const kit = shirt.toUpperCase() === "#FFFFFF" ? P.ink : shirt;
   const kitText = kitFg(kit);
   const teamName = data.team?.name || "Team";
 
@@ -553,7 +559,7 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, pl
   const blockIncomplete = (i) => Object.keys(plan[i] || {}).length < positions.length;
 
   // Kit-coloured disc; a no-reply player gets a red dot on the shoulder.
-  const renderDisc = (player, size, gk) => <Disc player={player} size={size} gk={gk} kit={kit} kitText={kitText} />;
+  const renderDisc = (player, size, gk) => <Disc player={player} size={size} gk={gk} kit={shirt} kitText={shirtText} />;
 
   const rsvpChip = (p) => {
     if (p.overridden) return <span className="text-xs" style={{ color: P.warn, fontWeight: 700 }}>coach: {p.available ? "in" : "out"}</span>;
@@ -662,7 +668,7 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, pl
           {[...rows].reverse().map((c, i) => (
             <div key={i} className="flex gap-2">
               {Array.from({ length: c }).map((_, j) => (
-                <span key={j} className="rounded-full" style={{ width: 12, height: 12, background: kit, border: "1.5px solid rgba(255,255,255,0.9)" }} />
+                <span key={j} className="rounded-full" style={{ width: 12, height: 12, background: shirt, border: "1.5px solid rgba(255,255,255,0.9)" }} />
               ))}
             </div>
           ))}

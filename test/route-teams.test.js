@@ -1043,6 +1043,105 @@ describe("strip — the kit the team wears", () => {
   });
 });
 
+describe("club and kit — the team's club and the colours of its two kits", () => {
+  const asClubAdmin = async () => {
+    process.env.CLUB_ADMIN_EMAILS = "td@club.com";
+    const route = await loadRoute();
+    auth.mockResolvedValue({ user: { email: "td@club.com" } });
+    return route;
+  };
+  afterEach(() => { delete process.env.CLUB_ADMIN_EMAILS; });
+  const WIZ = [{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }];
+
+  it("POST seeds the club and the kit colours into the starter doc, for the site's owner and for a club admin", async () => {
+    for (const as of [asAdmin, asClubAdmin]) {
+      setData.mockClear();
+      const { POST } = await as();
+      const res = await POST(fakeRequest({ body: { name: "City U10", club: "brisbane-city", kit: { home: "sky", away: "navy" }, strip: "Red" } }));
+      expect(res.status).toBe(200);
+      expect(setData.mock.calls[0][1].team).toMatchObject({ name: "City U10", club: "brisbane-city", kit: { home: "sky", away: "navy" }, strip: "Red" });
+    }
+  });
+
+  it("POST keeps a directory club as its key however it was written, and any other club as typed", async () => {
+    const { POST } = await asAdmin();
+    await POST(fakeRequest({ body: { name: "City U11", club: "  brisbane city fc " } }));
+    expect(setData.mock.calls[0][1].team.club).toBe("brisbane-city");
+    setData.mockClear();
+    await POST(fakeRequest({ body: { name: "Valley U11", club: "  Valley   Wanderers FC  " } }));
+    expect(setData.mock.calls[0][1].team.club).toBe("Valley Wanderers FC");
+    setData.mockClear();
+    await POST(fakeRequest({ body: { name: "Long U11", club: "x".repeat(200) } }));
+    expect(setData.mock.calls[0][1].team.club).toHaveLength(80);
+  });
+
+  it("POST with no club, or colours that aren't in the palette, seeds neither", async () => {
+    const { POST } = await asAdmin();
+    await POST(fakeRequest({ body: { name: "Plain U9", club: "  ", kit: { home: "teal", away: 7 } } }));
+    const team = setData.mock.calls[0][1].team;
+    expect(team).not.toHaveProperty("club");
+    expect(team).not.toHaveProperty("kit");
+    setData.mockClear();
+    await POST(fakeRequest({ body: { name: "Half U9", kit: { home: "green", away: "teal" } } }));
+    expect(setData.mock.calls[0][1].team.kit).toEqual({ home: "green" });
+  });
+
+  it("a team brought back takes the club given, and keeps the kit colours it had", async () => {
+    getData.mockResolvedValue({ team: { name: "Back U9", kit: { home: "green", away: "white" } }, players: [{ id: "p1" }], fixtures: [] });
+    const { POST } = await asAdmin();
+    const res = await POST(fakeRequest({ body: { name: "Back U9", club: "the-gap", kit: { home: "sky", away: "navy" } } }));
+    expect((await res.json()).restored).toBe(true);
+    expect(setData.mock.calls[0][1].team).toMatchObject({ club: "the-gap", kit: { home: "green", away: "white" } });
+    // Brought back with no club given, the club it had stays.
+    setData.mockClear();
+    getStoredTeams.mockResolvedValue([]);
+    getData.mockResolvedValue({ team: { name: "Kept U9", club: "olympic-fc" }, players: [], fixtures: [] });
+    await POST(fakeRequest({ body: { name: "Kept U9", club: "" } }));
+    expect(setData.mock.calls[0][1].team.club).toBe("olympic-fc");
+  });
+
+  it("PATCH sets the club and the kit colours on the doc, for the site's owner and for a club admin, and leaves the rest", async () => {
+    for (const as of [asAdmin, asClubAdmin]) {
+      setData.mockClear();
+      getStoredTeams.mockResolvedValue(WIZ);
+      getData.mockResolvedValue({ team: { name: "Wiz B", division: "K1", strip: "Blue" }, players: [{ id: "p1" }], fixtures: [{ id: "f1", strip: "Red" }] });
+      const { PATCH } = await as();
+      const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", club: "Olympic FC", kit: { home: "red", away: "navy" } } }));
+      expect((await res.json()).docUpdated).toBe(true);
+      const doc = setData.mock.calls[0][1];
+      expect(doc.team).toEqual({ name: "Wiz B", division: "K1", strip: "Blue", club: "olympic-fc", kit: { home: "red", away: "navy" } });
+      expect(doc.players).toEqual([{ id: "p1" }]);
+      expect(doc.fixtures).toEqual([{ id: "f1", strip: "Red" }]);
+    }
+  });
+
+  it("PATCH sent an empty club or no colours takes them off; a PATCH without them leaves them alone", async () => {
+    getStoredTeams.mockResolvedValue(WIZ);
+    getData.mockResolvedValue({ team: { name: "Wiz B", club: "olympic-fc", kit: { home: "red", away: "navy" } }, players: [] });
+    const { PATCH } = await asAdmin();
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", division: "K2" } }));
+    expect(setData.mock.calls[0][1].team).toEqual({ name: "Wiz B", club: "olympic-fc", kit: { home: "red", away: "navy" }, division: "K2" });
+    setData.mockClear();
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", club: "", kit: {} } }));
+    expect(setData.mock.calls[0][1].team).toEqual({ name: "Wiz B" });
+    setData.mockClear();
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", kit: { home: "teal", away: "white" } } }));
+    expect(setData.mock.calls[0][1].team.kit).toEqual({ away: "white" });
+  });
+
+  it("GET reports each team's club and kit colours, none when not set, to the site's owner and to a club admin", async () => {
+    for (const as of [asAdmin, asClubAdmin]) {
+      getStoredTeams.mockResolvedValue(WIZ);
+      getData.mockImplementation(async (slug) => (slug === "wiz-b" ? { team: { name: "Wiz B", club: "brisbane-city", kit: { home: "sky", away: "navy", third: "red" } }, players: [] } : null));
+      const { GET } = await as();
+      const bySlug = Object.fromEntries((await (await GET()).json()).teams.map((t) => [t.slug, t]));
+      expect(bySlug["wiz-b"]).toMatchObject({ club: "brisbane-city", kit: { home: "sky", away: "navy" } });
+      expect(bySlug["wiz-b"].kit).toEqual({ home: "sky", away: "navy" });
+      expect(bySlug["env-a"]).toMatchObject({ club: "", kit: {} });
+    }
+  });
+});
+
 describe("a competition's ground and match format", () => {
   it("PATCH keeps each competition's ground and confirmed format; GET gives the team's own format for a new one to start from", async () => {
     getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);

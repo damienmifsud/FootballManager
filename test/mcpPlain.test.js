@@ -58,12 +58,18 @@ describe("plain words for an event", () => {
     expect(plain("game:f1")).toMatchObject({ plain: true, ref: { kind: "game", id: "f1" } });
     expect(plain(" \"game:f1\". ")).toMatchObject({ plain: true, ref: { kind: "game", id: "f1" } });
     expect(plain("session:s1@2026-12-10")).toMatchObject({ plain: true, ref: { kind: "session", id: "s1", occ: "2026-12-10" } });
-    // A weekly session's ref with no date says no one week, whatever is beside it.
+    // A weekly session's ref with no date says no one week: read back with
+    // its dated ref, even beside a written date (round 2's P2: words beside
+    // it never save).
     expect(plain("session:s1").plain).toBe(false);
-    expect(plainEvent({ event: "session:s1", date: "2026-12-17" }, TODAY).plain).toBe(false);
+    expect(plainEvent({ event: "session:s1", date: "2026-12-17" }, TODAY)).toMatchObject({ plain: false, undated: { kind: "session", id: "s1" } });
+    expect(plainEvent({ event: "session:s1", date: "next Thursday" }, "2026-12-14")).toMatchObject({ plain: false, why: "\"Next Thursday\" may mean Thu 17 Dec or Thu 24 Dec.", otherDay: "2026-12-24" });
+    expect(plainEvent({ event: "session:s1", date: "tomorrow" }, "2026-12-16", "00:30")).toMatchObject({ plain: false, why: "Just after midnight, \"tomorrow\" may mean today, Wed 16 Dec, not Thu 17 Dec.", otherDay: "2026-12-16" });
+    // A round's two games on one day have a ref of their own.
+    expect(plain("round:f2")).toMatchObject({ plain: true, ref: { kind: "round", id: "f2" } });
     for (const words of ["session:s1 next Thursday", "session:s1 today", "session:s1 Thursday week"]) expect(plain(words).plain).toBe(false);
     // Two refs joined, with or without a space, or words beside a ref.
-    for (const words of ["game:f1,game:f2", "game:f1;game:f2", "game:f1 game:f2", "Round 13 vs Sun Valley (game:f6)", "game:f1 McKain side"]) expect(plain(words).plain).toBe(false);
+    for (const words of ["game:f1,game:f2", "game:f1;game:f2", "game:f1 game:f2", "Round 13 vs Sun Valley (game:f6)", "game:f1 McKain side", "round:f2 McKay"]) expect(plain(words).plain).toBe(false);
   });
 });
 
@@ -89,8 +95,9 @@ describe("round 2: plain words that weren't, and words beside a span", () => {
     expect(plainEvent({ event: "game", date: "星期六" }, TODAY).plain).toBe(false);
   });
   it("before 4am, \"tomorrow\" and \"tonight\" are read back, saying why", () => {
-    expect(plainEvent({ event: "tomorrow" }, "2026-12-12", "00:20")).toEqual({ plain: false, why: "Just after midnight, \"tomorrow\" may mean today, Sat 12 Dec, not Sun 13 Dec." });
-    expect(plainEvent({ event: "tonight's training" }, TODAY, "03:59")).toEqual({ plain: false, why: "Just after midnight, \"tonight\" may mean the night just gone, not Thu 10 Dec." });
+    // With the other day it may mean, for the read-back to name what's on it.
+    expect(plainEvent({ event: "tomorrow" }, "2026-12-12", "00:20")).toEqual({ plain: false, why: "Just after midnight, \"tomorrow\" may mean today, Sat 12 Dec, not Sun 13 Dec.", otherDay: "2026-12-12", saidKind: null });
+    expect(plainEvent({ event: "tonight's training" }, TODAY, "03:59")).toEqual({ plain: false, why: "Just after midnight, \"tonight\" may mean the night just gone, not Thu 10 Dec.", otherDay: "2026-12-09", saidKind: "training" });
     expect(plainEvent({ event: "tomorrow's game" }, TODAY, "00:20").plain).toBe(false);
     expect(plainEvent({ event: "tomorrow" }, TODAY, "04:00")).toMatchObject({ plain: true, dayISO: "2026-12-11" });
     expect(plainEvent({ event: "tomorrow" }, TODAY, "23:50")).toMatchObject({ plain: true, dayISO: "2026-12-11" });
@@ -119,7 +126,7 @@ describe("round 2: plain words that weren't, and words beside a span", () => {
 
 describe("round 3: days that may mean another, and spans said in words", () => {
   it("\"next Saturday\" said on another day may mean either Saturday; said on a Saturday, it's the one after", () => {
-    const both = { plain: false, why: "\"Next Saturday\" may mean Sat 12 Dec or Sat 19 Dec.", otherDay: "2026-12-19" };
+    const both = { plain: false, why: "\"Next Saturday\" may mean Sat 12 Dec or Sat 19 Dec.", otherDay: "2026-12-19", saidKind: null };
     expect(plain("next Saturday")).toEqual(both);
     expect(plain("Saturday next")).toEqual(both);
     expect(plainEvent({ event: "next Saturday" }, "2026-12-12")).toMatchObject({ plain: true, dayISO: "2026-12-19" });
@@ -150,6 +157,23 @@ describe("round 3: days that may mean another, and spans said in words", () => {
     expect(spanInWords({ event: "training next week" }, TODAY)).toEqual({ from: "2026-12-14", to: "2026-12-20", what: "training" });
     expect(spanInWords({ event: "this weekend", what: "game" }, TODAY)).toEqual({ from: "2026-12-12", to: "2026-12-13", what: "game" });
     for (const event of ["vs Rovers next week", "every week", "last week", "next Saturday", "the game"]) expect(spanInWords({ event }, TODAY), event).toBeNull();
+  });
+  it("a span with no end day said runs from today to the season's end, or to the day \"until\" names", () => {
+    const season = { seasonEnd: "2027-01-31" };
+    for (const event of ["the rest of the season", "rest of the season", "till the end of the season", "for the remainder of the season"]) {
+      expect(spanInWords({ event }, TODAY, season), event).toMatchObject({ from: TODAY, to: "2027-01-31", what: "" });
+    }
+    expect(spanInWords({ event: "the rest of the season's games" }, TODAY, season)).toMatchObject({ to: "2027-01-31", what: "game" });
+    // With no season stored, the year's end.
+    expect(spanInWords({ event: "the rest of the season" }, TODAY)).toMatchObject({ to: "2026-12-31" });
+    expect(spanInWords({ event: "the rest of the year" }, TODAY, season)).toMatchObject({ to: "2026-12-31" });
+    expect(spanInWords({ event: "until Christmas" }, TODAY)).toMatchObject({ from: TODAY, to: "2026-12-25" });
+    expect(spanInWords({ event: "until Wednesday" }, TODAY)).toEqual({ from: TODAY, to: "2026-12-16", what: "", left: "", why: "\"Until\" may or may not take in Wed 16 Dec itself." });
+    expect(spanInWords({ event: "until next Saturday" }, TODAY).why).toContain("\"Next Saturday\" may mean Sat 12 Dec or Sat 19 Dec.");
+    expect(spanInWords({ event: "until she's better" }, TODAY)).toEqual({ unread: "until she's better" });
+    // A season over, or words that name an event, are the finder's.
+    expect(spanInWords({ event: "the rest of the season" }, TODAY, { seasonEnd: "2026-11-30" })).toBeNull();
+    for (const event of ["Thursday training until 7pm", "the rest of the season vs Rovers", "end of season", "the end of season party"]) expect(spanInWords({ event }, TODAY, season), event).toBeNull();
   });
   it("a day or a week some way off is one event's, not a span", () => {
     const away = ["in two weeks", "the game in two weeks", "in a week", "in a fortnight", "in 3 days", "two weeks from now", "a week away", "training in a week's time"];

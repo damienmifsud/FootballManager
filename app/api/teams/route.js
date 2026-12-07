@@ -6,7 +6,7 @@ import { auth } from "@/auth";
 import { isAdminEmail, isClubAdminEmail } from "@/lib/directory";
 import { defaultFormatForAgeGroup } from "@/lib/planner";
 import { sanitizePlayers } from "@/lib/majestri";
-import { sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo, DEFAULT_FEATURES, sanitizeParentsSee, DEFAULT_PARENTS_SEE, sanitizeSeason, sanitizeStrip, sanitizeSuggestCoaches, teamFeatures, teamParentsSee, getStaff, staffError, friendlyCode } from "@/lib/teamSetup";
+import { sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo, DEFAULT_FEATURES, sanitizeParentsSee, DEFAULT_PARENTS_SEE, sanitizeSeason, sanitizeStrip, sanitizeKit, sanitizeClub, sanitizeSuggestCoaches, teamFeatures, teamParentsSee, getStaff, staffError, friendlyCode } from "@/lib/teamSetup";
 import { sanitizeCompetitions, competitionsError, squadiFeeds, websiteLinksError, sanitizeSeasonName } from "@/lib/competitions";
 import { cleanFill, ourLogoFill } from "@/lib/clubs";
 import { siteUrl } from "@/lib/clubSite";
@@ -187,12 +187,12 @@ const UNREAD = "Couldn't read the club's teams just now, so nothing was saved. T
 
 // GET: every team, flagged by source, including codes/keys (admin-only view)
 // plus the doc-held fields the wizard can edit (division, WhatsApp, features,
-// what parents can see, the season window, the kit the team wears). A team
-// whose document couldn't be read is flagged readFailed, with those fields
-// empty: the wizard won't open its form, which would show them empty and
-// save the empties over the real ones. When the stored teams can't be read,
-// no list at all (503): one without them would leave them out, and show a
-// team Club admin has edited as its env copy.
+// what parents can see, the season window, the club, the kit the team wears
+// and the colours of its two kits). A team whose document couldn't be read is
+// flagged readFailed, with those fields empty: the wizard won't open its form,
+// which would show them empty and save the empties over the real ones. When
+// the stored teams can't be read, no list at all (503): one without them
+// would leave them out, and show a team Club admin has edited as its env copy.
 export async function GET(req) {
   const gate = await requireTeamManager();
   if (gate.error) return NextResponse.json({ error: gate.error }, { status: gate.status });
@@ -232,6 +232,10 @@ export async function GET(req) {
       suggestCoaches: sanitizeSuggestCoaches(doc?.team?.suggestCoaches),
       parentsSee: { ...DEFAULT_PARENTS_SEE, ...(doc?.team?.parentsSee || {}) },
       strip: sanitizeStrip(doc?.team?.strip),
+      // The team's club (a key of lib/clubDirectory.js, or its name as typed)
+      // and the colours of its two kits.
+      club: sanitizeClub(doc?.team?.club),
+      kit: sanitizeKit(doc?.team?.kit),
       // As the team page shows them: a team from before the staff list has its
       // head coach, assistant coach and manager in fields of their own.
       staff: getStaff(doc?.team).map(({ role, name, mobile, email }) => ({ role, name, mobile, email: email || "" })),
@@ -320,7 +324,8 @@ export async function POST(req) {
   // like Squadi-synced games), the season window the training runs inside
   // (the sessions themselves stay unbounded, so moving the season later moves
   // the training with it), the team's feature flags and what parents can see
-  // of match day (defaults when omitted), and the kit the team wears.
+  // of match day (defaults when omitted), its club, the kit the team wears
+  // and the colours of its two kits.
   const players = sanitizePlayers(body.players);
   const sessions = sanitizeTrainingSessions(body.training);
   // Suggest is the super admin's to switch on: a club admin's new team starts without it.
@@ -336,6 +341,9 @@ export async function POST(req) {
     if (team.ageGroup && team.ageGroup !== teamDoc.ageGroup) moveAgeGroup(teamDoc, team.ageGroup);
     const season = sanitizeSeason(body.season);
     if (season) teamDoc.season = season;
+    // The club is the team step's first answer: a team brought back takes it
+    // when one was given. Its kit colours are an extra, and stay as kept.
+    if (sanitizeClub(body.club)) teamDoc.club = sanitizeClub(body.club);
     const sides = sidesOf(team);
     if (sides) teamDoc.sides = sides; else delete teamDoc.sides;
     if (gate.clubAdmin) { teamDoc.features = { ...(teamDoc.features || {}), suggest: false }; teamDoc.suggestCoaches = []; }
@@ -346,6 +354,8 @@ export async function POST(req) {
         name: team.name, ageGroup: team.ageGroup || "",
         // Its ID is another name's with a number on the end: placed for this one (placeTeam).
         ...(!explicit && slug !== asked ? { numberedFor: wholeSlug(name) } : {}),
+        // The club it belongs to, which decides the crest it shows (lib/clubs.js ourCrest).
+        ...(sanitizeClub(body.club) ? { club: sanitizeClub(body.club) } : {}),
         division: String(body.division || "").trim().slice(0, 80),
         whatsapp: String(body.whatsapp || "").trim().slice(0, 200),
         season: sanitizeSeason(body.season),
@@ -358,6 +368,8 @@ export async function POST(req) {
         suggestCoaches: gate.clubAdmin ? [] : sanitizeSuggestCoaches(body.suggestCoaches),
         parentsSee: sanitizeParentsSee(body.parentsSee),
         ...(sanitizeStrip(body.strip) ? { strip: sanitizeStrip(body.strip) } : {}),
+        // The colours of its two kits, when any were chosen.
+        ...(Object.keys(sanitizeKit(body.kit)).length ? { kit: sanitizeKit(body.kit) } : {}),
         ...(sidesOf(team) ? { sides: sidesOf(team) } : {})
       },
       players, fixtures: [], sessions
@@ -430,7 +442,7 @@ export async function PATCH(req) {
 
   // Doc-held fields (shown throughout the dashboard) update in place too.
   let docUpdated = false;
-  if (body.division != null || body.whatsapp != null || body.features != null || body.suggestCoaches != null || body.parentsSee != null || body.strip != null ||
+  if (body.division != null || body.whatsapp != null || body.features != null || body.suggestCoaches != null || body.parentsSee != null || body.strip != null || body.club != null || body.kit != null ||
       body.name != null || body.ageGroup != null || body.logo != null || body.logoFill != null || body.logoSite != null || body.staff != null || body.coachPin != null || body.season !== undefined ||
       body.squadi != null) {
     const doc = await getData(slug);
@@ -464,6 +476,10 @@ export async function PATCH(req) {
       if (body.parentsSee != null) teamDoc.parentsSee = sanitizeParentsSee(overSwitches(teamParentsSee(teamDoc), body.parentsSee));
       // The kit the team wears: "Red" or "Blue"; sent empty, the team has none set.
       if (body.strip != null) { const strip = sanitizeStrip(body.strip); if (strip) teamDoc.strip = strip; else delete teamDoc.strip; }
+      // The team's club; sent empty, the team has none again. The colours of
+      // its two kits are replaced whole; sent with none, it has none chosen.
+      if (body.club != null) { const club = sanitizeClub(body.club); if (club) teamDoc.club = club; else delete teamDoc.club; }
+      if (body.kit != null) { const kit = sanitizeKit(body.kit); if (Object.keys(kit).length) teamDoc.kit = kit; else delete teamDoc.kit; }
       // A new logo when one is sent; "" (removed in the form) goes back to the
       // club's crest. Anything else that isn't a logo leaves the logo alone.
       if (body.logo != null) { const l = sanitizeLogo(body.logo); if (l) teamDoc.logo = l; else if (body.logo === "") { delete teamDoc.logo; teamDoc.logoFill = 1; } }

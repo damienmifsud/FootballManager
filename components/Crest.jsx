@@ -7,9 +7,11 @@
 //
 // The crest always sits beside the club's name in words, so it is decoration
 // to a screen reader: an empty alt on the image, and the initials hidden.
-// Our own crest (`ours`) falls back to the bundled file if the team's uploaded
-// logo fails to load; any other registry crest that fails just leaves its
-// space. Our logo is enlarged in its circle by `fill` (the team's logoFill)
+// Our own crest (`ours`) falls back to `fallback` if the team's uploaded
+// logo fails to load: its club's crest (lib/clubs.js clubCrestOrOurs), which
+// is the bundled file for a team with no club set and so the default here. A
+// team whose club has no artwork passes "", and gets its initials instead.
+// Any other registry crest that fails just leaves its space. Our logo is enlarged in its circle by `fill` (the team's logoFill)
 // inside a frame that keeps the team's ring (lib/clubs.js ourCrestZoom). A drawn logo (`drawn`: found for the club, or chosen by the admin)
 // is fitted inside the circle on white with only a little margin, since it was
 // not made for the circular crop, and enlarged further when the admin chose so
@@ -19,13 +21,18 @@ import { useState } from "react";
 import { OUR_CREST, oppCrestFor, crestFill, ourCrestZoom } from "@/lib/clubs";
 import { initials } from "@/lib/dashboardData";
 
-export default function Crest({ src, name, ours, drawn, fill, className = "mcrest", discClass = "mcrest ph" }) {
+export default function Crest({ src, name, ours, drawn, fill, fallback = OUR_CREST, className = "mcrest", discClass = "mcrest ph" }) {
   const [failed, setFailed] = useState("");
   if (!src || failed === src) return <span className={discClass} aria-hidden="true">{initials(name)}</span>;
   if (drawn) return <img className={className + " drawn"} src={src} alt="" referrerPolicy="no-referrer" loading="lazy" style={crestFill(src)} onError={() => setFailed(src)} />;
   // The bundled crest in place of a logo that won't load is never enlarged.
   const onError = ours
-    ? (e) => { const el = e.currentTarget; if (el.getAttribute("src") !== OUR_CREST) { el.removeAttribute("style"); el.src = OUR_CREST; } else el.style.visibility = "hidden"; }
+    ? (e) => {
+      const el = e.currentTarget;
+      if (!fallback) setFailed(src);
+      else if (el.getAttribute("src") !== fallback) { el.removeAttribute("style"); el.src = fallback; }
+      else el.style.visibility = "hidden";
+    }
     : (e) => { e.currentTarget.style.visibility = "hidden"; };
   const zoom = ours ? ourCrestZoom(fill) : null;
   if (zoom) return <span className={className + " ours framed"}><img src={src} alt="" style={zoom} onError={onError} /></span>;

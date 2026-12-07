@@ -622,3 +622,48 @@ describe("POST /api/team-settings — the team's own logo, its size in the circl
     expect(setData).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /api/team-settings — kit (the colours of the two kits)", () => {
+  it("saves the home and away colours, keeps every other team key and echoes only what was saved", async () => {
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { kit: { home: "sky", away: "navy" } } }));
+    expect(res.status).toBe(200);
+    const [, saved] = setData.mock.calls[0];
+    const original = DATA();
+    expect(saved.team).toEqual({ ...original.team, kit: { home: "sky", away: "navy" } });
+    expectRestUntouched(saved, original);
+    expect(await res.json()).toEqual({ ok: true, team: { kit: { home: "sky", away: "navy" } } });
+  });
+
+  it("takes only colours of the palette: anything else is left out", async () => {
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    for (const [kit, kept] of [[{ home: "teal", away: "navy" }, { away: "navy" }], [{ home: "Red" }, {}], ["sky", {}], [null, {}], [["sky"], {}]]) {
+      setData.mockClear();
+      const res = await POST(fakeRequest({ body: { kit } }));
+      expect(res.status).toBe(200);
+      expect(setData.mock.calls[0][1].team.kit).toEqual(kept);
+    }
+  });
+
+  it("leaves the kit the team wears as it is, and the colours alone when only that is sent", async () => {
+    coachSession();
+    getData.mockResolvedValue({ ...DATA(), team: { ...DATA().team, strip: "Blue", kit: { home: "sky" } } });
+    const { POST } = await loadRoute({ authOn: true });
+    await POST(fakeRequest({ body: { kit: { home: "green", away: "white" } } }));
+    expect(setData.mock.calls[0][1].team).toMatchObject({ strip: "Blue", kit: { home: "green", away: "white" } });
+    setData.mockClear();
+    await POST(fakeRequest({ body: { strip: "Red" } }));
+    expect(setData.mock.calls[0][1].team).toMatchObject({ strip: "Red", kit: { home: "sky" } });
+  });
+
+  it("is a coach's to set, never a parent's", async () => {
+    auth.mockResolvedValue({ user: { email: "mum@a.com" } });
+    membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", teamName: "A", role: "parent", playerId: "p1", playerName: "Sam" }] });
+    teamBySlug.mockResolvedValue({ slug: "a", name: "A" });
+    const { POST } = await loadRoute({ authOn: true });
+    expect((await POST(fakeRequest({ body: { kit: { home: "sky" } } }))).status).toBe(403);
+    expect(setData).not.toHaveBeenCalled();
+  });
+});

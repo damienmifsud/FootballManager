@@ -615,3 +615,60 @@ describe("friendlyCode — a team code made up", () => {
     } finally { spy.mockRestore(); }
   });
 });
+
+import { sanitizeClub, sanitizeKit, teamKits, gameKit, kitLabel } from "@/lib/teamSetup";
+
+describe("a team's club and the colours of its two kits", () => {
+  it("sanitizeClub keeps a directory club as its key, and any other club as typed", () => {
+    expect(sanitizeClub("brisbane-city")).toBe("brisbane-city");
+    expect(sanitizeClub("  Brisbane   City FC ")).toBe("brisbane-city");
+    expect(sanitizeClub("uq fc")).toBe("uqfc");
+    expect(sanitizeClub("  Valley   Wanderers FC ")).toBe("Valley Wanderers FC");
+    expect(sanitizeClub("x".repeat(200))).toHaveLength(80);
+  });
+
+  it("sanitizeClub answers no club for anything that is not a name", () => {
+    for (const v of ["", "   ", null, undefined, 7, ["brisbane-city"], { key: "brisbane-city" }]) expect(sanitizeClub(v)).toBe("");
+  });
+
+  it("sanitizeKit keeps the home and away colours that are in the palette, and drops the rest", () => {
+    expect(sanitizeKit({ home: "sky", away: "navy" })).toEqual({ home: "sky", away: "navy" });
+    expect(sanitizeKit({ home: "sky", away: "teal", third: "red" })).toEqual({ home: "sky" });
+    expect(sanitizeKit({ home: "Sky", away: 7 })).toEqual({});
+    for (const v of [null, undefined, "sky", ["sky", "navy"], 3, {}]) expect(sanitizeKit(v)).toEqual({});
+  });
+
+  it("teamKits: a team that chose no colours has the red home kit and blue away kit it always had", () => {
+    for (const team of [undefined, null, {}, { kit: {} }, { kit: { home: "teal" } }]) {
+      expect(teamKits(team)).toEqual([
+        { strip: "Red", side: "Home", name: "home kit", colour: "red", hex: "#C8102E" },
+        { strip: "Blue", side: "Away", name: "away kit", colour: "blue", hex: "#2857C4" }
+      ]);
+    }
+  });
+
+  it("teamKits: the team's colours, by name and swatch, with the stored strip unchanged", () => {
+    expect(teamKits({ kit: { home: "sky", away: "navy" } })).toEqual([
+      { strip: "Red", side: "Home", name: "home kit", colour: "sky blue", hex: "#6CB4EE" },
+      { strip: "Blue", side: "Away", name: "away kit", colour: "navy", hex: "#14213D" }
+    ]);
+    // One side chosen: the other keeps its old colour and word. Royal blue chosen is said in full.
+    expect(teamKits({ kit: { home: "green" } }).map((k) => k.colour)).toEqual(["green", "blue"]);
+    expect(teamKits({ kit: { away: "blue" } }).map((k) => k.colour)).toEqual(["red", "royal blue"]);
+  });
+
+  it("gameKit says the kit in the team's colours, for the team's usual kit and for a game switched", () => {
+    const team = { strip: "Red", kit: { home: "sky", away: "navy" } };
+    expect(gameKit(team, {})).toEqual({ strip: "Red", side: "Home", name: "home kit", colour: "sky blue", hex: "#6CB4EE", from: "team" });
+    expect(gameKit(team, { strip: "Blue" })).toEqual({ strip: "Blue", side: "Away", name: "away kit", colour: "navy", hex: "#14213D", from: "game" });
+    expect(gameKit({ kit: { home: "sky" } }, {})).toBeNull();
+    expect(gameKit({ strip: "Blue" }, {})).toMatchObject({ colour: "blue", hex: "#2857C4" });
+  });
+
+  it("kitLabel names a kit by its colour, as the old red and blue kits were", () => {
+    expect(kitLabel(gameKit({ strip: "Red" }, {}))).toBe("Red kit");
+    expect(kitLabel(gameKit({ strip: "Red" }, { strip: "Blue" }))).toBe("Blue kit");
+    expect(kitLabel(gameKit({ strip: "Red", kit: { home: "sky" } }, {}))).toBe("Sky blue kit");
+    expect(kitLabel(null)).toBe("");
+  });
+});
