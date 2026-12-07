@@ -17,7 +17,9 @@
 // screen it is on: "dash" (the team hub) or "admin" (Club admin). `onBusy` is
 // told whether a new picture is on its way (being fitted, or fetched from the
 // club's site), in the same update that brings it, so a form can wait for it
-// before saving. A picture that arrives after the picker has gone (its form
+// before saving. `fallback` is the crest the team shows with no logo of its
+// own (its club's, or "" for its initials; lib/clubs.js clubCrestOrOurs), so
+// the preview is what the team will really show. A picture that arrives after the picker has gone (its form
 // closed or swapped) is dropped, never handed to whatever is open by then.
 import { useEffect, useId, useRef, useState } from "react";
 import { FILL_MAX, OUR_CREST, cleanFill } from "@/lib/clubs";
@@ -58,7 +60,7 @@ const CSS = `
 
 // named: the headers of the page it's on (lib/pageView.js), given by a page
 // that knows its own (the dashboard's team settings), for its requests.
-export default function LogoPicker({ value, onChange, onBusy, ui = "dash", name = "", sites = true, disabled = false, named }) {
+export default function LogoPicker({ value, onChange, onBusy, ui = "dash", name = "", sites = true, disabled = false, named, fallback = OUR_CREST }) {
   const c = UI[ui] || UI.dash;
   const logo = value?.logo || "";
   const fill = cleanFill(value?.fill);
@@ -121,8 +123,8 @@ export default function LogoPicker({ value, onChange, onBusy, ui = "dash", name 
     <div className="lp">
       <style>{CSS}</style>
       <div className="lp-row">
-        <Crest src={logo || OUR_CREST} ours fill={logo ? fill : 1} name={name} className="lp-crest lp-lg" discClass="lp-crest lp-lg ph" />
-        <Crest src={logo || OUR_CREST} ours fill={logo ? fill : 1} name={name} className="lp-crest" discClass="lp-crest ph" />
+        <Crest src={logo || fallback} fallback={fallback} ours fill={logo ? fill : 1} name={name} className="lp-crest lp-lg" discClass="lp-crest lp-lg ph" />
+        <Crest src={logo || fallback} fallback={fallback} ours fill={logo ? fill : 1} name={name} className="lp-crest" discClass="lp-crest ph" />
         {logo ? (
           <label className="lp-fill">
             <span>Size in the circle: {Math.round(fill * 100)}%</span>
