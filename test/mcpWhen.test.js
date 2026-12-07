@@ -257,3 +257,132 @@ describe("spans of days", () => {
     expect(() => findRange("last season", today, { season })).toThrow("give its first and last dates");
   });
 });
+
+describe("ordinary words around a day or a span are read, not asked about", () => {
+  // These were all questions ("What is the "this" in "this coming saturday"?",
+  // "Which days are "the next two weeks"?"), though each says plainly which days.
+  it("a day with 'this coming', 'what's happening', 'onwards' or 'inclusive' beside it", () => {
+    expect(findDay("this coming Saturday", today).iso).toBe("2026-12-12");
+    expect(findRange("this coming Saturday", today)).toMatchObject({ from: "2026-12-12", to: "2026-12-12" });
+    expect(findRange("what's happening Saturday", today)).toMatchObject({ from: "2026-12-12", to: "2026-12-12" });
+    expect(findRange("what's on Saturday", today)).toMatchObject({ from: "2026-12-12", to: "2026-12-12" });
+    expect(explicitRange("this coming Saturday", "2026-12-20", today)).toMatchObject({ from: "2026-12-12", to: "2026-12-20" });
+    expect(explicitRange("Saturday 19 Dec onwards", undefined, today)).toMatchObject({ from: "2026-12-19", to: "2027-01-01" });
+    expect(explicitRange("today onwards", undefined, today)).toMatchObject({ from: "2026-12-10", to: "2026-12-23" });
+    expect(explicitRange("Sunday 20 Dec inclusive", undefined, today)).toMatchObject({ from: "2026-12-20" });
+    expect(findRange("Saturday 19 Dec onwards", today)).toMatchObject({ from: "2026-12-19", to: "2027-01-01" });
+    expect(findRange("today onwards", today)).toMatchObject({ from: "2026-12-10", to: "2026-12-23" });
+    // "onwards" says where a span starts: as its end it's a question.
+    expect(() => explicitRange("today", "Sunday onwards", today)).toThrow('"Sunday onwards" says where the span starts, not where it ends. Which is the last day?');
+    // A word that isn't one of these is still asked about.
+    expect(() => findRange("Saturday after school", today)).toThrow('What is the "after"');
+  });
+
+  it("the next two weeks, the next fortnight, this fortnight and the coming week", () => {
+    expect(findRange("the next two weeks", today)).toEqual({ from: "2026-12-10", to: "2026-12-23", label: "the next 2 weeks" });
+    expect(findRange("next three weeks", today)).toMatchObject({ from: "2026-12-10", to: "2026-12-30" });
+    for (const t of ["the next fortnight", "over the next fortnight", "this fortnight"]) {
+      expect(findRange(t, today), t).toEqual({ from: "2026-12-10", to: "2026-12-23", label: "the next 14 days" });
+    }
+    expect(findRange("the coming week", today)).toEqual({ from: "2026-12-10", to: "2026-12-16", label: "the next 7 days" });
+    expect(() => findRange("fortnight", today)).toThrow('Which days are "fortnight"?');
+    expect(() => findRange("the next ten weeks", today)).toThrow('Which days are "the next ten weeks"?');
+  });
+});
+
+describe("a weekend other than this one is that weekend, or a question", () => {
+  // Anything with "weekend" in it was read as this weekend: "the weekend
+  // after next" and "the weekend of the 19th" listed Sat 12 and Sun 13 Dec.
+  it("this, next, after next, and the weekend of a date", () => {
+    for (const t of ["weekend", "the weekend", "this weekend", "what's on this weekend"]) {
+      expect(findRange(t, today), t).toMatchObject({ from: "2026-12-12", to: "2026-12-13" });
+    }
+    expect(findRange("next weekend", today)).toEqual({ from: "2026-12-19", to: "2026-12-20", label: "next weekend" });
+    expect(findRange("the weekend after next", today)).toEqual({ from: "2026-12-26", to: "2026-12-27", label: "the weekend after next (Sat 26 Dec to Sun 27 Dec)" });
+    expect(findRange("the weekend of the 19th", today)).toEqual({ from: "2026-12-19", to: "2026-12-20", label: "Sat 19 Dec to Sun 20 Dec" });
+    expect(findRange("weekend of 20 Dec", today)).toMatchObject({ from: "2026-12-19", to: "2026-12-20" });
+    // On a Sunday, this weekend is what's left of it: today.
+    expect(findRange("the weekend", "2026-12-13")).toMatchObject({ from: "2026-12-13", to: "2026-12-13" });
+    expect(findRange("next weekend", "2026-12-13")).toMatchObject({ from: "2026-12-19", to: "2026-12-20" });
+  });
+
+  it("any other word beside it, or a weekday as 'the weekend of', is a question", () => {
+    expect(() => findRange("this weekend and next", today)).toThrow('Which weekend is "this weekend and next"? Say "this weekend", "next weekend" or "the weekend after next", or give its dates.');
+    expect(() => findRange("the long weekend", today)).toThrow('Which weekend is "the long weekend"?');
+    expect(() => findRange("the weekend of the 16th", today)).toThrow("Wed 16 Dec is a Wednesday. Which weekend: Sat 12 Dec to Sun 13 Dec, or Sat 19 Dec to Sun 20 Dec?");
+    // Last weekend is still the one before this one.
+    expect(findRange("last weekend", today)).toMatchObject({ from: "2026-12-05", to: "2026-12-06" });
+  });
+});
+
+describe("\"the coming weekend\", and \"this coming Thursday\" said on a Thursday", () => {
+  it("the coming or upcoming weekend is this one; said on a weekend, it's asked about", () => {
+    // Each was a question on a weekday.
+    for (const t of ["this coming weekend", "the coming weekend", "the upcoming weekend", "the weekend coming", "weekend coming up"]) {
+      expect(findRange(t, today), t).toEqual({ from: "2026-12-12", to: "2026-12-13", label: "this weekend" });
+      expect(findRange(t, "2026-12-11"), t).toMatchObject({ from: "2026-12-12", to: "2026-12-13" });
+    }
+    // On a Saturday or Sunday it may as well be the next one: both are named.
+    expect(() => findRange("the coming weekend", "2026-12-12")).toThrow('Which weekend is "the coming weekend": this weekend (Sat 12 Dec to Sun 13 Dec) or next weekend (Sat 19 Dec to Sun 20 Dec)?');
+    expect(() => findRange("this coming weekend", "2026-12-13")).toThrow('Which weekend is "this coming weekend": this weekend (today, Sun 13 Dec) or next weekend (Sat 19 Dec to Sun 20 Dec)?');
+    // Each choice reads back.
+    expect(findRange("this weekend", "2026-12-12")).toMatchObject({ from: "2026-12-12", to: "2026-12-13" });
+    expect(findRange("next weekend", "2026-12-12")).toMatchObject({ from: "2026-12-19", to: "2026-12-20" });
+    // Other words beside "weekend" are still asked about.
+    expect(() => findRange("the long weekend coming", today)).toThrow('Which weekend is "the long weekend coming"?');
+  });
+
+  it("'this coming Thursday' on a Thursday is today or a week today: asked, not today", () => {
+    // As a span's start it once took tonight's training too, with no question.
+    expect(findDay("this coming Thursday", today).error).toBe('"this coming thursday" could be today (Thu 10 Dec) or Thu 17 Dec. Which is it?');
+    expect(findDay("coming Thursday", today).error).toBe('"coming thursday" could be today (Thu 10 Dec) or Thu 17 Dec. Which is it?');
+    expect(() => explicitRange("this coming Thursday", "2026-12-24", today)).toThrow('"this coming thursday" could be today (Thu 10 Dec) or Thu 17 Dec. Which is it?');
+    // Either date said with it settles which.
+    expect(findDay("coming Thursday 17 Dec", today).iso).toBe("2026-12-17");
+    expect(findDay("this coming Thursday the 17th", today).iso).toBe("2026-12-17");
+    expect(findDay("coming Thursday 10 Dec", today).iso).toBe("2026-12-10");
+    // "Thursday" and "this Thursday" are today, as before, and on other days
+    // "this coming" is the next one.
+    expect(findDay("this Thursday", today).iso).toBe("2026-12-10");
+    expect(findDay("Thursday", today).iso).toBe("2026-12-10");
+    expect(findDay("this coming Thursday", "2026-12-11").iso).toBe("2026-12-17");
+    expect(findDay("this coming Saturday", today).iso).toBe("2026-12-12");
+  });
+});
+
+describe("\"coming up\" beside \"this weekend\" is this weekend, on a weekend too", () => {
+  it("asks only when \"coming\" is said of the weekend itself", () => {
+    // On Sat 12 and Sun 13 Dec each of these once asked "this weekend or next weekend?".
+    for (const day of ["2026-12-12", "2026-12-13"]) {
+      for (const t of ["what's coming up this weekend", "games coming up this weekend", "upcoming games this weekend", "anything coming up on the weekend"]) {
+        expect(findRange(t, day), `${t} on ${day}`).toMatchObject({ label: "this weekend", from: day });
+      }
+      for (const t of ["the coming weekend", "this coming weekend", "the upcoming weekend", "weekend coming up", "this weekend coming"]) {
+        expect(() => findRange(t, day), `${t} on ${day}`).toThrow(`Which weekend is "${t}": this weekend`);
+      }
+    }
+    // On a weekday it's this weekend, as before.
+    expect(findRange("what's coming up this weekend", today)).toMatchObject({ from: "2026-12-12", to: "2026-12-13" });
+  });
+});
+
+describe("a weekday word after a written date, with another word straight after it", () => {
+  it("is left to be read on its own, as it may be a name's", () => {
+    // "Sun 13 Dec, Sun Valley" once took the second "Sun" as the 13th's weekday.
+    expect(findDay("Sun 13 Dec, Sun Valley", today)).toMatchObject({ iso: "2026-12-13", matched: "sun 13 dec", rest: ", sun valley" });
+    expect(readEventRef("Sun 13 Dec, Sun Valley", today).alts).toMatchObject([{ dayISO: null, whole: ["sun"], askOnly: true, tiedTo: ["sun valley", "valley sun"] }]);
+    // After the date, alone or in brackets, it's still the date's weekday.
+    for (const t of ["13 Dec (Sun)", "13 Dec, Sun", "13 Dec Sun"]) expect(findDay(t, today), t).toMatchObject({ iso: "2026-12-13", rest: "" });
+    expect(findDay("19 Dec (Sun)", today).error).toBe("19 December 2026 is a Saturday, not a Sunday. Which day is it?");
+  });
+  it("a possessive or plural beside a weekday short form ties it to the name as written", () => {
+    // "Sun Valley's game" once tied "sun" only to "sun valleys", which no name holds.
+    for (const t of ["Sun Valley's game", "Sun Valley’s game", "Sun Valleys game"]) {
+      const alt = readEventRef(t, today).alts[0];
+      expect(alt.nameWith, t).toContain("sun valley");
+      expect(alt.tiedTo, t).toContain("sun valley");
+    }
+    // A weekday's own "'s" stays as said: "Saturday's training" is that day's.
+    expect(readEventRef("Saturday's training", today).alts[0].tiedTo).toEqual([]);
+  });
+});
