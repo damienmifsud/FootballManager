@@ -668,6 +668,47 @@ role held there.
 
 A club admin sees the team wizard, the role table and the league link on one page.
 
+### Setting up a team
+
+**Add a team** (on an empty club, **Set up the first team**, with a list of what helps to
+have to hand) walks through the questions in the order they come up, one step at a time.
+Only the name is needed; every other step can be skipped and filled in later with
+**Edit**. The numbered steps at the top go straight to any step, and nothing typed in one
+is lost by moving to another.
+
+1. **Team**: its name, age group (which sets how it plays to begin with, said under the
+   chips), and season (a year, or other dates for a season that crosses the new year).
+2. **Coaches**: the staff list. Everyone given an email here can sign in and coach the
+   team; families see the names and titles. **Coach logins not on the staff list** takes
+   any other coach emails.
+3. **Fixtures**: the link to the team's fixtures page on Squadi, and a row for each
+   other competition (Squadi, Dribl or Majestri), each read back as it is pasted. Draws
+   not out yet are added later with Edit.
+4. **Players and families**: the Majestri export or a pasted list. Parents' emails come
+   with it, so families can sign in.
+5. **Training**: weekly sessions, on the team calendar and every family's subscribed one.
+6. **Extras**: the kit, duties and features, what parents see, the team's logo, and the
+   division and WhatsApp link on the team's home screen. Each starts with a default.
+7. **Check and create**: what the team will be set up with, a **Change** button for each
+   part, and a warning when no coach has an email (nobody could sign in to run it).
+
+Once it is created the page says who can sign in now (the coaches by name, how many
+families), what is still missing, and where everyone signs in, with **Open** for the team.
+Editing a team shows steps 1, 2, 3 and 6, with **Save changes** on each.
+
+Some of it is for the site's owner only, so a club admin never sees it: the team code
+(only used in team-code mode; the server makes one up), the team's ID and where it is
+defined, **Remove**, the calendar link and key, **Suggest** (the AI lineup, which the
+owner pays for), a draw's IDs or Dribl request typed by hand, and what a Dribl link says
+about the opposition's logos (the club logo library, below) and the shape of Dribl's
+answer. The server holds the same lines: a club admin's request can't set a team code
+or calendar key, turn Suggest on or choose who has it, and the team list sent to a club
+admin carries no codes or keys. The coach PIN is set in the team's own Team settings.
+
+Changing a team's age group with Edit changes how it plays too, unless its coach has set a
+format of their own. Re-creating a team that was removed with its data kept brings that
+data back, and the page says so.
+
 The choice is stored in the `team_slug` and `act_as` cookies and re-validated on every
 request: a cookie can only narrow what the person is entitled to, never widen it. The
 home page and every API route resolve the team with the same rule (`resolveTeamSlug` in
@@ -732,8 +773,8 @@ hat's player ids, so there is no second set of checks to keep in step.
   - The file's "Coach" becomes the team's Head coach unless it already has one.
   - Nothing else about a staff member is kept: no date of birth, no gender.
   When creating a team in the wizard, the same rows are offered under Players and
-  parents: **Use them as this team's staff** fills the staff rows under Team identity,
-  which stay editable.
+  families: **Add them to the coaches** fills the staff rows in the Coaches step, which
+  stay editable.
 - **Importing a season's results:** Results tab, **Import results** (coaches only). For a
   season whose draw keeps no scores: Squadi shows every game of a MiniRoos-age season as
   an unconfirmed 0-0, and the sync never takes a season's scores. Paste one game per
@@ -842,12 +883,13 @@ fails closed (no writes, error logged) rather than guessing.
 ### More than one competition
 
 A team often plays something alongside its season: a winter tournament with part of the
-squad, an invitational league on other days. In the `/admin` wizard the **Competitions**
-step holds the season's Squadi IDs (one team, or two: see below) and a row for each
-other competition: a name and its three IDs (or, for a draw on Dribl, its fixtures
-request, or for one on Majestri, its page and your team: see below). A row can be saved
-with just its name while its draw is not
-published yet; the sync leaves it alone until its source is added with Edit.
+squad, an invitational league on other days. In the `/admin` wizard the **Fixtures**
+step holds the main league, which is the season (its link, for one team or two: see
+below), and a row for each other competition: its link and the name the club knows it by
+(its draw is read from the link: see below). A row can be saved with just its name while
+its draw is not published yet; the sync leaves it alone until its link is added with Edit.
+The super admin can also type a draw's three Squadi IDs, or a Dribl fixtures request, by
+hand under **Enter by hand**.
 
 Every sync pulls each draw that has its IDs. A game from another competition is labelled
 with that competition's name wherever its round shows (Results, the match screen, Home,
@@ -862,10 +904,10 @@ For a team defined in `TEAMS`, the same list goes on the team entry:
 **How it is played.** Each competition can have its own match format, since a tournament
 often differs from the season: players a side (4v4 to 11v11), keepers or not, the game
 straight through or in halves, thirds or quarters, and the minutes of each. A competition
-being added is asked for it, starting from the team's own format (Team settings), with a
-read-back in words ("5 a side with a keeper, 2 halves of 15 minutes: 30 minutes in all"),
-and the team is saved only once it is confirmed. One saved before this was asked shows
-"Not set yet" and plans in the team's format until it is given one. Its games then open in
+being added plans in the team's own format (Team settings) until it is given one: under
+its **More options**, **Set its format** starts from the team's format, reads it back in
+words ("5 a side with a keeper, 2 halves of 15 minutes: 30 minutes in all"), and the team
+is saved only once it is confirmed. Its games then open in
 the match day planner in that format (a game's own format, set in the planner, still comes
 first), and Ask gives it with each game to come. The season always plays the team's own
 format. In `TEAMS`: `"format":{"playersOnField":5,"hasGK":true,"periods":2,"gameLength":30}`
@@ -887,7 +929,7 @@ name beside it for a screen reader or on a long press.
 Each draw has the name the club knows it by. A competition's is the name box at the top
 of its row (a link read fills it in only while it is empty, and it can be typed over at
 any time), and its games are labelled with it. The season can have one too, **Season
-name** at the top of the step (for example "FQ Season"): it names the season's draw on
+name** under the main league's **More options** (for example "FQ Season"): it names the season's draw on
 the league page and in the Sync button's report when it could not be fetched, and left
 empty the season is simply "Season". In `TEAMS` it is `"seasonName":"…"` on the team.
 
@@ -940,8 +982,10 @@ away.
 
 The Dribl lookup has not been tried against the real Dribl from the build environment,
 which Dribl turns away. If Dribl's answer is not what the app expects, the box says so,
-naming the fields it found, the link is still kept, and the request can be pasted by
-hand as below.
+naming the fields it found, the link is still kept, and the super admin can paste the
+request by hand as below. A club admin is told only that the link is kept and that the
+site admin can finish connecting it. A Dribl or Majestri link pasted into the main
+league's row is moved to a competition row of its own and read there.
 
 #### A competition whose draw is on Dribl
 
@@ -1091,7 +1135,7 @@ For a team defined in `TEAMS`:
 The season's scores are entered by hand: MiniRoos keeps no results at U8, and Squadi
 shows every one of those games as 0–0. Any other competition can take its scores from its
 draw instead. In the wizard, a competition whose draw is on Squadi, Dribl or Majestri has a
-**Scores from …** switch under its draw: on for a competition being added, off for one
+**Scores from …** switch under its **More options**: on for a competition being added, off for one
 saved before the switch existed, and changed with Edit at any time. With it on:
 
 - A game's score comes in once its result is final: on Squadi, once the competition has
@@ -1149,8 +1193,8 @@ on it leaves the new player out until it is reloaded.
 ### One squad that plays as two teams
 
 Some squads enter the season as two teams and play two games each round. In the
-**Competitions** step, under Season, **Add a second team** gives the season a second
-row; each row then needs a short label (at most 12 characters, and different from the
+**Fixtures** step, under the main league's **More options**, **Add a second team** gives
+the season a second row; each row then needs a short label (at most 12 characters, and different from the
 other), which names that side on every one of its games.
 
 Each sync applies both feeds onto the same squad. A round with a game on each side is a
@@ -1276,7 +1320,7 @@ second one:
 ### The team's own logo
 
 A team shows the club's crest until it has a logo of its own. The coach sets one in
-**Team settings → Club logo**, and an admin in Club admin → the team → **Team identity**:
+**Team settings → Club logo**, and an admin in Club admin → the team → **Edit** → **Extras**:
 
 - **Upload a picture**, or **find it on the club's website**: paste the website, tap
   **Find logos**, and pick the club's logo from what the page offers, read the same careful

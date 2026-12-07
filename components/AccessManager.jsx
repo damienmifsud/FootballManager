@@ -114,7 +114,7 @@ export default function AccessManager({ adminEmail, scope = "super" }) {
           lost by looking something up; it also tells this page when the team
           list changes so the override form's team menu stays current. */}
       <div className={"adm-sect" + (showing("teams") ? "" : " off")}>
-        <TeamWizard onTeamsChanged={superAdmin ? load : undefined} />
+        <TeamWizard scope={scope} onTeamsChanged={superAdmin ? load : undefined} />
       </div>
 
       {showing("people") && <PeopleDirectory onChanged={load} />}
@@ -224,7 +224,7 @@ export default function AccessManager({ adminEmail, scope = "super" }) {
         <span className="adm-lc-ic" aria-hidden="true"><Trophy size={18} /></span>
         <span className="adm-lc-body">
           <span className="adm-lc-title">League page</span>
-          <span className="adm-lc-sub">The Squadi draw and ladder, its filter setup and fixture sync</span>
+          <span className="adm-lc-sub">{superAdmin ? "The Squadi draw and ladder, its filter setup and fixture sync" : "The open team's draw and ladder"}</span>
         </span>
         <ChevronRight className="chev" size={18} aria-hidden="true" />
       </Link>}

@@ -189,6 +189,46 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-actions{display:flex;gap:8px;margin-top:20px;}
 .adm-actions .adm-btn{flex:1;}
 .adm-foot{font-size:12px;color:var(--muted);text-align:center;padding-top:4px;}
+/* the wizard's steps: numbered pills, the one showing filled in */
+.adm-stepnav{margin-top:12px;}
+.adm-progress{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:6px;}
+.adm-steps{list-style:none;margin:0;padding:0;display:flex;gap:6px;flex-wrap:wrap;}
+.adm-steps button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:999px;
+  padding:5px 10px 5px 5px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;min-height:32px;}
+.adm-steps button .n{width:22px;height:22px;border-radius:50%;background:var(--soft);color:var(--muted);display:inline-flex;align-items:center;
+  justify-content:center;font-size:11px;font-weight:800;}
+.adm-steps button[aria-current="step"]{background:var(--pitch);border-color:var(--pitch);color:#fff;}
+.adm-steps button[aria-current="step"] .n{background:#fff;color:var(--pitch);}
+.adm-steps button:focus-visible,.adm-more-t:focus-visible{outline:2px solid var(--pitch);outline-offset:2px;}
+.adm-step-t:focus{outline:none;}
+.adm-gap{margin-top:16px;}
+.warn-text{color:var(--amber-strong);}
+.adm-step .adm-note.warn-text{color:var(--amber-strong);}
+/* a fold inside a step, for what most setups leave alone */
+.adm-more{margin-top:10px;}
+.adm-more-t{display:inline-flex;align-items:center;gap:4px;}
+.adm-more-t .chev{transition:transform .15s;}
+.adm-more-t[aria-expanded="true"] .chev{transform:rotate(90deg);}
+.adm-more-body{padding:4px 0 4px 12px;border-left:2px solid var(--line);margin-top:4px;}
+/* a part of the Extras step */
+.adm-sub{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);}
+.adm-sub:first-of-type{border-top:none;padding-top:0;}
+.adm-sub-t{font-size:13px;font-weight:800;margin:0 0 8px;}
+/* the last step: what the team will be set up with */
+.adm-check{margin:0;}
+.adm-check-row{display:grid;grid-template-columns:88px 1fr auto;gap:8px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px;}
+.adm-check-row:last-child{border-bottom:none;}
+.adm-check-row dt{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding-top:2px;}
+.adm-check-row dd{margin:0;min-width:0;overflow-wrap:anywhere;font-weight:700;}
+.adm-check-row dd .sub{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:2px;}
+.adm-check-row dd .line{display:block;}
+.adm-check-row dd .warn-text{display:inline-flex;gap:4px;align-items:baseline;font-weight:700;}
+/* the new team's panel */
+.adm-done:focus{outline:none;}
+.adm-done-t{display:flex;align-items:center;gap:6px;font-size:15px;font-weight:800;}
+.adm-ready{margin:8px 0 0;padding-left:18px;line-height:1.5;}
+.adm-ready li{margin-top:4px;}
+.adm-first .adm-list{margin-top:8px;}
 /* people: one card per person; the head is the button that opens it */
 .adm-people-count{margin:-4px 2px;}
 .adm-people-foot{margin:0 2px;}
