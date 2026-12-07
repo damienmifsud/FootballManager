@@ -18,7 +18,7 @@ import {
   playerFullName, timeWindow, twinOf, sideOf, teamSides, sideName, inSideOrder
 } from "@/lib/dashboardData";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
-import { saveQueue, giveUpAfter } from "@/lib/saveQueue";
+import { saveQueue, giveUpAfter, SAVE_TIMEOUT_MS } from "@/lib/saveQueue";
 import { changedKeys, undoChanges } from "@/lib/protect";
 import { apiFetch, answerTeam, headersFor } from "@/lib/pageView";
 import { parsePlayerImport, mergeImportedPlayers, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
@@ -29,7 +29,7 @@ import { seasonICS } from "@/lib/ics";
 // Competitions (a team's draws beyond its season): labels, list order and
 // what counts toward the season. On a line of its own so the long import
 // above is not a meeting point for every change to this file.
-import { competitionOf, countsForSeason, roundLabel, hasSeveralDraws, byKickOff, competitionSquad, inSquad, playersFor, nextFixtureFor, squadSaveNote, SQUAD_NEEDS_SOMEONE } from "@/lib/dashboardData";
+import { competitionOf, countsForSeason, roundLabel, hasSeveralDraws, byKickOff, competitionSquad, inSquad, playersFor, nextFixtureFor, squadSaveNote, SQUAD_NEEDS_SOMEONE, SQUAD_STILL_SAVING } from "@/lib/dashboardData";
 import { fieldOf, sharedGround, roundShort } from "@/lib/dashboardData";
 import { roundNameText, roundTag } from "@/lib/rounds";
 import {
@@ -3455,13 +3455,16 @@ function SeasonCard({ team, patchLocal }) {
 // so a player another coach has put in or taken out since this page was
 // opened stays as they left them. One write per competition is in flight at
 // a time: switches flipped meanwhile wait and go together next, in the order
-// they were flipped. If a write fails, or has had no answer in the time any
-// save is given (giveUpAfter in lib/saveQueue.js), the list goes back to what
-// is stored, anything waiting is dropped with it, and the reason is said under
-// that competition. The writes and what was said about them are the page's
-// (`saves`), not the card's: Team settings left and opened again while a write
-// is out joins it rather than sending a second beside it, and the card on
-// screen says how it went.
+// they were flipped. If a write fails, the list goes back to what is stored,
+// anything waiting is dropped with it, and the reason is said under that
+// competition. A write with no answer in the time a save is given
+// (SAVE_TIMEOUT_MS in lib/saveQueue.js) is waited for, never given up on: the
+// server may still be making it, and a write sent beside it could land first
+// and then be undone by it. The card says it is still waiting, and switches
+// flipped meanwhile wait with it. The writes and what was said about them are
+// the page's (`saves`), not the card's: Team settings left and opened again
+// while a write is out joins it rather than sending a second beside it, and
+// the card on screen says how it went.
 //
 // A team with no players has nobody to pick: the card says to add them first
 // rather than offer a switch that can only stay on.
@@ -3523,17 +3526,19 @@ function CompetitionSquadsCard({ data, patchLocal, saves }) {
       const changes = w.changes;
       const asked = w.want; // what the card shows with these switches flipped
       w.changes = [];
+      // Slow to answer: said, and waited for (never given up on, which would
+      // send the next switches beside a write the server may still make).
+      const slow = setTimeout(() => say(comp, { text: SQUAD_STILL_SAVING, error: false, reload: false, waiting: true, at: w.at }), SAVE_TIMEOUT_MS);
       try {
-        // Given up on, as every save is, if no answer comes: one on a line
-        // that has stalled would hold this competition's switches back.
-        const res = await giveUpAfter((signal) => fetchJson("/api/competition-squad", { comp, changes }, { named, signal }));
+        const res = await fetchJson("/api/competition-squad", { comp, changes }, { named });
         w.stored = res && "playerIds" in res ? res.playerIds : asked;
-        // With newer switches waiting, their own answer is the one to show and to explain.
+        // With newer switches waiting, their own answer is the one to show
+        // and to explain; this one has come, so the card is no longer waiting on it.
         if (!w.changes.length) {
           setSquad(comp, w.stored);
           const note = squadSaveNote(asked, w.stored, known(), { onTeam: res?.onTeam, emptied: !!res?.emptied });
           say(comp, note && { ...note, at: w.at });
-        }
+        } else if (saves.said[comp]?.waiting) say(comp, null);
       } catch (e) {
         w.changes = [];
         setSquad(comp, w.stored);
@@ -3542,6 +3547,8 @@ function CompetitionSquadsCard({ data, patchLocal, saves }) {
         // coach, and Reload puts both right.
         const stale = e?.status === 409 && !!e.said;
         say(comp, { text: stale ? e.message : saveErrorText(e), error: true, reload: stale, at: w.at });
+      } finally {
+        clearTimeout(slow);
       }
     }
     w.busy = false;
@@ -3554,9 +3561,11 @@ function CompetitionSquadsCard({ data, patchLocal, saves }) {
     w.changes.push(change);
     w.want = shows;
     w.at = at;
-    // Nobody picked is everyone: said at the tap, not a round trip later.
+    // Nobody picked is everyone: said at the tap, not a round trip later. A
+    // write still waited for stays said, under the row tapped now.
     const nobody = Array.isArray(shows) && !shows.length;
-    say(comp, nobody ? { text: SQUAD_NEEDS_SOMEONE, error: false, reload: false, at: null } : null);
+    const waiting = w.busy && saves.said[comp]?.waiting ? { ...saves.said[comp], at } : null;
+    say(comp, nobody ? { text: SQUAD_NEEDS_SOMEONE, error: false, reload: false, at: null } : waiting);
     setSquad(comp, shows);
     if (!w.busy) send(comp);
   };
@@ -3664,28 +3673,30 @@ function ParentsSeeCard({ team, patchLocal, queueFor }) {
 // nothing), so an answer landing meanwhile never rewrites it under the cursor;
 // until then the box shows the value as it stands, an answer's included. On
 // blur or Enter the typed value is clamped to the same bounds the server
-// applies and sent, unless it is the number the coach began typing over.
-// Leaving the box without typing sends nothing, and so does clearing it,
-// which keeps the value as it is.
+// applies and sent, unless the card already stands at it by then. Whatever
+// was on the screen when the typing began, a number typed is the coach's
+// word: typed again after its save failed, it goes again. Leaving the box
+// without typing sends nothing, and so does clearing it, which keeps the
+// value as it is.
 function FormatNumber({ value, min, max, onCommit }) {
   const [draft, setDraft] = useState(null); // the text typed, else null
-  const typedOver = useRef(null); // the value shown when the coach began typing
+  const typed = useRef(false); // typed in since coming into the box
   const commit = (e) => {
-    const over = typedOver.current;
-    typedOver.current = null;
+    const was = typed.current;
+    typed.current = false;
     setDraft(null);
-    if (over === null) return; // nothing typed
+    if (!was) return; // nothing typed
     const raw = e.target.value.trim();
     if (raw === "") return;
     const n = Math.round(Number(raw));
     if (!Number.isFinite(n)) return;
     const clamped = Math.min(max, Math.max(min, n));
-    if (clamped !== over && clamped !== value) onCommit(clamped);
+    if (clamped !== value) onCommit(clamped);
   };
   return (
     <input className="inp" type="number" min={min} max={max} step={1}
       value={draft ?? value}
-      onChange={(e) => { if (typedOver.current === null) typedOver.current = value; setDraft(e.target.value); }}
+      onChange={(e) => { typed.current = true; setDraft(e.target.value); }}
       onBlur={commit}
       onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }} />
   );
@@ -3702,8 +3713,8 @@ function FormatNumber({ value, min, max, onCommit }) {
 // since this page loaded stays as they left it. A change made while one is out
 // is the coach's newest word: it stays on the screen whatever that save's
 // answer says, and goes next, with the fields of a save that failed under it
-// (all but a shape that a size or keeper change made since has put off the
-// card: fieldsThen). The answer is the whole format as stored. An answer, or
+// (all but a shape that a size or keeper change made since has no room for:
+// fieldsThen). The answer is the whole format as stored. An answer, or
 // a failure, is shown only when nothing newer is waiting, so a choice never
 // springs back under the coach's thumb and "Saved" is never said over a change
 // still to be sent. A failure puts back the last format the server kept.
@@ -3737,9 +3748,11 @@ function formatSaveQueue(patchLocal, named) {
         // A shape picked for a size the team no longer plays (another coach
         // has changed it) isn't kept: the team's own stays, and the card says
         // so rather than "Saved". A size or keeper change the coach has made
-        // since puts that shape away, and the word with it.
+        // since, to one with no room for that shape, puts it away, and the
+        // word with it. One with room leaves the word: the shape still wasn't
+        // saved, and the coach may want it.
         if ("formation" in fields) q.shape = mf.formation === fields.formation ? "" : fields.formation;
-        else if ("playersOnField" in fields || "hasGK" in fields) q.shape = "";
+        else if (("playersOnField" in fields || "hasGK" in fields) && q.shape && !fits(q.shape, outfieldOf(mf))) q.shape = "";
         if (!q.pending) {
           q.newest = null;
           const shape = q.shape;
@@ -3795,12 +3808,15 @@ const shapeNote = (shape, mf) => (fits(shape, outfieldOf(mf))
   ? "That shape wasn't saved: the team's size changed at the same time. Pick one below."
   : `That shape doesn't fit ${formatSize(mf)}, which is what the team now plays. Pick one below.`);
 // The fields to send: `newer` over `older`. A shape in `older` followed by a
-// size or keeper change in `newer` that put it off the card (`shown`, the
-// format the card shows with both made) isn't sent: the card shows the shape
-// the team gets for the new size, which the server gives it without one.
+// size or keeper change in `newer` with no room for it (in `shown`, the format
+// the card shows with both made) isn't sent: the card shows the shape the
+// team gets for the new size, which the server gives it without one. A shape
+// the new size has room for still goes, even where the card shows another
+// (an answer put it off the card while it waited, the team being another size
+// then): it is the coach's choice, and the answer shows it kept.
 function fieldsThen(older, newer, shown) {
   const all = { ...older, ...newer };
-  if ("formation" in older && !("formation" in newer) && ("playersOnField" in newer || "hasGK" in newer) && older.formation !== shown.formation) delete all.formation;
+  if ("formation" in older && !("formation" in newer) && ("playersOnField" in newer || "hasGK" in newer) && !fits(older.formation, outfieldOf(shown))) delete all.formation;
   return all;
 }
 // The fields still to be sent, over a format as stored, with its shape as the

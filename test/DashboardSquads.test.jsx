@@ -583,24 +583,72 @@ describe("Settings — competition squads", () => {
     nothingSaid("Winterfest");
   });
 
-  it("a save that never answers is given up on, as every save is: the squad goes back, the card says so, and the next switch goes", async () => {
+  it("a save slow to answer is waited for, not given up on: the card says so, and a switch flipped meanwhile waits for it", async () => {
+    // Given up on, the write could still be made by the server after the
+    // next one, and undo it: so nothing goes beside it, however long it takes.
+    const gates = [];
     const data = makeData({ competitionSquads: { cwinter: ["p1", "p2", "p3"] } });
     const route = squadRoute(data);
-    let first = true;
-    await coachSettings(data, { save: (body) => { if (first) { first = false; return new Promise(() => {}); } return route(body); } });
+    await coachSettings(data, { save: (body) => new Promise((r) => gates.push(r)).then(() => route(body)) });
     await screen.findByText("Competition squads");
-    // The test's clock runs the time limit.
+    const WAITING = "Still waiting for the server. Keep this page open.";
+    // The test's clock runs the time a save is given.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      fireEvent.click(sw(inSquadSw("Alex Smith", "Winterfest")));
+      await waitFor(() => expect(savesSent()).toHaveLength(1));
+      await act(async () => { vi.advanceTimersByTime(14_000); });
+      nothingSaid("Winterfest");
+      await act(async () => { vi.advanceTimersByTime(1_000); });
+      await waitFor(() => expect(saidAs("status", "Winterfest")).toBe(WAITING));
+      expect(saidAs("alert", "Winterfest")).toBeNull();
+      expect(lineUnder(rowOf(inSquadSw("Alex Smith", "Winterfest")))).toBeTruthy();
+      // Shown as the coach left it, not put back.
+      expect(winterSwitches()).toEqual([true, false, true]);
+      // Milo is switched out: it waits, and the card still says it is waiting, under his row now.
+      fireEvent.click(sw(inSquadSw("Milo Park", "Winterfest")));
+      await act(async () => { vi.advanceTimersByTime(60_000); });
+      expect(savesSent()).toHaveLength(1);
+      expect(winterSwitches()).toEqual([true, false, false]);
+      expect(saidAs("status", "Winterfest")).toBe(WAITING);
+      expect(lineUnder(rowOf(inSquadSw("Milo Park", "Winterfest")))).toBeTruthy();
+      // The answer comes at last: the card is no longer waiting on it, and Milo's switch goes.
+      await act(async () => { gates[0](); });
+      await waitFor(() => expect(savesSent()).toHaveLength(2));
+      expect(savesSent()[1]).toEqual(switched(player("p3", false)));
+      await waitFor(() => expect(saidAs("status", "Winterfest")).toBeNull());
+      await act(async () => { gates[1](); });
+      await waitFor(() => expect(route.squads).toEqual({ cwinter: ["p1"] }));
+      await act(async () => {});
+      nothingSaid("Winterfest");
+      expect(winterSwitches()).toEqual([true, false, false]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Team settings left and opened again while a slow save is waited for: the card drawn then says so too", async () => {
+    const gates = [];
+    const data = makeData({ competitionSquads: { cwinter: ["p1", "p2", "p3"] } });
+    const route = squadRoute(data);
+    await coachSettings(data, { save: (body) => new Promise((r) => gates.push(r)).then(() => route(body)) });
+    await screen.findByText("Competition squads");
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
     try {
       fireEvent.click(sw(inSquadSw("Alex Smith", "Winterfest")));
       await waitFor(() => expect(savesSent()).toHaveLength(1));
       await act(async () => { vi.advanceTimersByTime(15_000); });
-      await waitFor(() => expect(saidAs("alert", "Winterfest")).toBe("Couldn't save — try again."));
-      expect(winterSwitches()).toEqual([true, true, true]);
-      fireEvent.click(sw(inSquadSw("Milo Park", "Winterfest")));
-      await waitFor(() => expect(savesSent()).toHaveLength(2));
-      expect(savesSent()[1]).toEqual(switched(player("p3", false)));
-      await waitFor(() => expect(route.squads).toEqual({ cwinter: ["p1", "p2"] }));
+      await waitFor(() => expect(saidAs("status", "Winterfest")).toBe("Still waiting for the server. Keep this page open."));
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+      await waitFor(() => expect(screen.queryByText("Competition squads")).toBeNull());
+      await openSettings();
+      await screen.findByText("Competition squads");
+      expect(saidAs("status", "Winterfest")).toBe("Still waiting for the server. Keep this page open.");
+      await act(async () => { gates[0](); });
+      await waitFor(() => expect(route.squads).toEqual({ cwinter: ["p1", "p3"] }));
+      await act(async () => {});
+      nothingSaid("Winterfest");
+      expect(winterSwitches()).toEqual([true, false, true]);
     } finally {
       vi.useRealTimers();
     }
