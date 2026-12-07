@@ -1350,6 +1350,34 @@ describe("what round 2's checks found that was serious", () => {
     await saves(p, "set_availability", { replies: [{ player: "मीना", event: "game:f1", status: "out", reason: "Away" }] }, ["u8:f1.p1"]);
   });
 
+  it("H29: Arabic and Hebrew names are found without their optional marks, and a parent's own child found only by surname, beside another child of that name, is not picked unsaid", async () => {
+    const doc = U8();
+    doc.players = [...doc.players,
+      { id: "p4", name: "أحمد", number: 11, parentEmails: [] },
+      { id: "p5", name: "آدم", number: 12, parentEmails: [] },
+      { id: "p6", name: "שָׂרָה", number: 13, parentEmails: [] },
+      { id: "p7", name: "が子", number: 14, parentEmails: [] },
+      { id: "p8", name: "か子", number: 15, parentEmails: [] }];
+    const h = await setup({ email: "coach@example.com", docs: { u8: doc } });
+    const one = (player, id) => saves(h, "set_duty", { action: "assign", duty: "fruit", player, event: "game:f1" }, [`u8:f1.fruit=${id}`]);
+    await one("احمد", "p4");
+    await one("ادم", "p5");
+    await one("שרה", "p6");
+    await one("が子", "p7");
+    await one("か子", "p8");
+    // Ava J., surname Jackson, beside another family's Jackson P.
+    const jj = U8();
+    jj.players = [{ ...jj.players[0], name: "Ava J.", surname: "Jackson" }, ...jj.players.slice(1), { id: "p6", name: "Jackson P.", number: 8, parentEmails: [] }];
+    const mum = await setup({ docs: { u8: jj } });
+    await asks(mum, "set_availability", { replies: [{ player: "Jackson", event: "game:f1", status: "out", reason: "Sick" }] }, "You can only answer for your own child on that team: Ava J. \"Jackson\" is closer to another player's name");
+    await asks(mum, "set_availability", { replies: [{ player: "Ava and Jackson", event: "game:f1", status: "out", reason: "Sick" }] }, "You can only answer");
+    await saves(mum, "set_availability", { replies: [{ player: "Ava", event: "game:f1", status: "out", reason: "Sick" }] }, ["u8:f1.p1"]);
+    // Their own child by surname, with no one else of that name, still is.
+    const lone = U8();
+    lone.players = [{ ...lone.players[0], name: "Ava J.", surname: "Jackson" }, ...lone.players.slice(1)];
+    await saves(await setup({ docs: { u8: lone } }), "set_availability", { replies: [{ player: "Jackson", event: "game:f1", status: "out", reason: "Sick" }] }, ["u8:f1.p1"]);
+  });
+
   it("H8: a copied line missing only its note's closing bracket is read back by the ref in it, and without one by the game it names", async () => {
     const split = () => { const d = U8(); d.fixtures = d.fixtures.map((f) => (f.id === "f3" ? { ...f, dateISO: "2026-12-20" } : f)); return { u8: d }; };
     const r = await asks(await setup({ docs: split() }), "set_availability", reply("Round 10, McKain vs Tigers, Sun 20 Dec 9:30am (one reply covers this and McKay vs Lions, Sat 19 Dec 8:30am (ref game:f3)"), "Not saved yet.");
