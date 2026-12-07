@@ -7,9 +7,10 @@ import { SQUAD_OUT_OF_DATE } from "@/lib/dashboardData";
 // each competition's squad (lib/competitions.js). GET is open to every member
 // and lists the team's competitions, each with its squad or null for everyone.
 // POST is the coach hat's alone in account mode (any code holder in legacy
-// mode), refused while a super admin is viewing as someone, takes one
-// competition's squad at a time and replaces just that entry on a freshly
-// read document. The route sits on the REAL lib/viewer, lib/hats and
+// mode), refused while a super admin is viewing as someone, and changes one
+// competition's squad at a time, on a freshly read document: either the
+// switches a coach flipped, put over the squad as stored, or (from a page
+// before switches, and the assistants) the whole squad, replacing it. The route sits on the REAL lib/viewer, lib/hats and
 // lib/competitions; AUTH_ON is module-load state, so each test re-imports it.
 const { auth, getData, setData, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(),
@@ -91,6 +92,11 @@ const twoTeamCoach = () => session("coach@a.com", [{ teamSlug: "a", role: "coach
 
 const post = (POST, body, extra = {}) => POST(fakeRequest({ body, ...extra }));
 const pick = (playerIds, comp = "cwinter") => ({ comp, playerIds });
+// A save of switches, as the squads card sends it.
+const flip = (...changes) => ({ comp: "cwinter", changes });
+const on = (id) => ({ player: id, in: true });
+const off = (id) => ({ player: id, in: false });
+const ALL = ["p1", "p2", "p3"];
 
 // Everything but squads must come back byte-identical.
 function expectRestUntouched(saved, original) {
@@ -261,7 +267,12 @@ describe("POST /api/competition-squad — validation", () => {
       { comp: "cwinter", playerIds: "p1" }, { comp: "cwinter", playerIds: "everyone" }, { comp: "cwinter", playerIds: 0 }, { comp: "cwinter", playerIds: true },
       { comp: "cwinter", playerIds: { p1: true } }, { comp: "cwinter", playerIds: { length: 1, 0: "p1" } },
       [{ comp: "cwinter", playerIds: ["p1"] }],
-      { team: { name: "X" }, players: [], fixtures: [], competitionSquads: { cwinter: ["p1"] } }
+      { team: { name: "X" }, players: [], fixtures: [], competitionSquads: { cwinter: ["p1"] } },
+      // Switches: a list of at least one and at most 200, and never with a whole squad beside them.
+      { comp: "cwinter", changes: [] }, { comp: "cwinter", changes: null }, { comp: "cwinter", changes: { player: "p1", in: true } },
+      { comp: "cwinter", changes: "p1" }, { comp: "cwinter", changes: Array.from({ length: 201 }, () => on("p1")) },
+      { comp: "cwinter", changes: [on("p1")], playerIds: ["p1"] }, { comp: "cwinter", changes: [on("p1")], playerIds: null },
+      { changes: [on("p1")] }, { comp: "", changes: [on("p1")] }
     ];
     for (const body of bodies) {
       const res = await post(POST, body);
@@ -605,5 +616,126 @@ describe("POST /api/competition-squad — narrow write", () => {
     setData.mockRejectedValue(new Error("store down"));
     const { POST } = await loadRoute({ authOn: true });
     await expect(post(POST, pick(["p1"]))).rejects.toThrow("store down");
+  });
+});
+
+describe("POST /api/competition-squad — switches", () => {
+  it("puts in and takes out only the players switched, over the squad as stored, and says who is on the team", async () => {
+    coachSession();
+    const before = DATA({ competitionSquads: { cwinter: ["p1", "p2"], cprem: ["p3"] } });
+    getData.mockResolvedValue(before);
+    const { POST } = await loadRoute({ authOn: true });
+    const { SQUAD_CHANGES_MAX } = await import("@/lib/competitions");
+    const res = await post(POST, flip(off("p2"), on("p3")));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, comp: "cwinter", playerIds: ["p1", "p3"], onTeam: ALL });
+    const saved = setData.mock.calls[0][1];
+    expect(saved.competitionSquads).toEqual({ cwinter: ["p1", "p3"], cprem: ["p3"] });
+    expectRestUntouched(saved, before);
+    expect("changes" in saved).toBe(false);
+    // The stored document that was read is not edited in place.
+    expect(before.competitionSquads).toEqual({ cwinter: ["p1", "p2"], cprem: ["p3"] });
+    expect(SQUAD_CHANGES_MAX).toBe(200);
+  });
+
+  it("a page opened before another coach changed the squad keeps that coach's picks", async () => {
+    // The page showed Sam alone. Since, another coach has put Ava and Kim in.
+    coachSession();
+    getData.mockResolvedValue(DATA({ competitionSquads: { cwinter: ["p1", "p2", "p3"] } }));
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await post(POST, flip(off("p1")));
+    expect((await res.json()).playerIds).toEqual(["p2", "p3"]);
+    expect(setData.mock.calls[0][1].competitionSquads).toEqual({ cwinter: ["p2", "p3"] });
+  });
+
+  it("Everyone on removes the entry; Everyone off keeps a squad already picked, or starts one with every player", async () => {
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    getData.mockResolvedValue(DATA({ competitionSquads: { cwinter: ["p1"], cprem: ["p3"] } }));
+    expect(await (await post(POST, flip({ everyone: true }))).json()).toEqual({ ok: true, comp: "cwinter", playerIds: null, onTeam: ALL });
+    expect(setData.mock.calls[0][1].competitionSquads).toEqual({ cprem: ["p3"] });
+    // Another coach picked Sam since this page, showing everyone, was opened: turning Everyone off keeps their squad.
+    expect((await (await post(POST, flip({ everyone: false }))).json()).playerIds).toEqual(["p1"]);
+    expect(setData.mock.calls[1][1].competitionSquads).toEqual({ cwinter: ["p1"], cprem: ["p3"] });
+    getData.mockResolvedValue(DATA());
+    expect((await (await post(POST, flip({ everyone: false }))).json()).playerIds).toEqual(ALL);
+    expect(setData.mock.calls[2][1].competitionSquads).toEqual({ cwinter: ALL });
+  });
+
+  it("with everyone in, a player taken out leaves the rest in; one put in changes nothing", async () => {
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    expect((await (await post(POST, flip(off("p2")))).json()).playerIds).toEqual(["p1", "p3"]);
+    expect(setData.mock.calls[0][1].competitionSquads).toEqual({ cwinter: ["p1", "p3"] });
+    expect((await (await post(POST, flip(on("p2")))).json()).playerIds).toBeNull();
+    expect(setData.mock.calls[1][1].competitionSquads).toEqual({});
+  });
+
+  it("taking the last player out is everyone, and the answer says a switch emptied it", async () => {
+    coachSession();
+    getData.mockResolvedValue(DATA({ competitionSquads: { cwinter: ["p2"], cprem: ["p3"] } }));
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await post(POST, flip(off("p2")));
+    expect(await res.json()).toEqual({ ok: true, comp: "cwinter", playerIds: null, onTeam: ALL, emptied: true });
+    expect(setData.mock.calls[0][1].competitionSquads).toEqual({ cprem: ["p3"] });
+  });
+
+  it("passes over a player who is not on the team, and refuses switches that put in only such players, keeping the squad as stored", async () => {
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    getData.mockResolvedValue(DATA({ competitionSquads: { cwinter: ["p1"] } }));
+    // Taking out a player who has left the team does no harm.
+    expect(await (await post(POST, flip(off("gone")))).json()).toEqual({ ok: true, comp: "cwinter", playerIds: ["p1"], onTeam: ALL });
+    // With one player on the team among them, the rest are passed over.
+    expect((await (await post(POST, flip(on("gone"), on("p3")))).json()).playerIds).toEqual(["p1", "p3"]);
+    setData.mockClear();
+    // Only players who have left put in: a page opened before they left (or before the players were cleared and added again).
+    for (const body of [flip(on("gone")), flip(on("gone"), off("also-gone")), flip({ everyone: true }, on("gone"))]) {
+      const res = await post(POST, body);
+      expect(res.status, JSON.stringify(body)).toBe(409);
+      expect(await res.json()).toEqual({ error: SQUAD_OUT_OF_DATE });
+    }
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("a stored squad nobody on the team is in any more starts again with the player put in", async () => {
+    coachSession();
+    getData.mockResolvedValue(DATA({ competitionSquads: { cwinter: ["gone", "also-gone"] } }));
+    const { POST } = await loadRoute({ authOn: true });
+    expect((await (await post(POST, flip(on("p2")))).json()).playerIds).toEqual(["p2"]);
+    expect(setData.mock.calls[0][1].competitionSquads).toEqual({ cwinter: ["p2"] });
+  });
+
+  it("who may save, and for which competition, is settled first, as for a whole squad", async () => {
+    parentSession();
+    const { POST } = await loadRoute({ authOn: true });
+    expect((await post(POST, flip(off("p1")))).status).toBe(403);
+    coachSession();
+    const res = await post(POST, { comp: "cnope", changes: [off("p1")] });
+    expect([res.status, (await res.json()).error]).toEqual([400, "That competition is not one of this team's."]);
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing but squads, and keeps a reply that landed after the page was opened", async () => {
+    coachSession();
+    const fresh = DATA({ competitionSquads: { cwinter: ["p1", "p3"] } });
+    const rsvp = { status: "in", by: "Dad", at: 1720000000000 };
+    fresh.fixtures[1].availability.p3 = rsvp;
+    getData.mockResolvedValue(fresh);
+    const { POST } = await loadRoute({ authOn: true });
+    expect((await post(POST, { ...flip(on("p2")), team: { name: "Stale" }, players: [], competitionSquads: { cprem: ["p1"] } })).status).toBe(200);
+    const saved = setData.mock.calls[0][1];
+    expect(saved.competitionSquads).toEqual({ cwinter: ["p1", "p2", "p3"] });
+    expect(saved.fixtures[1].availability.p3).toEqual(rsvp);
+    expectRestUntouched(saved, fresh);
+  });
+
+  it("legacy team-code mode: any code holder's switches are put over the squad as stored", async () => {
+    teamFromCookieHeader.mockReturnValue(TEAM("a"));
+    getData.mockResolvedValue(DATA({ competitionSquads: { cwinter: ["p1"] } }));
+    const { POST } = await loadRoute({ authOn: false });
+    const res = await post(POST, flip(on("p3")), { headers: { cookie: "site_auth=code" } });
+    expect(res.status).toBe(200);
+    expect(setData.mock.calls[0][1].competitionSquads).toEqual({ cwinter: ["p1", "p3"] });
   });
 });

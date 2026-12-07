@@ -506,8 +506,11 @@ export default function TeamWizard({ onTeamsChanged }) {
     if (t.readFailed) return;
     setCreated(null); setFormErr(""); setEditSlug(t.slug);
     ownLogo.current = t.hasLogo ? "loading" : "none";
+    // A team with no age group stored (one set in the environment) opens with
+    // none picked: the form sends only what changed, so a U8 shown by default
+    // could never be saved by picking it.
     showForm({
-      name: t.name, ageGroup: t.ageGroup || "U8", password: t.password, strip: t.strip || "",
+      name: t.name, ageGroup: t.ageGroup || "", password: t.password, strip: t.strip || "",
       coachEmails: (t.coachEmails || []).join(", "),
       division: t.division || "", whatsapp: t.whatsapp || "", season: seasonForEdit(t.season),
       squadi: seasonFeedsForEdit(t.squadi), seasonName: t.seasonName || "",

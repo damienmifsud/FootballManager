@@ -124,10 +124,10 @@ describe("a save the hub sends after it has been left by Back", () => {
     route = (url, method) => {
       if (url === "/api/competition-squad" && method === "GET") return Promise.resolve(answer({ competitions: [{ id: "cprem", name: "Premier" }] }));
       if (url === "/api/competition-squad" && method === "POST") {
-        const { playerIds } = calls.at(-1).body;
+        // Everyone off puts both in; Bella's switch then takes her out.
         return sent("POST", url).length === 1
-          ? new Promise((r) => { first = () => r(answer({ ok: true, playerIds })); })
-          : Promise.resolve(answer({ ok: true, playerIds }));
+          ? new Promise((r) => { first = () => r(answer({ ok: true, playerIds: ["pb1", "pb2"], onTeam: ["pb1", "pb2"] })); })
+          : Promise.resolve(answer({ ok: true, playerIds: ["pb2"], onTeam: ["pb1", "pb2"] }));
       }
       return undefined;
     };
@@ -142,7 +142,7 @@ describe("a save the hub sends after it has been left by Back", () => {
     first();
     await waitFor(() => expect(sent("POST", "/api/competition-squad")).toHaveLength(2));
     const [, pick] = sent("POST", "/api/competition-squad");
-    expect(pick.body.playerIds).toEqual(["pb2"]);
+    expect(pick.body).toEqual({ comp: "cprem", changes: [{ player: "pb1", in: false }] });
     expect([pick.team, pick.role]).toEqual(["team-b", "coach"]);
   });
 

@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vites
 import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react";
 import App from "@/components/Dashboard";
 import { isoLocal, fmtDate } from "@/lib/dashboardData";
+import { teamRules, sanitizeRules, applyRuleChanges, DEFAULT_RULES, sanitizeMatchFormat } from "@/lib/teamSetup";
 import { signOut } from "next-auth/react";
 
 // The Viewing-as sheet's Sign out calls Auth.js's signOut; under test it just records the call.
@@ -772,11 +773,31 @@ describe("App — coach edit-save (fixture)", () => {
 // Echo-style stub for the narrow settings routes: /api/team-settings and
 // /api/player-coach answer like the real handlers (sanitised body echoed
 // back); everything else stays "not found" as in the default harness.
-const stubNarrowRoutes = () => {
+// The settings route's stand-in answers as /api/team-settings does: the
+// settings sent; for a page's rule changes, the rules once they are made to
+// the team's as stored; and for the match format's fields, the whole format
+// once they are put over the stored one. The stored team is the page's own
+// unless a test gives another: another coach's changes the page hasn't seen.
+const stubNarrowRoutes = (serverTeam = makeData().team) => {
+  let stored = JSON.parse(JSON.stringify(serverTeam));
   fetch.mockImplementation((url, init) => {
     const u = String(url);
     const body = init?.body ? JSON.parse(init.body) : {};
-    if (u.includes("/api/team-settings")) return Promise.resolve({ ok: true, json: async () => ({ ok: true, team: body }) });
+    if (u.includes("/api/team-settings")) {
+      const { ruleChanges, ...team } = body;
+      let full = false;
+      if (Array.isArray(ruleChanges)) {
+        const applied = applyRuleChanges(teamRules(stored), ruleChanges);
+        stored = { ...stored, rules: sanitizeRules(applied.rules) };
+        team.rules = stored.rules;
+        full = applied.full;
+      }
+      if (body.matchFormat) {
+        stored = { ...stored, matchFormat: sanitizeMatchFormat({ ...(stored.matchFormat || {}), ...body.matchFormat }, stored.ageGroup) };
+        team.matchFormat = stored.matchFormat;
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ ok: true, team, ...(full ? { rulesFull: true } : {}) }) });
+    }
     if (u.includes("/api/player-coach")) {
       return Promise.resolve({ ok: true, json: async () => ({ ok: true, playerId: body.playerId, coach: { ratings: body.ratings || { GK: null, DEF: null, MID: null, FWD: null }, note: body.note || "" } }) });
     }
@@ -1414,14 +1435,34 @@ describe("Settings — match format autosave", () => {
     // Home shape chips now list the four-outfield presets.
     expect(screen.getByRole("button", { name: "1-2-1" }).className).toContain("act");
     expect(screen.getByRole("button", { name: /^2-2/ })).toBeTruthy();
-    // Keeper off keeps five on the pitch and moves to a five-outfield shape.
+    // Keeper off keeps five on the pitch and moves to a five-outfield shape:
+    // the two fields it changes are what is sent.
     fireEvent.click(screen.getByRole("switch", { name: "Keeper" }));
     const lastBody = () => JSON.parse(fetch.mock.calls.filter((c) => String(c[0]).includes("/api/team-settings")).at(-1)[1].body);
-    await waitFor(() => expect(lastBody().matchFormat).toMatchObject({ playersOnField: 5, hasGK: false, formation: "2-2-1" }), { timeout: 2500 });
+    await waitFor(() => expect(lastBody().matchFormat).toEqual({ hasGK: false, formation: "2-2-1" }), { timeout: 2500 });
+    expect(screen.getByRole("button", { name: "5v5" }).className).toContain("act");
     // 6v6 (the over-35s format) comes with a keeper and five outfield.
     fireEvent.click(screen.getByRole("button", { name: "6v6" }));
     await waitFor(() => expect(lastBody().matchFormat).toMatchObject({ playersOnField: 6, hasGK: true, formation: "2-2-1" }), { timeout: 2500 });
     expect(screen.getByRole("button", { name: "6v6" }).className).toContain("act");
+  });
+
+  it("a page opened earlier sends only the field changed, and shows another coach's game length once saved", async () => {
+    // Another coach has made the games 50 minutes since this page loaded (40).
+    stubNarrowRoutes({ ...makeData().team, matchFormat: { gameLength: 50, periods: 2, playersOnField: 7, hasGK: true, formation: "2-3-1", subInterval: 10 } });
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    const length = () => screen.getByText("Game length (minutes)").closest(".field").querySelector("input").value;
+    await screen.findByText("Match format");
+    expect(length()).toBe("40");
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy(), { timeout: 2500 });
+    expect(bodyOf("/api/team-settings")).toEqual({ matchFormat: { periods: 4 } });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(length()).toBe("50");
+    expect(screen.getByRole("button", { name: "4 quarters" }).className).toContain("sel");
   });
 
   it("tapping a home-shape chip saves the new formation", async () => {
@@ -1443,14 +1484,22 @@ describe("Settings — match format autosave", () => {
 describe("Settings — match format, a choice made while a save is out", () => {
   // gates: one per save, to answer or fail it. kept: what the stand-in server
   // keeps, in the order the saves are answered. read: answers the page has read.
-  let gates, kept, read;
+  // The stand-in keeps the format as the real route does: the fields a save
+  // sends, over the format it keeps (at first the U8 team's own), answered
+  // whole. answer(differ) keeps something else, as a server could.
+  let gates, kept, read, server;
   const holdSaves = () => {
-    gates = []; kept = []; read = 0;
+    gates = []; kept = []; read = 0; server = sanitizeMatchFormat({}, "U8");
     fetch.mockImplementation((url, init) => {
       if (!String(url).includes("/api/team-settings")) return Promise.resolve({ ok: false, json: async () => ({}) });
       const body = JSON.parse(init.body);
       return new Promise((resolve) => gates.push({
-        answer: (team = body) => { kept.push(team.matchFormat); resolve({ ok: true, json: async () => { read += 1; return { ok: true, team }; } }); },
+        answer: (differ = (mf) => mf) => {
+          server = differ(sanitizeMatchFormat({ ...server, ...body.matchFormat }, "U8"));
+          kept.push(server);
+          const team = { matchFormat: server };
+          resolve({ ok: true, json: async () => { read += 1; return { ok: true, team }; } });
+        },
         fail: () => resolve({ ok: false, status: 500, json: async () => { read += 1; return {}; } })
       }));
     });
@@ -1482,18 +1531,20 @@ describe("Settings — match format, a choice made while a save is out", () => {
     expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
   };
 
-  it("the answer leaves the newer choice on the screen, says nothing yet, and the newer choice goes next with both in it", async () => {
+  it("the answer leaves the newer choice on the screen, says nothing yet, and the newer choice goes next, alone", async () => {
     await twoChoices();
     // Not sent while the first is out, even once its own half second is up.
     await pause(700);
     expect(sent()).toHaveLength(1);
-    expect(sent()[0]).toMatchObject({ playersOnField: 9, periods: 2 });
+    expect(sent()[0]).toMatchObject({ playersOnField: 9, hasGK: true });
+    expect(sent()[0].periods).toBeUndefined();
     await act(async () => { gates[0].answer(); });
     // The 9v9 answer still says 2 halves: the screen keeps 4 quarters, and "Saved" waits for it.
     await waitFor(() => expect(sent()).toHaveLength(2));
     expect([lit("9v9"), lit("4 quarters"), lit("2 halves")]).toEqual([true, true, false]);
     expect(screen.queryByText("Saved")).toBeNull();
-    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 4 });
+    // The server has 9v9: only the change made since goes.
+    expect(sent()[1]).toEqual({ periods: 4 });
     await act(async () => { gates[1].answer(); });
     expect(await screen.findByText("Saved")).toBeTruthy();
     expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
@@ -1508,7 +1559,7 @@ describe("Settings — match format, a choice made while a save is out", () => {
     expect(sent()).toHaveLength(1);
     expect(screen.queryByText("Saved")).toBeNull();
     await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
-    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 4 });
+    expect(sent()[1]).toEqual({ periods: 4 });
   });
 
   it("a save that fails with a newer choice waiting says nothing and undoes nothing: the newer choice is tried", async () => {
@@ -1541,7 +1592,7 @@ describe("Settings — match format, a choice made while a save is out", () => {
     expect(sent()).toHaveLength(1);
     await act(async () => { gates[0].answer(); });
     await waitFor(() => expect(sent()).toHaveLength(2));
-    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 4 });
+    expect(sent()[1]).toEqual({ periods: 4 });
     await act(async () => { gates[1].answer(); });
     await answered(2);
     // Back in Team settings, the card shows what was saved: the page's own copy, not the card's.
@@ -1573,8 +1624,8 @@ describe("Settings — match format, a choice made while a save is out", () => {
     await answered(1);
     expect(screen.queryByText("Saved")).toBeNull();
     await waitFor(() => expect(sent()).toHaveLength(2));
-    // 4 quarters was overtaken by 3 thirds before it went: only the newest goes, carrying 9v9.
-    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 3 });
+    // 4 quarters was overtaken by 3 thirds before it went: only the newest goes.
+    expect(sent()[1]).toEqual({ periods: 3 });
     await act(async () => { gates[1].answer(); });
     await answered(2);
     expect(await screen.findByText("Saved")).toBeTruthy();
@@ -1613,7 +1664,7 @@ describe("Settings — match format, a choice made while a save is out", () => {
     await openFormat();
     fireEvent.click(screen.getByRole("button", { name: "9v9" }));
     await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
-    await act(async () => { gates[0].answer({ matchFormat: { ...sent()[0], periods: 4 } }); });
+    await act(async () => { gates[0].answer((mf) => ({ ...mf, periods: 4 })); });
     expect(await screen.findByText("Saved")).toBeTruthy();
     expect([lit("9v9"), lit("4 quarters"), lit("2 halves")]).toEqual([true, true, false]);
   });
@@ -1624,12 +1675,20 @@ describe("Settings — match format, a choice made while a save is out", () => {
     await pause(700);
     await act(async () => { gates[0].answer(); });
     await waitFor(() => expect(sent()).toHaveLength(2));
-    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 3 });
+    expect(sent()[1]).toEqual({ periods: 3 });
     await act(async () => { gates[1].answer(); });
     await answered(2);
     await pause(700);
     expect(sent()).toHaveLength(2);
     expect([lit("9v9"), lit("3 thirds")]).toEqual([true, true]);
+  });
+
+  it("a save that fails with a newer choice waiting sends its fields with that one", async () => {
+    await twoChoices();
+    await pause(700);
+    await act(async () => { gates[0].fail(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toMatchObject({ playersOnField: 9, hasGK: true, periods: 4 });
   });
 
   it("one choice whose save fails goes back to the format the card opened with, and says so", async () => {
@@ -1660,7 +1719,7 @@ describe("Settings — lineup rules", () => {
     expect(screen.queryByRole("button", { name: /Delete rule/ })).toBeNull();
   });
 
-  it("adds a custom rule with Enter and POSTs the full ordered list", async () => {
+  it("adds a custom rule with Enter and sends it alone, as a change", async () => {
     stubNarrowRoutes();
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
@@ -1671,9 +1730,9 @@ describe("Settings — lineup rules", () => {
     fireEvent.change(inp, { target: { value: "No twins on together" } });
     fireEvent.keyDown(inp, { key: "Enter" });
     await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy());
-    const { rules } = bodyOf("/api/team-settings");
-    expect(rules.map((r) => r.id).slice(0, 6)).toEqual(["bi-period", "bi-gk-break", "bi-rating-zero", "bi-weak-wide", "bi-no-double-bench", "bi-sticky-positions"]);
-    expect(rules[6]).toMatchObject({ text: "No twins on together", builtin: false });
+    const body = bodyOf("/api/team-settings");
+    expect(body.rules).toBeUndefined();
+    expect(body.ruleChanges).toEqual([{ add: { id: expect.stringMatching(/^r_/), text: "No twins on together", builtin: false, createdAt: expect.any(Number) } }]);
     // Rendered as rule 7 with a delete button; the input has closed.
     expect(await screen.findByText("No twins on together")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Delete rule: No twins on together" })).toBeTruthy();
@@ -1690,9 +1749,39 @@ describe("Settings — lineup rules", () => {
     expect(sw.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(sw);
     await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy());
-    const { rules } = bodyOf("/api/team-settings");
-    expect(rules.find((r) => r.id === "bi-gk-break").off).toBe(true);
+    expect(bodyOf("/api/team-settings")).toEqual({ ruleChanges: [{ id: "bi-gk-break", off: true }] });
     await waitFor(() => expect(screen.getByRole("switch", { name: "Keeper changes only at the break" }).getAttribute("aria-checked")).toBe("false"));
+  });
+
+  it("a page opened earlier keeps the rule another coach added since, and shows it once saved", async () => {
+    // Another coach has added a rule and switched one off since this page loaded.
+    const theirs = { ...makeData().team, rules: [...DEFAULT_RULES.map((r) => (r.id === "bi-rating-zero" ? { ...r, off: true } : r)), { id: "r_twins", text: "Twins never on together", builtin: false }] };
+    stubNarrowRoutes(theirs);
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    fireEvent.click(await screen.findByRole("switch", { name: "Keeper changes only at the break" }));
+    expect(await screen.findByText("Twins never on together")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Nobody plays a spot they're rated 0 in" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("switch", { name: "Keeper changes only at the break" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("a rule dragged onto another is sent as where it now is: before the rule after it", async () => {
+    const two = [{ id: "r_a", text: "Rule A", builtin: false }, { id: "r_b", text: "Rule B", builtin: false }];
+    const team = { ...makeData().team, rules: [...DEFAULT_RULES, ...two] };
+    stubNarrowRoutes(team);
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team })) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    const row = (text) => screen.getByText(text).closest(".rule");
+    await screen.findByText("Rule B");
+    fireEvent.dragStart(row("Rule B"));
+    fireEvent.drop(row("Everyone available plays in every half"));
+    await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy());
+    expect(bodyOf("/api/team-settings")).toEqual({ ruleChanges: [{ move: "r_b", before: "bi-period" }] });
+    await waitFor(() => expect([...document.querySelectorAll(".rule")].map((r) => r.querySelector("span:not(.n)")?.textContent)[0]).toBe("Rule B"));
   });
 });
 

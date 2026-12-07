@@ -652,6 +652,25 @@ describe("staff — teams from before the staff list, and the most a team can ha
     expect(setData.mock.calls[0][1].team.staff.map((s) => s.name)).toEqual(coaches(20).map((s) => s.name));
   });
 
+  it("keeps a staff member's photo and email when the name was stored with a stray space", async () => {
+    stored();
+    getData.mockImplementation(async (slug) => (slug === "wiz-b" ? { team: { name: "Wiz B", staff: [
+      { role: "Head coach", name: "Byron Smith ", mobile: "", email: "byron@club.com", photo: "data:image/jpeg;base64,PIC" },
+      { role: "Manager", name: " Alex", mobile: "", email: "", photo: "data:image/jpeg;base64,ALEX" }
+    ] }, players: [] } : null));
+    const { PATCH } = await asAdmin();
+    // Alex's email added; Byron's row back as it was listed, from a client that sends no emails.
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", staff: [
+      { role: "Head coach", name: "Byron Smith ", mobile: "" },
+      { role: "Manager", name: " Alex", mobile: "", email: "alex@club.com" }
+    ] } }));
+    expect(res.status).toBe(200);
+    expect(setData.mock.calls[0][1].team.staff).toEqual([
+      { role: "Head coach", name: "Byron Smith", mobile: "", email: "byron@club.com", photo: "data:image/jpeg;base64,PIC" },
+      { role: "Manager", name: "Alex", mobile: "", email: "alex@club.com", photo: "data:image/jpeg;base64,ALEX" }
+    ]);
+  });
+
   it("refuses more than twenty, saying so, and saves nothing", async () => {
     stored();
     getData.mockImplementation(async (slug) => (slug === "wiz-b" ? { team: { name: "Wiz B", staff: coaches(3) }, players: [] } : null));

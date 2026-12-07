@@ -533,6 +533,17 @@ describe("TeamWizard — editing a team", () => {
     await waitFor(() => expect(calls).toEqual([{ method: "PATCH", body: { slug: "u8-white", rotateCalendarKey: true } }]));
   });
 
+  it("a team with no age group stored opens with none picked, and picking one saves it", async () => {
+    teams = [U8, { ...ENV, ageGroup: "" }];
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Edit Env Team" }));
+    expect(step("Age group").getByRole("button", { name: "U8" }).getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(step("Age group").getByRole("button", { name: "U8" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0].body).toEqual({ changedOnly: true, slug: "env-team", ageGroup: "U8" });
+  });
+
   it("stops offering staff rows at twenty", async () => {
     const coaches = Array.from({ length: 16 }, (_, k) => ({ role: "Coach", name: `Coach ${k + 1}`, mobile: "", email: "" }));
     teams = [{ ...U8, staff: coaches }, ENV];

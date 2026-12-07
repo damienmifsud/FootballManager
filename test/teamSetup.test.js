@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   DEFAULT_FEATURES, teamFeatures, sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo,
-  STAFF_MAX, staffError, getStaff,
+  STAFF_MAX, staffError, getStaff, applyRuleChanges, MAX_RULES,
   DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, teamParentsSee, sanitizeParentsSee,
   BUILTIN_RULES, DEFAULT_RULES, teamRules, sanitizeRules,
   sanitizeCoachFields, formationFits, sanitizeMatchFormat,
@@ -54,6 +54,47 @@ describe("sanitizeStaff", () => {
     const out = sanitizeStaff([blank, blank, ...named]);
     expect(STAFF_MAX).toBe(20);
     expect(out.map((s) => s.name)).toEqual(named.map((s) => s.name));
+  });
+});
+
+describe("applyRuleChanges", () => {
+  const rules = () => [
+    { id: "bi-period", text: "x", builtin: true },
+    { id: "r_a", text: "A", builtin: false },
+    { id: "r_b", text: "B", builtin: false, off: true },
+    { id: "r_c", text: "C", builtin: false }
+  ];
+  const ids = (r) => r.rules.map((x) => x.id);
+
+  it("makes each change to the rules given, in order, and each can be made twice to the same effect", () => {
+    const once = applyRuleChanges(rules(), [{ move: "r_c", before: "r_a" }, { id: "r_b", off: false }, { id: "r_a", off: true }]);
+    expect(ids(once)).toEqual(["bi-period", "r_c", "r_a", "r_b"]);
+    expect(once.rules.find((r) => r.id === "r_b").off).toBeUndefined();
+    expect(once.rules.find((r) => r.id === "r_a").off).toBe(true);
+    const twice = applyRuleChanges(once.rules, [{ move: "r_c", before: "r_a" }, { id: "r_b", off: false }, { id: "r_a", off: true }]);
+    expect(twice.rules).toEqual(once.rules);
+    expect(ids(applyRuleChanges(rules(), [{ move: "r_a", before: null }]))).toEqual(["bi-period", "r_b", "r_c", "r_a"]);
+  });
+
+  it("adds once, never deletes a built-in, and leaves out changes to rules that have gone", () => {
+    const add = { add: { id: "r_d", text: "D", createdAt: 5 } };
+    const out = applyRuleChanges(rules(), [add, add, { remove: "bi-period" }, { remove: "r_a" }, { id: "r_zz", off: true }, { move: "r_c", before: "r_zz" }]);
+    expect(out.rules).toEqual([
+      { id: "bi-period", text: "x", builtin: true },
+      { id: "r_b", text: "B", builtin: false, off: true },
+      { id: "r_c", text: "C", builtin: false },
+      { id: "r_d", text: "D", builtin: false, createdAt: 5 }
+    ]);
+    expect(out.full).toBe(false);
+    expect(applyRuleChanges(rules(), "junk").rules).toEqual(rules());
+  });
+
+  it("leaves out an add with no room for it, and says so", () => {
+    const many = Array.from({ length: MAX_RULES }, (_, i) => ({ id: "r_" + i, text: "R" + i, builtin: false }));
+    const out = applyRuleChanges(many, [{ add: { id: "r_new", text: "New" } }, { id: "r_0", off: true }]);
+    expect(out.full).toBe(true);
+    expect(out.rules).toHaveLength(MAX_RULES);
+    expect(out.rules[0].off).toBe(true);
   });
 });
 

@@ -3201,7 +3201,7 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
         <KitCard team={data.team} patchLocal={patchLocal} />
         <ParentsSeeCard team={data.team} patchLocal={patchLocal} queueFor={queueFor} />
         <MatchFormatCards team={data.team} saves={formatSaves} />
-        <LineupRulesCard team={data.team} patchLocal={patchLocal} />
+        <LineupRulesCard team={data.team} patchLocal={patchLocal} queueFor={queueFor} />
         <CompetitionSquadsCard data={data} patchLocal={patchLocal} />
       </>}
 
@@ -3441,30 +3441,35 @@ function SeasonCard({ team, patchLocal }) {
 // through the narrow route, optimistic and reverted on failure, like the cards
 // above. A team with no other competition has no card.
 //
-// A coach ticks several players off in a row, and every write carries the
-// whole squad, so two in flight at once could land in the wrong order and
-// leave the older pick stored. One write per competition is in flight at a
-// time: a change made meanwhile waits and goes next with the newest pick. If
-// a write fails, the list goes back to what is stored, anything waiting is
-// dropped with it, and the reason is said under that competition.
+// A write carries the switches flipped, not the whole squad: the server puts
+// them over the squad as stored (applySquadChanges in lib/competitions.js),
+// so a player another coach has put in or taken out since this page was
+// opened stays as they left them. One write per competition is in flight at
+// a time: switches flipped meanwhile wait and go together next, in the order
+// they were flipped. If a write fails, the list goes back to what is stored,
+// anything waiting is dropped with it, and the reason is said under that
+// competition.
 //
 // A team with no players has nobody to pick: the card says to add them first
 // rather than offer a switch that can only stay on.
 //
-// What is stored is not always the pick that was sent, and the card does not
-// go back to it without a word (squadSaveNote in lib/dashboardData.js): a
-// squad with nobody left in it is everyone again; a player who has since left
-// the team is left out, by name; and a pick the server refuses because it
-// knows none of its players (this page was opened before the team's players
-// changed) is not saved at all. The last two come from a page that is out of
-// date, so they offer Reload. The line sits under the row that was tapped,
-// where the coach is looking, however long the list is; a tap on Everyone, or
-// one that puts the rows away, has it under the Everyone row.
+// What is stored is not always what the card showed, and it shows what is
+// stored. Another coach's changes since this page was opened show without a
+// word, as on the other cards; the rest is said (squadSaveNote in
+// lib/dashboardData.js): a squad with nobody left in it is everyone again; a
+// squad put back to everyone elsewhere is said to have been; and a player who
+// has since left the team is left out, by name. That last comes from a page
+// that is out of date, so it offers Reload, as does a save the server refuses
+// because every player it puts in has left the team (or the team's players
+// were cleared and added again), which is not saved at all. The line sits
+// under the row that was tapped, where the coach is looking, however long the
+// list is; a tap on Everyone, or one that puts the rows away, has it under the
+// Everyone row.
 function CompetitionSquadsCard({ data, patchLocal }) {
   const named = useContext(PageNamed);
   const [comps, setComps] = useState(null); // [{ id, name }] once loaded
   const [said, setSaid] = useState({}); // competition id -> { text, error, reload, at } about its last save; at: the player whose row was tapped
-  const writes = useRef({}); // competition id -> { busy, waiting, want, stored, at }
+  const writes = useRef({}); // competition id -> { busy, changes, want, stored, at }
   useEffect(() => {
     let cancelled = false;
     apiFetch("/api/competition-squad", { cache: "no-store" }, named)
@@ -3490,40 +3495,43 @@ function CompetitionSquadsCard({ data, patchLocal }) {
   const send = async (comp) => {
     const w = writes.current[comp];
     w.busy = true;
-    while (w.waiting) {
-      w.waiting = false;
-      const asked = w.want;
+    while (w.changes.length) {
+      const changes = w.changes;
+      const asked = w.want; // what the card shows with these switches flipped
+      w.changes = [];
       try {
-        const res = await fetchJson("/api/competition-squad", { comp, playerIds: asked }, { named });
+        const res = await fetchJson("/api/competition-squad", { comp, changes }, { named });
         w.stored = res && "playerIds" in res ? res.playerIds : asked;
-        // With a newer pick waiting, its own answer is the one to show and to explain.
-        if (!w.waiting) {
+        // With newer switches waiting, their own answer is the one to show and to explain.
+        if (!w.changes.length) {
           setSquad(comp, w.stored);
-          const note = squadSaveNote(asked, w.stored, players);
+          const note = squadSaveNote(asked, w.stored, players, { onTeam: res?.onTeam, emptied: !!res?.emptied });
           say(comp, note && { ...note, at: w.at });
         }
       } catch (e) {
-        w.waiting = false;
+        w.changes = [];
         setSquad(comp, w.stored);
-        // The route's two 409s (the team's players have changed; no team is chosen any
-        // more) each carry a sentence for the coach, and Reload puts both right.
+        // The route's two 409s (the players switched in have all left the
+        // team; no team is chosen any more) each carry a sentence for the
+        // coach, and Reload puts both right.
         const stale = e?.status === 409 && !!e.said;
         say(comp, { text: stale ? e.message : saveErrorText(e), error: true, reload: stale, at: w.at });
       }
     }
     w.busy = false;
   };
-  // playerIds: the squad's ids, or null for everyone. at: the player whose switch was tapped (none for Everyone).
-  const save = (comp, playerIds, at = null) => {
-    const w = writes.current[comp] || (writes.current[comp] = { busy: false, waiting: false, want: null, stored: null, at: null });
+  // change: the switch flipped, as the route takes it ({ everyone } or { player, in }).
+  // shows: the squad's ids with it flipped, or null for everyone. at: the player whose switch was tapped (none for Everyone).
+  const save = (comp, change, shows, at = null) => {
+    const w = writes.current[comp] || (writes.current[comp] = { busy: false, changes: [], want: null, stored: null, at: null });
     if (!w.busy) w.stored = squadIn(comp);
-    w.want = playerIds;
+    w.changes.push(change);
+    w.want = shows;
     w.at = at;
-    w.waiting = true;
-    // Nobody picked is everyone, whatever the answer: said at the tap, not a round trip later.
-    const nobody = Array.isArray(playerIds) && !playerIds.length;
+    // Nobody picked is everyone: said at the tap, not a round trip later.
+    const nobody = Array.isArray(shows) && !shows.length;
     say(comp, nobody ? { text: SQUAD_NEEDS_SOMEONE, error: false, reload: false, at: null } : null);
-    setSquad(comp, playerIds);
+    setSquad(comp, shows);
     if (!w.busy) send(comp);
   };
   return (
@@ -3537,7 +3545,10 @@ function CompetitionSquadsCard({ data, patchLocal }) {
       )}
       {players.length > 0 && comps.map((c) => {
         const picked = squadIn(c.id);
-        const toggle = (p) => save(c.id, players.filter((x) => (x.id === p.id ? !picked.includes(x.id) : picked.includes(x.id))).map((x) => x.id), p.id);
+        const toggle = (p) => {
+          const on = !picked.includes(p.id);
+          save(c.id, { player: p.id, in: on }, players.filter((x) => (x.id === p.id ? on : picked.includes(x.id))).map((x) => x.id), p.id);
+        };
         const note = said[c.id];
         const line = note && (
           <div className="sq-said">
@@ -3554,7 +3565,7 @@ function CompetitionSquadsCard({ data, patchLocal }) {
             </div>
             <div className="swrow">
               <span style={{ flex: 1, fontSize: 13.5 }}>Everyone</span>
-              <Switch on={!picked} label={`Everyone is in the ${c.name} squad`} onClick={() => save(c.id, picked ? null : players.map((p) => p.id))} />
+              <Switch on={!picked} label={`Everyone is in the ${c.name} squad`} onClick={() => save(c.id, { everyone: !!picked }, picked ? null : players.map((p) => p.id))} />
             </div>
             {picked && <div className="note">Switch off anyone who isn't going.</div>}
             {!underRow && line}
@@ -3654,9 +3665,12 @@ function FormatNumber({ value, min, max, onCommit }) {
 // The saves are queued by the page (formatSaveQueue), not the card: Team
 // settings can be left and opened again with a save still out, and the card
 // drawn then starts from the newest choice, joins the same queue and hears
-// its answers. One save is out at a time. A change made while one is out is
-// the coach's newest word: it stays on the screen whatever that save's answer
-// says, and goes next, carrying the whole format. An answer, or a failure, is
+// its answers. One save is out at a time, carrying only the fields changed:
+// the server keeps the others as stored, so a field another coach has changed
+// since this page loaded stays as they left it. A change made while one is out
+// is the coach's newest word: it stays on the screen whatever that save's
+// answer says, and goes next, with the fields of a save that failed under it.
+// The answer is the whole format as stored. An answer, or a failure, is
 // shown only when nothing newer is waiting, so a choice never springs back
 // under the coach's thumb and "Saved" is never said over a change still to be
 // sent. A failure puts back the last format the server kept. Leaving Team
@@ -3665,6 +3679,7 @@ function formatSaveQueue(patchLocal, named) {
   const q = {
     busy: false,   // a save is out
     pending: null, // the newest format not yet sent
+    fields: null,  // the fields changed in it, which are what is sent
     newest: null,  // the newest format chosen and not yet settled, for a card drawn while it is out
     kept: null,    // the last format the server kept
     timer: null,   // set only inside the half second after a change
@@ -3675,23 +3690,29 @@ function formatSaveQueue(patchLocal, named) {
     q.busy = true;
     // A change still inside its half second is left for its own timer.
     while (q.pending && !q.timer) {
-      const next = q.pending;
-      q.pending = null;
+      const next = q.pending, fields = q.fields || next;
+      q.pending = null; q.fields = null;
       try {
-        const res = await fetchJson("/api/team-settings", { matchFormat: next }, { named });
+        // Only the fields changed: the server keeps the rest as stored, so a
+        // field another coach has changed since this page loaded stays as
+        // they left it. The answer is the whole format as stored.
+        const res = await fetchJson("/api/team-settings", { matchFormat: fields }, { named });
         const mf = res?.team?.matchFormat || next;
         q.kept = mf;
         teamPatch(patchLocal, { matchFormat: mf });
         if (!q.pending) { q.newest = null; q.card?.saved(mf); }
       } catch (e) {
-        if (!q.pending) { q.newest = null; q.card?.failed(q.kept, saveErrorText(e)); }
+        // Not kept, with a newer change waiting: the fields it carried go with that one.
+        if (q.pending) q.fields = { ...fields, ...(q.fields || {}) };
+        else { q.newest = null; q.card?.failed(q.kept, saveErrorText(e)); }
       }
     }
     q.busy = false;
   };
-  q.change = (next) => {
+  q.change = (next, fields) => {
     q.newest = next;
     q.pending = next;
+    q.fields = { ...(q.fields || {}), ...(fields || next) };
     clearTimeout(q.timer);
     q.timer = setTimeout(() => { q.timer = null; q.flush(); }, 500);
   };
@@ -3737,7 +3758,7 @@ function MatchFormatCards({ team, saves: q }) {
   const change = (patch) => {
     const next = { ...fmt, ...patch };
     setFmt(next); setErr(""); setSaved(false);
-    q.change(next);
+    q.change(next, patch);
   };
   const outfield = (Number(fmt.playersOnField) || 0) - (fmt.hasGK ? 1 : 0);
   const setSize = (n, gk) => {
@@ -3797,38 +3818,52 @@ function MatchFormatCards({ team, saves: q }) {
 // Lineup rules the planner's auto-fill honours, in priority order. Built-ins
 // can be switched off but not deleted; custom rules can be dragged to re-rank.
 // Rule 1 reads in the team's halves, thirds or quarters (ruleLabel).
-function LineupRulesCard({ team, patchLocal }) {
-  const named = useContext(PageNamed);
+function LineupRulesCard({ team, patchLocal, queueFor }) {
   const rules = teamRules(team);
   const fmt = team.matchFormat || defaultFormatForAgeGroup(team.ageGroup);
-  const [err, setErr] = useState("");
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
   const [dragId, setDragId] = useState(null);
+  // Each tap sends the change it made, alone (lib/teamSetup.js
+  // applyRuleChanges): the server makes it to the rules as stored, so a rule
+  // another coach has added, removed, switched or moved since this page loaded
+  // stays as they left it. Changes made while a save is out go together in the
+  // next, in order; the answer is the rules as stored, whole.
+  const q = queueFor("rules", (changes, signal, named) => fetchJson("/api/team-settings", { ruleChanges: changes }, { signal, named }),
+    { merge: (older, newer) => [...older, ...newer] });
+  // The words of a failure live on the queue, so the card on screen says them
+  // even if it is not the one the change was made on.
+  const [err, setErr] = useState(() => q.error || "");
+  useEffect(() => { q.show = setErr; return () => { if (q.show === setErr) q.show = null; }; }, [q]);
 
-  const commit = async (next) => {
-    const prev = team.rules;
-    setErr("");
+  const commit = async (next, change) => {
+    q.error = null; setErr("");
+    if (!q.pending()) q.kept = team.rules; // nothing out: what is shown is what is stored
     teamPatch(patchLocal, { rules: next });
-    try {
-      const res = await fetchJson("/api/team-settings", { rules: next }, { named });
-      if (Array.isArray(res?.team?.rules)) teamPatch(patchLocal, { rules: res.team.rules });
-    } catch (e) {
-      teamPatch(patchLocal, { rules: prev });
-      setErr(saveErrorText(e));
-    }
+    const r = await q.save([change]);
+    // A rule added with no room for it (another coach's took the last place) is
+    // left out of the answer, and the full list then says why.
+    if (r.ok && Array.isArray(r.answer?.team?.rules)) q.kept = r.answer.team.rules;
+    if (r.newer) return;
+    teamPatch(patchLocal, { rules: q.kept });
+    if (!r.ok) { q.error = saveErrorText(r.error); q.show?.(q.error); }
   };
-  const toggleOff = (id) => commit(rules.map((r) => {
-    if (r.id !== id) return r;
-    const { off, ...rest } = r;
-    return off ? rest : { ...rest, off: true };
-  }));
-  const remove = (id) => commit(rules.filter((r) => r.id !== id));
+  const toggleOff = (id) => {
+    const was = rules.find((r) => r.id === id);
+    if (!was) return;
+    commit(rules.map((r) => {
+      if (r.id !== id) return r;
+      const { off, ...rest } = r;
+      return off ? rest : { ...rest, off: true };
+    }), { id, off: !was.off });
+  };
+  const remove = (id) => commit(rules.filter((r) => r.id !== id), { remove: id });
   const atCap = rules.length >= MAX_RULES;
   const add = () => {
     const t = text.trim().slice(0, 160);
     if (!t || atCap) return;
-    commit([...rules, { id: "r_" + uid(), text: t, builtin: false, createdAt: Date.now() }]);
+    const rule = { id: "r_" + uid(), text: t, builtin: false, createdAt: Date.now() };
+    commit([...rules, rule], { add: rule });
     setText(""); setAdding(false);
   };
   const move = (fromId, toId) => {
@@ -3838,7 +3873,8 @@ function LineupRulesCard({ team, patchLocal }) {
     if (fi < 0 || ti < 0) return;
     const [it] = list.splice(fi, 1);
     list.splice(ti, 0, it);
-    commit(list);
+    // Sent as where it now is: just before the rule after it (last when none).
+    commit(list, { move: fromId, before: list[ti + 1]?.id ?? null });
   };
 
   return (

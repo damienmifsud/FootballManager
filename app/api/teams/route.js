@@ -346,9 +346,12 @@ export async function PATCH(req) {
         // (a) photos added in the dashboard and (b) the stored email when the
         // incoming row carries no email key at all — an older client that never
         // collected emails must not wipe someone's coach-level login. A row
-        // that explicitly sends email: "" does clear it.
+        // that explicitly sends email: "" does clear it. Names are matched as
+        // sanitizeStaff keeps them, trimmed, so a name stored as typed in Team
+        // settings ("Byron " from a phone's keyboard) still finds its row.
         const prev = getStaff(teamDoc);
-        const prevByName = (name) => prev.find((p) => p.name === String(name || "").trim().slice(0, 80));
+        const nameKey = (name) => String(name || "").trim().slice(0, 80);
+        const prevByName = (name) => prev.find((p) => p && nameKey(p.name) === nameKey(name));
         const incoming = (Array.isArray(body.staff) ? body.staff : []).map((s) => {
           if (!s || typeof s !== "object" || s.email !== undefined) return s;
           const kept = prevByName(s.name)?.email;
