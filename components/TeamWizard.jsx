@@ -28,18 +28,28 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from "react";
 import { Plus, RefreshCw, X, Check, ExternalLink, ChevronLeft, ChevronRight, AlertTriangle } from "lucide-react";
 import { parsePlayerImport, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
-import { DEFAULT_FEATURES, FEATURE_LABELS, DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, STAFF_ROLES, seasonLabel, KITS, friendlyCode } from "@/lib/teamSetup";
-import { MAX_COMPETITIONS, websiteLink, SEASON_NAME_MAX, GROUND_MAX, formatWords } from "@/lib/competitions";
+import { DEFAULT_FEATURES, FEATURE_LABELS, DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, STAFF_ROLES, seasonLabel, KITS, friendlyCode, sanitizeSeason } from "@/lib/teamSetup";
+import { MAX_COMPETITIONS, websiteLink, websiteLinkProblem, SEASON_NAME_MAX, GROUND_MAX, formatWords, squadiReady } from "@/lib/competitions";
 import { defaultFormatForAgeGroup } from "@/lib/planner";
 import { parseFeedLink, feedProvider } from "@/lib/feedLinks";
-import { parseMajestriLink, majestriCompUrl } from "@/lib/majestriDraw";
+import { parseMajestriLink, majestriCompUrl, majestriReady } from "@/lib/majestriDraw";
 import { readDriblLink } from "@/lib/driblLink";
-import { driblStatus } from "@/lib/dribl";
+import { driblStatus, driblReady } from "@/lib/dribl";
 import { AdminSwitch } from "@/components/AdminShell";
 import LogoPicker from "@/components/LogoPicker";
 
 const AGE_GROUPS = ["U6", "U7", "U8", "U9", "U10", "U11", "U12+"];
 const slugify = (name) => String(name || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+// A new team's ID is made from its name (app/api/teams/route.js), so a name
+// has to make one: two letters or numbers at least.
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
+export const NAME_MAKES_NO_ID = "Give the team a name with at least two letters or numbers (A to Z, 0 to 9) in it.";
+// What the server keeps (lib/teamSetup.js): the first six named staff, and
+// seven weekly training sessions, each with a start time.
+const STAFF_MAX = 6;
+const TRAINING_MAX = 7;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+export const SEASON_DATES_BAD = "The season has to finish on or after the day it starts, and no more than 18 months later.";
 
 // The steps of the team form, in the order they are asked. `create` steps are
 // only for a new team: an existing team's players and training are its
@@ -68,7 +78,12 @@ const SEASON_YEARS = [thisYear - 1, thisYear, thisYear + 1, thisYear + 2];
 // teams each round (each row then needs a label, which names that side on
 // every game). Each row can carry its draw's website link. `note` is what
 // reading that link found: shown under the field and never sent.
-const squadiRow = (s = {}) => ({ label: s.label || "", competitionId: s.competitionId || "", divisionId: s.divisionId || "", teamId: s.teamId || "", link: s.link || "", note: null });
+// `key` is the row's own, for finding it again when a link's read comes back
+// (a row before it may have been removed meanwhile) and for React: never sent.
+let rowKeys = 0;
+const rowKey = () => `row${++rowKeys}`;
+const squadiRow = (s = {}) => ({ key: rowKey(), label: s.label || "", competitionId: s.competitionId || "", divisionId: s.divisionId || "", teamId: s.teamId || "", link: s.link || "", note: null });
+const NO_IDS = { competitionId: "", divisionId: "", teamId: "" };
 const seasonFeedsForEdit = (squadi) => (Array.isArray(squadi) && squadi.length ? squadi.slice(0, 2).map(squadiRow) : [squadiRow(squadi || {})]);
 const rowFilled = (r) => !!(String(r.competitionId).trim() || String(r.divisionId).trim() || String(r.teamId).trim() || String(r.link).trim());
 const SIDE_LABEL_MAX = 12;
@@ -102,7 +117,8 @@ function suggestCandidates(form) {
     const e = String(email || "").trim().toLowerCase();
     if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) && !out.some((c) => c.email === e)) out.push({ email: e, name: String(name || "").trim() });
   };
-  (form.staff || []).forEach((s) => s.name.trim() && add(s.email, s.name));
+  // Only the staff the server keeps (the first STAFF_MAX named) are coaches.
+  (form.staff || []).filter((s) => s.name.trim()).slice(0, STAFF_MAX).forEach((s) => add(s.email, s.name));
   String(form.coachEmails || "").split(",").forEach((e) => add(e));
   return out;
 }
@@ -137,7 +153,7 @@ const onMajestri = (c) => {
 // with none (it plans in the team's own) unless given one (`start`), and a
 // format being set is saved only once it is confirmed (`formatOk`).
 const competitionRow = (c = {}, start = null) => ({
-  ...(c.id ? { id: c.id } : {}), name: c.name || "", squadi: squadiForEdit(c.squadi), dribl: driblForEdit(c.dribl), majestri: majestriForEdit(c.majestri),
+  key: rowKey(), ...(c.id ? { id: c.id } : {}), name: c.name || "", squadi: squadiForEdit(c.squadi), dribl: driblForEdit(c.dribl), majestri: majestriForEdit(c.majestri),
   scores: c.id ? c.scores === true : true, link: c.link || c.majestri?.url || "", note: null, teams: [],
   ground: c.ground || "", format: c.format ? { ...c.format } : c.id ? null : start, formatOk: !!c.format
 });
@@ -156,7 +172,7 @@ const ONE_PERIOD = { 2: "half", 3: "third", 4: "quarter" };
 // periods the game is split into and how long each is, read back in words and
 // confirmed. The minutes are typed freely and taken once they make a game of
 // 10 to 120 minutes.
-function FormatPicker({ id, who, value, onChange, onConfirm }) {
+function FormatPicker({ id, who, value, onChange, onConfirm, onClear }) {
   const f = value;
   const each = Math.round(f.gameLength / f.periods);
   const [minutes, setMinutes] = useState(String(each));
@@ -190,12 +206,35 @@ function FormatPicker({ id, who, value, onChange, onConfirm }) {
       </div>
       <div className="adm-form">
         <button type="button" className="adm-btn sm" disabled={!typed} aria-label={`Confirm how ${who} is played`} onClick={onConfirm}>Confirm the format</button>
+        <button type="button" className="adm-btn soft sm" aria-label={`Plan ${who} in the team's own format`} onClick={onClear}>Use the team's format</button>
       </div>
     </div>
   );
 }
 // Where a row's scores can come from: the site its draw is on.
 const scoresSite = (c) => (onMajestri(c) ? "Majestri" : hasSquadiIds(c.squadi) ? "Squadi" : c.dribl.url.trim() ? "Dribl" : "");
+// Whether the sync can read a row's games. A main-league row: its three
+// Squadi IDs. Another competition: those, its Dribl fixtures request, or its
+// Majestri page with our team chosen. A row with only a link (one not read
+// yet, one whose read failed, a page on any other site) or only a name is
+// kept, but no games come in from it.
+const idsReady = (s) => squadiReady({ competitionId: String(s.competitionId).trim(), divisionId: String(s.divisionId).trim(), teamId: String(s.teamId).trim() });
+const leagueReady = (r) => idsReady(r);
+const compReady = (c) => idsReady(c.squadi) || driblReady({ url: c.dribl.url.trim() }) ||
+  (onMajestri(c) && majestriReady({ url: c.majestri.url, team: c.majestri.team.trim(), ...(c.majestri.teamId ? { teamId: c.majestri.teamId } : {}) }));
+// A listed team's draws, as saved: whether any comes in, and whether any is
+// kept as the link to a draw's page that nothing has been read from (a read
+// that failed, or a Dribl link a club admin's browser couldn't turn into its
+// fixtures request), for the site admin to finish.
+function drawState(t) {
+  const feeds = Array.isArray(t.squadi) ? t.squadi : t.squadi ? [t.squadi] : [];
+  const comps = Array.isArray(t.competitions) ? t.competitions : [];
+  const compOk = (c) => squadiReady(c?.squadi) || driblReady(c?.dribl) || majestriReady(c?.majestri);
+  return {
+    connected: feeds.some((f) => squadiReady(f)) || comps.some(compOk),
+    unread: [...feeds.filter((f) => !squadiReady(f)), ...comps.filter((c) => !compOk(c))].some((r) => !!feedProvider(String(r?.link || "")))
+  };
+}
 
 // ---- Setting a draw up from its link ----------------------------------------
 // A draw's website link is the address of its page, and when that page is the
@@ -212,9 +251,14 @@ export const DRIBL_IN_SEASON = `The main league's games come from Squadi. A draw
 // competition of its own and read there, rather than turned away.
 export const MOVED_TO_COMPETITION = (site) => `That's a draw on ${site}, so it has been added under Other competitions. The main league's draw is read from Squadi.`;
 // A draw the club admin's link couldn't connect: said without the workings.
-export const DRIBL_KEPT = "The link is saved, so families can open the draw, but its games can't be read from it yet. The site admin can finish connecting it.";
+export const DRIBL_KEPT = "The link will be kept when you save, so families can open the draw, but its games can't be read from it yet. Try Read link again later, or ask whoever runs this site to connect it: the team list shows Draw not connected until then.";
+// A link to a draw's page that nothing has been read from yet.
+export const LINK_UNREAD = "No games come in from this link until it is read. Press Read link.";
+// The main league's scores are the coaches' to enter (app/api/sync/route.js).
+export const LEAGUE_SCORES = "The main league's scores are entered by the team's coaches. Another competition can take its scores from its draw, under its More options.";
 // A draw connected by its IDs (entered by hand) with no link to show.
 export const HAND_CONNECTED = "Connected to its draw.";
+export const TWO_TEAMS_UNREAD = "With two teams in the main league, each one's link has to be read before saving: press Read link on each, or remove one.";
 // What driblCheck finds, as a club admin can act on it.
 export const SCORES_UNREAD = "Scores can't be read from this draw yet, so the coaches enter them by hand.";
 export const LINK_BEING_READ = "A link is still being read. Give it a moment, then save.";
@@ -243,13 +287,15 @@ export const DRIBL_BY_HAND = "The link is kept. To sync this draw, its fixtures 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // ", 4 with their scores" after a count of games, when some have one.
 const withScores = (n) => (n > 0 ? `, ${n} with ${n === 1 ? "its score" : "their scores"}` : "");
-// What reading a Squadi link found, said back in a sentence or two.
-const squadiFound = (found) => {
+// What reading a Squadi link found, said back in a sentence or two. The main
+// league's scores are entered by hand (`scores` false), so its count of games
+// says nothing of theirs.
+const squadiFound = (found, { scores = true } = {}) => {
   const f = found && typeof found === "object" ? found : {};
   const what = [f.team, f.division, f.competition].filter(Boolean).join(" · ");
   const games = f.games == null ? "The draw could not be read just now, but the link is good. Its games sync by themselves."
     : f.games === 0 ? "No games are published for this team yet. They sync by themselves once they are. If that is not right, check the link is your team's."
-    : `${plural(f.games, "game")} found${withScores(f.results)}. They sync by themselves.`;
+    : `${plural(f.games, "game")} found${scores ? withScores(f.results) : ""}. They sync by themselves${scores ? "" : ", and the coaches enter the scores"}.`;
   return `${what ? what + ". " : ""}${games}`;
 };
 // What reading a Dribl link found, as the note under the field. The request
@@ -260,7 +306,7 @@ const squadiFound = (found) => {
 export function driblFound({ draw, problem, clubs }, { admin = true } = {}) {
   if (!draw) return admin
     ? { kind: "err", text: `The fixtures request is filled in, but Dribl did not give its draw: ${problem}` }
-    : { kind: "warn", text: "The link is saved. Dribl didn't give its draw just now: it is read again whenever a coach opens the team." };
+    : { kind: "warn", text: "The link will be kept when you save. Dribl didn't give its draw just now: it is read again whenever a coach opens the team." };
   // A problem that is the draw's own (the team name given is not in it) is
   // the setup's to fix; any other is how Dribl's answer was made.
   if (problem) return admin || problem === draw.problem ? { kind: "err", text: problem } : { kind: "warn", text: DRIBL_KEPT };
@@ -395,8 +441,11 @@ function staffForEdit(existing) {
 // button that opens it, and what it holds, kept (hidden) while it is shut so
 // nothing in it is lost. Starts open when `initiallyOpen` (an edited team
 // that already uses what it holds).
-function Disclosure({ label, name, initiallyOpen = false, children }) {
-  const [open, setOpen] = useState(!!initiallyOpen);
+// `forceOpen` opens it whenever it turns truthy or changes: what it holds
+// needs an answer. A count, raised each time, opens it again after it was shut.
+function Disclosure({ label, name, initiallyOpen = false, forceOpen = false, children }) {
+  const [open, setOpen] = useState(!!initiallyOpen || !!forceOpen);
+  useEffect(() => { if (forceOpen) setOpen(true); }, [forceOpen]);
   const id = useId();
   return (
     <div className="adm-more">
@@ -441,8 +490,16 @@ const ageNote = (age) => `${age}: ${formatWords(defaultFormatForAgeGroup(age))},
 const dayName = (weekday) => WEEKDAYS.find(([v]) => v === String(weekday))?.[1] || "";
 const trainingWords = (t) => `${dayName(t.weekday)} ${t.time}${t.endTime ? `–${t.endTime}` : ""}${t.location.trim() ? ` at ${t.location.trim()}` : ""}`;
 const andList = (names) => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
-// A listed team's draw: anything set up for the main league or another competition.
-const hasFixtures = (t) => !!t.squadi || (Array.isArray(t.competitions) && t.competitions.length > 0);
+// What the new team's panel says of its fixtures: whether games come in,
+// and which of the draws saved don't come in yet ("the main league",
+// "Winterfest").
+function fixturesLine({ connected, waiting }) {
+  const one = waiting.length === 1;
+  const notYet = waiting.length ? `${capital(andList(waiting))} ${one ? "isn't" : "aren't"} connected to ${one ? "its draw" : "their draws"} yet, so no games come in from ${one ? "it" : "them"}.` : "";
+  if (connected) return `Games come in from the draw once the team is opened.${notYet ? " " + notYet : ""}`;
+  if (notYet) return `${notYet} Add or read the link again with Edit once the draw is published.`;
+  return "No fixtures yet. Add the draw's link with Edit once it is published.";
+}
 // Who can coach a listed team: its staff with an email (by name), then the
 // coach logins that aren't on the staff list.
 function coachList(t) {
@@ -492,6 +549,10 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
   const moved = useRef(false);
   const wizardRef = useRef(null);
   const panelRef = useRef(null);
+  const savedRef = useRef(null);
+  // The competition whose More options a failed save needs open, and how many
+  // times it has asked: { key, n }.
+  const [attend, setAttend] = useState(null);
 
   const load = useCallback(async () => {
     try {
@@ -529,7 +590,9 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
   const openEdit = (t) => {
     setEditSlug(t.slug);
     showForm({
-      name: t.name, ageGroup: t.ageGroup || "U8", password: t.password || "", strip: t.strip || "",
+      // A team with no age group (one set in the environment, whose document
+      // has none either) shows none chosen, and is saved without one.
+      name: t.name, ageGroup: t.ageGroup || "", password: t.password || "", strip: t.strip || "",
       coachEmails: (t.coachEmails || []).join(", "),
       division: t.division || "", whatsapp: t.whatsapp || "", season: seasonForEdit(t.season),
       squadi: seasonFeedsForEdit(t.squadi), seasonName: t.seasonName || "",
@@ -626,13 +689,16 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
 
   // Read the website link of a main-league row or a competition row and fill
   // the row in from it. `list` is the form key the row lives in ("squadi" for
-  // the main league, "competitions"). The row is found again by its link when
-  // the answer comes back, so a row removed or changed in the meantime is left
-  // as it is. A link that is not a fixtures page on Squadi, Dribl or Majestri
-  // has nothing to read and is simply the website link it was. `team` is the
-  // Majestri team just chosen, when this read is to check it.
-  const readLink = async (list, i, text, { team: chosen } = {}) => {
-    const patch = (fn, only) => setForm((f) => (!f ? f : { ...f, [list]: f[list].map((r, k) => (k === i && (!only || r.link === only) ? fn(r) : r)) }));
+  // the main league, "competitions"), and `key` the row's own. The row is
+  // found again by its key and its link when the answer comes back, so a row
+  // removed or changed in the meantime is left as it is. A link that is not a
+  // fixtures page on Squadi, Dribl or Majestri has nothing to read and is
+  // simply the website link it was. `team` is the Majestri team just chosen,
+  // when this read is to check it.
+  const readLink = async (list, key, text, { team: chosen } = {}) => {
+    const patch = (fn, only) => setForm((f) => (!f ? f : { ...f, [list]: f[list].map((r) => (r.key === key && (!only || r.link === only) ? fn(r) : r)) }));
+    // The row as this read found it: on a paste, as it was before the paste.
+    const before = form?.[list]?.find((r) => r.key === key);
     if (!feedProvider(text)) return;
     const parsed = parseFeedLink(text);
     // A page on one of them that does not name a team's draw: said, and kept.
@@ -644,24 +710,31 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
       const at = form?.competitions?.length ?? MAX_COMPETITIONS;
       if (at >= MAX_COMPETITIONS) { patch((r) => ({ ...r, link: parsed.link, note: { kind: "warn", text: DRIBL_IN_SEASON } })); return; }
       const site = parsed.provider === "dribl" ? "Dribl" : "Majestri";
+      // The main league is left as it was before the link went in, its own
+      // link included, unless what it had was this draw's link.
+      const kept = before && !["dribl", "majestri"].includes(feedProvider(before.link.trim()));
+      const moved = { ...competitionRow(), link: parsed.link };
+      const note = { kind: "ok", text: MOVED_TO_COMPETITION(site) };
       setForm((f) => (!f ? f : {
         ...f,
-        squadi: f.squadi.map((r, k) => (k === i ? { ...r, link: "", note: { kind: "ok", text: MOVED_TO_COMPETITION(site) } } : r)),
-        competitions: [...f.competitions, { ...competitionRow(), link: parsed.link }]
+        squadi: f.squadi.map((r) => (r.key !== key ? r : kept
+          ? { ...r, link: before.link, competitionId: before.competitionId, divisionId: before.divisionId, teamId: before.teamId, note }
+          : { ...r, link: "", note })),
+        competitions: [...f.competitions, moved]
       }));
-      readLink("competitions", at, parsed.link);
+      readLink("competitions", moved.key, parsed.link);
       return;
     }
     // A Majestri page is read for the team the row already has, so the answer
     // can say whether it is in this competition. An answer for a team since
     // changed in the box is left to the read for the new one.
-    const team = parsed.provider === "majestri" ? String(chosen ?? form?.competitions?.[i]?.majestri?.team ?? "").trim() : "";
+    const team = parsed.provider === "majestri" ? String(chosen ?? before?.majestri?.team ?? "").trim() : "";
     const current = (r) => parsed.provider !== "majestri" || r.majestri.team.trim() === team;
     patch((r) => ({ ...r, link: parsed.link, note: { kind: "busy" } }));
     try {
       if (parsed.provider === "dribl") {
         // Dribl's club list is read too only for the super admin: it is for the club logo library.
-        const got = await readDriblLink(parsed.link, { team: form?.competitions?.[i]?.dribl?.team || "", withClubs: superAdmin });
+        const got = await readDriblLink(parsed.link, { team: before?.dribl?.team || "", withClubs: superAdmin });
         // One source to a row: the Dribl request takes the place of any Squadi ids.
         patch((r) => ({
           ...r, squadi: squadiForEdit(), dribl: { url: got.url, team: r.dribl.team }, majestri: majestriForEdit(), teams: got.draw?.teams || [], note: driblFound(got, { admin: superAdmin }),
@@ -685,7 +758,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
       }
       if (!res.ok || !j.squadi) throw new Error(j.error || "Couldn't read that link. Try again.");
       const ids = { competitionId: String(j.squadi.competitionId), divisionId: String(j.squadi.divisionId), teamId: String(j.squadi.teamId) };
-      const note = { kind: "ok", text: squadiFound(j.found) };
+      const note = { kind: "ok", text: squadiFound(j.found, { scores: list !== "squadi" }) };
       patch((r) => (list === "squadi"
         ? { ...r, ...ids, note }
         // The Squadi ids take the place of any other source, and a competition
@@ -718,13 +791,28 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
     panelRef.current?.focus?.();
     panelRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
   }, [created]);
+  // So does the word that an edit was saved, as the form closes.
+  useEffect(() => {
+    if (!saved) return;
+    savedRef.current?.focus?.();
+    savedRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+  }, [saved]);
 
   // The team code is the super admin's: a new team may go without (the server
   // makes one up), but one typed in, or an edited team's, is 4 characters or more.
   const code = form ? form.password.trim() : "";
   const codeOk = !superAdmin || code.length >= 4 || (!editSlug && !code);
+  // A new team's name has to make an ID; an edited team keeps the one it has.
+  const nameOk = !!form && (!!editSlug || SLUG_RE.test(slugify(form.name)));
+  // Season dates the server would drop: one missing, the wrong way round, or too far apart.
+  const seasonOk = !form || (!form.season.startISO && !form.season.endISO) || !!sanitizeSeason(form.season);
 
   const submit = async () => {
+    // What the server would refuse, said here first with the step it is on.
+    if (!form.name.trim()) { fail("Give the team a name.", "team"); return; }
+    if (!editSlug && !nameOk) { fail(NAME_MAKES_NO_ID, "team"); return; }
+    if (!seasonOk) { fail(SEASON_DATES_BAD, "team"); return; }
+    if (!codeOk) { fail("The team code needs at least 4 characters.", "extras"); return; }
     // A link still being read has filled nothing in yet: saving now would keep
     // the link and none of what it is about to find.
     if ([...form.squadi, ...form.competitions].some((r) => r.note?.kind === "busy")) { fail(LINK_BEING_READ, "fixtures"); return; }
@@ -737,12 +825,31 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
       const labels = rows.map((r) => r.label.trim());
       const bad = labels.some((l) => !l) ? "Give each Squadi team a label, like McKay and McKain."
         : labels[0].toLowerCase() === labels[1].toLowerCase() ? "The two Squadi team labels must be different."
+        // A pair is two draws: each needs its IDs, which reading its link fills in.
+        : !rows.every(leagueReady) ? TWO_TEAMS_UNREAD
         : "";
       if (bad) { fail(bad, "fixtures"); return; }
     }
+    const kept = (c) => c.name.trim() || hasSquadiIds(c.squadi) || c.dribl.url.trim() || c.link.trim();
+    const compName = (c) => c.name.trim() || `Competition ${form.competitions.indexOf(c) + 1}`;
+    // A link that isn't a web page's address can't be shown as a link.
+    for (const r of rows) {
+      const problem = r.link.trim() && websiteLinkProblem(r.link.trim());
+      if (problem) { fail(`${rows.length === 2 ? r.label.trim() : "Main league"}: ${problem}`, "fixtures"); return; }
+    }
+    for (const c of form.competitions.filter(kept)) {
+      const problem = c.link.trim() && websiteLinkProblem(c.link.trim());
+      if (problem) { fail(`${compName(c)}: ${problem}`, "fixtures"); return; }
+    }
     // A competition's format, once it is being set, is confirmed before it is kept.
-    const unconfirmed = form.competitions.find((c) => (c.name.trim() || hasSquadiIds(c.squadi) || c.dribl.url.trim() || c.link.trim()) && c.format && !c.formatOk);
-    if (unconfirmed) { fail(`Confirm how ${unconfirmed.name.trim() || "the new competition"} is played (its match format) before saving.`, "fixtures"); return; }
+    const unconfirmed = form.competitions.find((c) => kept(c) && c.format && !c.formatOk);
+    if (unconfirmed) {
+      setAttend((a) => ({ key: unconfirmed.key, n: (a?.n || 0) + 1 }));
+      fail(`Confirm how ${unconfirmed.name.trim() || "the new competition"} is played (its match format) before saving.`, "fixtures"); return;
+    }
+    // A Majestri draw is read for our team in it, so one has to be chosen.
+    const noTeam = form.competitions.find((c) => onMajestri(c) && !c.majestri.team.trim() && !c.majestri.teamId);
+    if (noTeam) { fail(`Choose your team for ${compName(noTeam)} in its team box.`, "fixtures"); return; }
     setBusy(true); setSaving(true); fail(""); setErr("");
     const linkOf = (r) => (r.link.trim() ? { link: r.link.trim() } : {});
     const idsOf = ({ competitionId, divisionId, teamId }) => ({ competitionId, divisionId, teamId });
@@ -755,7 +862,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
         ...(c.id ? { id: c.id } : {}), name: c.name.trim(),
         ...(hasSquadiIds(c.squadi) ? { squadi: c.squadi } : {}),
         ...(c.dribl.url.trim() ? { dribl: { url: c.dribl.url.trim(), team: c.dribl.team.trim() } } : {}),
-        // A Majestri row with no team chosen is sent as it is, and the server says what is missing.
+        // A Majestri row always has its team chosen by now (checked above).
         ...(onMajestri(c) ? { majestri: { url: c.majestri.url, team: c.majestri.team.trim(), ...(c.majestri.teamId ? { teamId: c.majestri.teamId } : {}) } } : {}),
         ...(c.scores && scoresSite(c) ? { scores: true } : {}),
         ...linkOf(c),
@@ -784,7 +891,8 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
       ...(form.logoState === "changed" ? { logo: form.logo, logoFill: form.logoFill, logoSite: form.logoSite }
         : form.logoState === "ready" ? { logoFill: form.logoFill, logoSite: form.logoSite } : {}),
       ...(!editSlug && imported.players.length ? { players: imported.players } : {}),
-      ...(!editSlug && form.training.length ? { training: form.training.map((t) => ({ ...t, weekday: Number(t.weekday) })) } : {}),
+      // The training days the last step read back: the first seven with a start time.
+      ...(!editSlug && trainingKept.length ? { training: trainingKept.map((t) => ({ ...t, weekday: Number(t.weekday) })) } : {}),
       ...(editSlug ? { slug: editSlug } : {})
     };
     try {
@@ -794,7 +902,8 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
         body: JSON.stringify(payload)
       });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.error || "save failed");
+      // The server says which step a refusal is about, when it is one.
+      if (!r.ok) throw Object.assign(new Error(j.error || "save failed"), { at: STEPS.some((st) => st.key === j.at) ? j.at : null });
       await load();
       onTeamsChanged?.();
       if (!editSlug) {
@@ -803,14 +912,22 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
         // sent only the extra coach emails are logins.
         const coaches = suggestCandidates(j.restored ? { ...form, staff: [] } : form).map((c) => c.name || c.email);
         const players = j.restored ? [] : imported.players;
+        // Which draws come in, and which saved don't yet.
+        const sentComps = form.competitions.filter(kept);
+        const waiting = [
+          ...(rows.length && !rows.some(leagueReady) ? ["the main league"] : []),
+          ...sentComps.filter((c) => !compReady(c)).map(compName)
+        ];
         setCreated({
           ...j.team, restored: !!j.restored, coaches,
           players: players.length, families: players.filter((p) => (p.parentEmails || []).length).length,
-          trainingSeeded: j.trainingSeeded || 0, fixtures: !!squadi || competitions.length > 0
+          trainingSeeded: j.trainingSeeded || 0,
+          fixtures: { connected: rows.some(leagueReady) || sentComps.some(compReady), waiting },
+          season: !!season
         });
       } else setSaved(form.name.trim());
       setForm(null); setEditSlug(null);
-    } catch (e) { fail(String(e.message || e)); }
+    } catch (e) { fail(String(e.message || e), e?.at || null); }
     setBusy(false); setSaving(false);
   };
 
@@ -822,8 +939,10 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
       const r = await teamsRequest({ method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ slug: t.slug, purgeData }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "delete failed");
-      // The team open in the form is gone: so is its form.
+      // The team open in the form is gone: so is its form, and any word of it.
       if (t.slug === editSlug) closeForm();
+      setSaved("");
+      if (created?.slug === t.slug) setCreated(null);
       await load();
       onTeamsChanged?.();
     } catch (e) { setErr(String(e.message || e)); }
@@ -846,11 +965,14 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
   };
   const has = (key) => steps.some((s) => s.key === key);
   const kitWords = (strip) => { const k = KITS.find((x) => x.strip === strip); return k ? `${k.side} kit (${k.colour})` : "No kit set"; };
-  // A main-league row read by its link, or set up by its IDs.
+  // The main-league rows that will be kept (leagueReady says which come in).
   const leagueRows = form ? form.squadi.filter(rowFilled) : [];
-  // The competitions that will be kept, each named as its row is in the Fixtures step.
+  // The competitions that will be kept, each named as its row is in the Fixtures step, and those of them no games come in from yet.
   const namedComps = form ? form.competitions.map((c, i) => ({ c, i })).filter(({ c }) => c.name.trim() || c.link.trim() || hasSquadiIds(c.squadi) || c.dribl.url.trim()) : [];
+  const compsWaiting = namedComps.filter(({ c }) => !compReady(c));
   const coachesWithEmail = form ? suggestCandidates(form) : [];
+  // The training days the server keeps.
+  const trainingKept = form ? form.training.slice(0, TRAINING_MAX).filter((t) => TIME_RE.test(t.time)) : [];
 
   return (
     <section className="adm-card" aria-labelledby="adm-teams">
@@ -863,7 +985,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
           {created.restored && (
             <div className="plain" style={{ marginTop: 8 }}>
               This team was set up before and its data was kept, so its staff, players, games and settings from then are back.
-              The staff, players, training and extras entered here weren't used: change them in the team itself, or with Edit.
+              It has the name and age group{created.season ? ", and the season," : ""} given here, but the staff, players, training and extras entered here weren't used: change them in the team itself, or with Edit.
             </div>
           )}
           <ul className="adm-ready plain">
@@ -878,7 +1000,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                 ? `${plural(created.players, "player")} added, but none with a parent's email yet, so families can't sign in. The coach can add the emails on the Squad tab.`
                 : "No players yet. The coach can import the list on the Squad tab, and families then sign in with the email on their child's record."}</li>}
             {created.trainingSeeded > 0 && <li>{plural(created.trainingSeeded, "weekly training session")} on the calendar.</li>}
-            <li>{created.fixtures ? "Games come in from the draw once the team is opened." : "No fixtures yet. Add the draw's link with Edit once it is published."}</li>
+            <li>{fixturesLine(created.fixtures)}</li>
           </ul>
           <div className="plain" style={{ marginTop: 8 }}>Everyone signs in at {origin} with their email.</div>
           {superAdmin && created.password && (
@@ -896,7 +1018,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
         </div>
       )}
       {saved && (
-        <div className="adm-msg ok" role="status" style={{ marginTop: 10 }}>
+        <div className="adm-msg ok adm-done" role="status" tabIndex={-1} ref={savedRef} style={{ marginTop: 10 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}><Check size={16} aria-hidden="true" />Saved the changes to {saved}.</div>
         </div>
       )}
@@ -907,13 +1029,14 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
         <>
           {teams.map((t) => {
             const coaches = coachList(t);
+            const draws = drawState(t);
             return (
               <div key={t.slug} className="adm-team">
                 <div className="adm-team-top">
                   <span className="adm-team-name">{t.name}</span>
                   {t.ageGroup && <span className="adm-pill">{t.ageGroup}</span>}
                   {t.season && <span className="adm-pill">{seasonLabel(t.season)}</span>}
-                  {!hasFixtures(t) && <span className="adm-pill warn">No fixtures yet</span>}
+                  {draws.unread ? <span className="adm-pill warn">Draw not connected</span> : !draws.connected && <span className="adm-pill warn">No fixtures yet</span>}
                   {superAdmin && srcPill(t)}
                 </div>
                 <div className="adm-team-meta">
@@ -976,7 +1099,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
               {steps.map((s, i) => (
                 <li key={s.key}>
                   <button type="button" aria-label={`${i + 1}. ${s.title}`} aria-current={s.key === stepKey ? "step" : undefined} onClick={() => go(s.key)}>
-                    <span className="n" aria-hidden="true">{i + 1}</span>{s.title}
+                    <span className="n" aria-hidden="true">{i + 1}</span><span className="t">{s.title}</span>
                   </button>
                 </li>
               ))}
@@ -987,7 +1110,8 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
             <label className="adm-fl" htmlFor={`${uid}-name`}>Team name</label>
             <input id={`${uid}-name`} className="adm-inp" placeholder="e.g. Olympic FC U9 Wallabies Blue" value={form.name}
               onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} autoFocus />
-            {superAdmin && !editSlug && form.name && <div className="adm-note">Its permanent ID: <b className="adm-mono">{slugify(form.name) || "not set"}</b></div>}
+            {!editSlug && form.name.trim() && !nameOk && <div className="adm-note warn-text">{NAME_MAKES_NO_ID}</div>}
+            {superAdmin && !editSlug && nameOk && <div className="adm-note">Its permanent ID: <b className="adm-mono">{slugify(form.name)}</b>, or the same with a number on the end if another team has it.</div>}
 
             <div className="adm-fl adm-gap">Age group</div>
             <div className="adm-chips" role="group" aria-label="Age group">
@@ -998,7 +1122,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                 </button>
               ))}
             </div>
-            <div className="adm-note">{capital(ageNote(form.ageGroup))} The coach can change how the team plays in Team settings.</div>
+            <div className="adm-note">{form.ageGroup ? `${capital(ageNote(form.ageGroup))} The coach can change how the team plays in Team settings.` : "No age group set."}</div>
 
             <div className="adm-fl adm-gap">Season</div>
             <div className="adm-chips" role="group" aria-label="Season">
@@ -1017,7 +1141,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                 ? "The calendar and weekly training run inside the season."
                 : "Not set: the team follows the calendar year. The calendar and weekly training run inside the season."}
             </div>
-            <Disclosure label="Other dates" name="Other season dates"
+            <Disclosure label="Other dates" name="Other dates for the season"
               initiallyOpen={!!(form.season.startISO || form.season.endISO) && !SEASON_YEARS.some((yr) => form.season.startISO === `${yr}-01-01` && form.season.endISO === `${yr}-12-31`)}>
               <div className="adm-grid2">
                 <div>
@@ -1032,6 +1156,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                 </div>
               </div>
               <div className="adm-note">For a season that crosses the new year, like a summer competition.</div>
+              {!seasonOk && <div className="adm-note warn-text">{SEASON_DATES_BAD}</div>}
             </Disclosure>
             {(form.season.startISO || form.season.endISO) && (
               <button type="button" className="adm-link" onClick={() => setForm((f) => ({ ...f, season: { ...BLANK_SEASON } }))}>Clear the season</button>
@@ -1039,7 +1164,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
           </Step>
 
           <Step {...stepProps("coaches")}
-            lead="Who runs the team. Everyone given an email here can sign in and coach it, and families see their names and titles. Mobile is optional.">
+            lead="Who runs the team. Everyone given an email here can sign in and coach it. Families see each person's name and title, and can call, WhatsApp or email them on the mobile and email given here. Mobile is optional.">
             {form.staff.map((s, i) => {
               const set = (patch) => setForm((f) => ({ ...f, staff: f.staff.map((r, k) => (k === i ? { ...r, ...patch } : r)) }));
               const who = s.role || `Staff member ${i + 1}`;
@@ -1068,10 +1193,15 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                 </div>
               );
             })}
-            <button type="button" className="adm-btn soft sm" style={{ marginTop: 8 }}
-              onClick={() => setForm((f) => ({ ...f, staff: [...f.staff, { role: "", name: "", mobile: "", email: "", custom: true }] }))}>
-              <Plus size={14} aria-hidden="true" />Add someone else
-            </button>
+            {form.staff.filter((s) => s.name.trim()).length > STAFF_MAX && (
+              <div className="adm-note warn-text">{`Only the first ${STAFF_MAX} people named here are kept.`}</div>
+            )}
+            {form.staff.filter((s) => s.name.trim() || s.custom).length < STAFF_MAX ? (
+              <button type="button" className="adm-btn soft sm" style={{ marginTop: 8 }}
+                onClick={() => setForm((f) => ({ ...f, staff: [...f.staff, { role: "", name: "", mobile: "", email: "", custom: true }] }))}>
+                <Plus size={14} aria-hidden="true" />Add someone else
+              </button>
+            ) : <div className="adm-note">{`Up to ${STAFF_MAX} people. More coaches can sign in with the logins below.`}</div>}
             <Disclosure label="Coach logins not on the staff list" initiallyOpen={!!form.coachEmails.trim()}>
               <input className="adm-inp" aria-label="Extra coach emails" placeholder="coach@example.com, another@example.com" value={form.coachEmails}
                 onChange={(e) => setForm((f) => ({ ...f, coachEmails: e.target.value }))} />
@@ -1085,25 +1215,36 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
             {form.squadi.map((row, i) => {
               const two = form.squadi.length === 2;
               const who = i === 0 ? "Squadi" : "Second Squadi";
-              // Typing in a row puts away what its link was last read as.
-              const patchRow = (patch) => setForm((f) => ({ ...f, squadi: f.squadi.map((r, k) => (k === i ? { ...r, ...patch, note: null } : r)) }));
+              // Typing in a row puts away what its link was last read as. A
+              // club admin doesn't see the IDs, so for them the IDs go with the
+              // link: a link changed or emptied takes the old draw's IDs away,
+              // and reading the new one fills them in again.
+              const patchRow = (patch) => setForm((f) => ({ ...f, squadi: f.squadi.map((r, k) => (k !== i ? r
+                : { ...r, ...patch, ...(!superAdmin && "link" in patch && patch.link !== r.link ? NO_IDS : {}), note: null })) }));
+              const filled = rowFilled(row);
               return (
-                <div key={i} className="adm-line">
+                <div key={row.key} className="adm-line">
                   {two && (
                     <input className="adm-inp" style={{ flex: "1 1 100%" }} aria-label={`${who} team label`} placeholder={i === 0 ? "Label (e.g. McKay)" : "Label (e.g. McKain)"}
                       maxLength={SIDE_LABEL_MAX} required aria-required value={row.label} onChange={(e) => patchRow({ label: e.target.value })} />
                   )}
-                  <LinkField who={who} value={row.link} note={row.note} onChange={(link) => patchRow({ link })} onRead={(text) => readLink("squadi", i, text)} />
+                  <LinkField who={who} value={row.link} note={row.note} onChange={(link) => patchRow({ link })} onRead={(text) => readLink("squadi", row.key, text)} />
                   {!row.link.trim() && !row.note && hasSquadiIds(row) && <div className="adm-note" style={{ flex: "1 1 100%" }}>{HAND_CONNECTED}</div>}
-                  {i === 1 && (
-                    <button type="button" className="adm-link" onClick={() => setForm((f) => ({ ...f, squadi: f.squadi.slice(0, 1) }))}>Remove the second team</button>
+                  {!row.note && row.link.trim() && !leagueReady(row) && feedProvider(row.link.trim()) && (
+                    <div className="adm-note warn-text" style={{ flex: "1 1 100%" }}>{LINK_UNREAD}</div>
+                  )}
+                  {two ? (
+                    <button type="button" className="adm-link" onClick={() => setForm((f) => ({ ...f, squadi: f.squadi.filter((_, k) => k !== i) }))}>{i === 0 ? "Remove the first team" : "Remove the second team"}</button>
+                  ) : filled && (
+                    <button type="button" className="adm-link" onClick={() => setForm((f) => ({ ...f, squadi: [squadiRow()] }))}>Remove the main league's draw</button>
                   )}
                 </div>
               );
             })}
-            <Disclosure label="More options" name="More options for the main league">
+            <div className="adm-note">{LEAGUE_SCORES}</div>
+            <Disclosure label="More options" name="More options for the main league" initiallyOpen={!!form.seasonName.trim() || form.squadi.length === 2}>
               <label className="adm-fl" htmlFor={`${uid}-season-name`}>Its name on games</label>
-              <input id={`${uid}-season-name`} className="adm-inp" aria-label="Season name" placeholder="e.g. FQ Season" maxLength={SEASON_NAME_MAX}
+              <input id={`${uid}-season-name`} className="adm-inp" placeholder="e.g. FQ Season" maxLength={SEASON_NAME_MAX}
                 value={form.seasonName} onChange={(e) => setForm((f) => ({ ...f, seasonName: e.target.value }))} />
               <div className="adm-note">What the club calls it. Left blank, its games are labelled Season.</div>
               {form.squadi.length === 1
@@ -1114,13 +1255,13 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                 : <div className="adm-note" style={{ marginTop: 10 }}>Two links make one squad that plays as two teams each round, like McKay and McKain.</div>}
             </Disclosure>
             {superAdmin && (
-              <Disclosure label="Enter by hand" name="Enter the main league's draw by hand"
+              <Disclosure label="Enter by hand" name="Enter by hand: the main league's draw"
                 initiallyOpen={form.squadi.some((r) => hasSquadiIds(r) && !r.link.trim())}>
                 {form.squadi.map((row, i) => {
                   const who = i === 0 ? "Squadi" : "Second Squadi";
                   const set = (key) => (e) => setForm((f) => ({ ...f, squadi: f.squadi.map((r, k) => (k === i ? { ...r, [key]: e.target.value, note: null } : r)) }));
                   return (
-                    <div key={i} className="adm-line" style={i === 0 ? { marginTop: 0 } : undefined}>
+                    <div key={row.key} className="adm-line" style={i === 0 ? { marginTop: 0 } : undefined}>
                       <input className="adm-inp" style={{ flex: "1 1 120px" }} aria-label={`${who} competition ID`} placeholder="competitionId" value={row.competitionId} onChange={set("competitionId")} />
                       <input className="adm-inp" style={{ flex: "1 1 120px" }} aria-label={`${who} division ID`} placeholder="divisionId" value={row.divisionId} onChange={set("divisionId")} />
                       <input className="adm-inp" style={{ flex: "1 1 120px" }} aria-label={`${who} team ID`} placeholder="teamId" value={row.teamId} onChange={set("teamId")} />
@@ -1144,33 +1285,34 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
               const set = (patch) => setForm((f) => ({ ...f, competitions: f.competitions.map((r, k) => (k === i ? { ...r, ...patch } : r)) }));
               // Typing a source in by hand puts away what the link was last read as.
               const setId = (key, value) => set({ squadi: { ...c.squadi, [key]: value }, note: null });
-              const teamList = `adm-dribl-teams-${i}`;
+              const teamList = `${uid}-teams-${c.key}`;
               // The page link and the request are easy to mix up: a whole
               // fixtures page link put in the request box is moved to the
               // link box and read there, which fills the request in.
               const isPageLink = (text) => parseFeedLink(text).provider === "dribl";
-              const moveToLink = (text) => { set({ link: text, note: null }); readLink("competitions", i, text); };
+              const moveToLink = (text) => { set({ link: text, note: null }); readLink("competitions", c.key, text); };
               // A Majestri team chosen from the page's names is checked against
               // the page straight away, which also finds Majestri's number for it.
               const pickMajestriTeam = (name) => {
                 set({ majestri: { ...c.majestri, team: name, teamId: "" }, note: null });
-                if (name) readLink("competitions", i, c.link, { team: name });
+                if (name) readLink("competitions", c.key, c.link, { team: name });
               };
               // Until the page has been read there are no names to choose from, and the team saved is typed.
               const site = scoresSite(c);
               const majestriTeams = !c.teams.length ? [] : c.majestri.team && !c.teams.includes(c.majestri.team) ? [c.majestri.team, ...c.teams] : c.teams;
               const who = c.name.trim() || `Competition ${i + 1}`;
               return (
-                <div key={i} className="adm-comp">
+                <div key={c.key} className="adm-comp">
                   <div className="top">
                     <div className="adm-fl" style={{ flex: 1, margin: 0 }}>Competition</div>
                     <button type="button" className="adm-iconbtn" aria-label={`Remove ${who}`}
                       onClick={() => setForm((f) => ({ ...f, competitions: f.competitions.filter((_, k) => k !== i) }))}><X size={16} aria-hidden="true" /></button>
                   </div>
                   <div className="adm-line">
-                    <LinkField who={who} value={c.link} note={c.note} onChange={(link) => set({ link, note: null })} onRead={(text) => readLink("competitions", i, text)} />
+                    <LinkField who={who} value={c.link} note={c.note} onChange={(link) => set({ link, note: null })} onRead={(text) => readLink("competitions", c.key, text)} />
                   </div>
                   {!c.link.trim() && !c.note && (hasSquadiIds(c.squadi) || c.dribl.url.trim()) && <div className="adm-note">{HAND_CONNECTED}</div>}
+                  {!c.note && c.link.trim() && !compReady(c) && !onMajestri(c) && feedProvider(c.link.trim()) && <div className="adm-note warn-text">{LINK_UNREAD}</div>}
                   <div className="adm-line">
                     <input className="adm-inp" style={{ flex: "1 1 100%" }} aria-label={`Competition ${i + 1} name`} placeholder="Its name, as the club knows it (e.g. Winterfest)" value={c.name}
                       onChange={(e) => set({ name: e.target.value })} />
@@ -1198,7 +1340,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                       )}
                     </div>
                   )}
-                  <Disclosure label="More options" name={`More options for ${who}`} initiallyOpen={!!(c.ground || c.format)}>
+                  <Disclosure label="More options" name={`More options for ${who}`} initiallyOpen={!!(c.ground || c.format)} forceOpen={attend?.key === c.key ? attend.n : 0}>
                     {site && (
                       <div>
                         <div className="adm-swrow">
@@ -1225,13 +1367,16 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                       <div className="adm-swrow">
                         <span>{capital(formatWords(c.format))}</span>
                         <button type="button" className="adm-btn soft sm" aria-label={`Change how ${who} is played`} onClick={() => set({ formatOk: false })}>Change</button>
+                        <button type="button" className="adm-btn soft sm" aria-label={`Plan ${who} in the team's own format`} onClick={() => set({ format: null, formatOk: false })}>Use the team's</button>
                       </div>
                     ) : (
-                      <FormatPicker id={i} who={who} value={c.format} onChange={(format) => set({ format })} onConfirm={() => set({ formatOk: true })} />
+                      <FormatPicker id={c.key} who={who} value={c.format} onChange={(format) => set({ format })} onConfirm={() => set({ formatOk: true })}
+                        onClear={() => set({ format: null, formatOk: false })} />
                     )}
                   </Disclosure>
                   {superAdmin && (
-                    <Disclosure label="Enter by hand" name={`Enter the draw of ${who} by hand`} initiallyOpen={!c.link.trim() && (hasSquadiIds(c.squadi) || !!c.dribl.url.trim())}>
+                    <Disclosure label="Enter by hand" name={`Enter by hand: the draw of ${who}`}
+                      initiallyOpen={(!c.link.trim() && (hasSquadiIds(c.squadi) || !!c.dribl.url.trim())) || (!compReady(c) && feedProvider(c.link.trim()) === "dribl")}>
                       <div className="adm-line" style={{ marginTop: 0 }}>
                         <input className="adm-inp" style={{ flex: "1 1 120px" }} aria-label={`${who} competition ID`} placeholder="competitionId" value={c.squadi.competitionId}
                           onChange={(e) => setId("competitionId", e.target.value)} />
@@ -1334,10 +1479,13 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                   </div>
                 );
               })}
-              <button type="button" className="adm-btn soft sm" style={{ marginTop: 8 }}
-                onClick={() => setForm((f) => ({ ...f, training: [...f.training, { weekday: "2", time: "17:00", endTime: "18:00", location: "" }] }))}>
-                <Plus size={14} aria-hidden="true" />Add training day
-              </button>
+              {form.training.some((t) => !TIME_RE.test(t.time)) && <div className="adm-note warn-text">A training day with no start time isn't kept.</div>}
+              {form.training.length < TRAINING_MAX ? (
+                <button type="button" className="adm-btn soft sm" style={{ marginTop: 8 }}
+                  onClick={() => setForm((f) => ({ ...f, training: [...f.training, { weekday: "2", time: "17:00", endTime: "18:00", location: "" }] }))}>
+                  <Plus size={14} aria-hidden="true" />Add training day
+                </button>
+              ) : <div className="adm-note">{`Up to ${TRAINING_MAX} training days.`}</div>}
             </Step>
           )}
 
@@ -1383,7 +1531,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                 : <>
                   {form.logoState === "unknown" && <div className="adm-note">This team has a logo of its own that couldn't be shown here. Upload or pick one to replace it.</div>}
                   <LogoPicker ui="admin" name={form.name} value={{ logo: form.logo, fill: form.logoFill, site: form.logoSite }} onChange={onLogo} onBusy={setLogoBusy} disabled={busy} />
-                  <div className="adm-note">Shown in the team's header and beside its name on every game. With none of its own, the team shows the club's crest. The coach can change it in Team settings.</div>
+                  <div className="adm-note">Shown in the team's header and beside its name on every game. With none of its own, the team shows the club's crest. The coach can change it in Team settings, under Club logo.</div>
                 </>}
             </Sub>
             <Sub title="On the team's home screen">
@@ -1445,20 +1593,26 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                 {[
                   ["team", "Team", <>
                     {form.name.trim() || <span className="warn-text">No name yet</span>} · {form.ageGroup}
-                    <span className="sub">{form.season.startISO && form.season.endISO ? `Season ${seasonLabel(form.season)}` : "Season follows the calendar year"}</span>
+                    <span className="sub">{!seasonOk ? <span className="warn-text">The season's dates need fixing</span>
+                      : form.season.startISO ? `Season ${seasonLabel(form.season)}` : "Season follows the calendar year"}</span>
                   </>],
                   ["coaches", "Coaches", coachesWithEmail.length
                     ? <>{andList(coachesWithEmail.map((c) => c.name || c.email))}<span className="sub">{coachesWithEmail.length === 1 ? "Can sign in with their email." : "Can sign in with their emails."}</span></>
                     : <span className="warn-text"><AlertTriangle size={13} aria-hidden="true" /> No coach with an email yet, so nobody can sign in to run the team.</span>],
                   ["fixtures", "Fixtures", <>
-                    {leagueRows.length ? "Main league linked" : "Main league not added yet"}
+                    {leagueRows.some(leagueReady) ? "Main league linked"
+                      : leagueRows.length ? <span className="warn-text">Main league link kept, but no games can be read from it yet</span>
+                      : "Main league not added yet"}
                     {namedComps.length > 0 && <span className="sub">Also {andList(namedComps.map(({ c, i }) => c.name.trim() || `competition ${i + 1}`))}</span>}
+                    {compsWaiting.length > 0 && <span className="sub"><span className="warn-text">
+                      {`No games come in from ${andList(compsWaiting.map(({ c, i }) => c.name.trim() || `competition ${i + 1}`))} until ${compsWaiting.length === 1 ? "its draw is" : "their draws are"} connected.`}
+                    </span></span>}
                   </>],
                   ["players", "Players", imported.players.length
                     ? <>{plural(imported.players.length, "player")}<span className="sub">{imported.players.filter((p) => (p.parentEmails || []).length).length} with a parent's email</span></>
                     : <>None yet<span className="sub">The coach can import them on the Squad tab.</span></>],
-                  ["training", "Training", form.training.length
-                    ? form.training.map((t, i) => <span key={i} className="line">{trainingWords(t)}</span>)
+                  ["training", "Training", trainingKept.length
+                    ? trainingKept.map((t, i) => <span key={i} className="line">{trainingWords(t)}</span>)
                     : <>None yet<span className="sub">The coach can add it on the Calendar tab.</span></>],
                   ["extras", "Extras", <>
                     {kitWords(form.strip)}
@@ -1468,7 +1622,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                   <div key={key} className="adm-check-row">
                     <dt>{label}</dt>
                     <dd>{value}</dd>
-                    <button type="button" className="adm-link" aria-label={`Change ${label.toLowerCase()}`} onClick={() => go(key)}>Change</button>
+                    <dd className="adm-check-act"><button type="button" className="adm-link" aria-label={`Change ${label.toLowerCase()}`} onClick={() => go(key)}>Change</button></dd>
                   </div>
                 ))}
               </dl>
@@ -1481,17 +1635,18 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
           )}
           {saving && slowSave && <div className="adm-note" role="status" style={{ marginTop: 20 }}>{STILL_SAVING}</div>}
           {!editSlug && stepKey === "team" && !form.name.trim() && <div className="adm-note" style={{ marginTop: 16 }}>Give the team a name to go on.</div>}
+          {superAdmin && !codeOk && <div className="adm-note warn-text" style={{ marginTop: 16 }}>The team code needs at least 4 characters (Extras, Site admin).</div>}
           <div className="adm-actions">
             {editSlug ? (<>
-              <button disabled={busy || !form.name.trim() || !codeOk} className="adm-btn" onClick={submit}>{saving ? "Saving…" : "Save changes"}</button>
+              <button disabled={busy} className="adm-btn" onClick={submit}>{saving ? "Saving…" : "Save changes"}</button>
               <button type="button" disabled={saving} className="adm-btn soft" onClick={() => { if (mayLeaveForm("close the form")) closeForm(); }}>Cancel</button>
             </>) : (<>
               {stepAt > 0
                 ? <button type="button" className="adm-btn soft" onClick={() => go(steps[stepAt - 1].key)}><ChevronLeft size={16} aria-hidden="true" />Back</button>
                 : <button type="button" disabled={saving} className="adm-btn soft" onClick={() => { if (mayLeaveForm("close the form")) closeForm(); }}>Cancel</button>}
               {stepKey !== "check"
-                ? <button type="button" className="adm-btn" disabled={stepKey === "team" && !form.name.trim()} onClick={() => go(steps[stepAt + 1].key)}>Next<ChevronRight size={16} aria-hidden="true" /></button>
-                : <button disabled={busy || !form.name.trim() || !codeOk} className="adm-btn" onClick={submit}>{saving ? "Saving…" : "Create team"}</button>}
+                ? <button type="button" className="adm-btn" disabled={stepKey === "team" && (!form.name.trim() || !nameOk)} onClick={() => go(steps[stepAt + 1].key)}>Next<ChevronRight size={16} aria-hidden="true" /></button>
+                : <button disabled={busy} className="adm-btn" onClick={submit}>{saving ? "Saving…" : "Create team"}</button>}
             </>)}
           </div>
           {!editSlug && stepAt > 0 && (

@@ -42,11 +42,16 @@ async function requireTeamManager() {
   return { error: "forbidden", status: 403 };
 }
 
-const slugify = (name) => String(name || "")
+// A name as an ID: every name with the same letters and numbers in the same
+// order comes to the same one, cut to 40 characters.
+const wholeSlug = (name) => String(name || "")
   .toLowerCase().trim()
   .replace(/[^a-z0-9]+/g, "-")
-  .replace(/^-+|-+$/g, "")
-  .slice(0, 40);
+  .replace(/^-+|-+$/g, "");
+const slugify = (name) => wholeSlug(name).slice(0, 40);
+// An error answer, with the step of the team setup it is about (`at`), so the
+// setup can point there: "team", "fixtures" or "extras".
+const refuse = (error, status, at) => NextResponse.json({ error, ...(at ? { at } : {}) }, { status });
 
 function sanitizeTeam(input, existing = {}) {
   const t = { ...existing };
@@ -93,6 +98,47 @@ const answered = (team, gate) => {
 // Two match formats the same in every part the age group sets.
 const FORMAT_KEYS = ["gameLength", "periods", "playersOnField", "hasGK", "formation", "subInterval"];
 const sameFormat = (a, b) => FORMAT_KEYS.every((k) => (a?.[k] ?? null) === (b?.[k] ?? null));
+// A team document's age group, changed. Its match format follows, unless the
+// coach has made one of their own: a format that is the default of the age
+// group the document had, or of one the setup knew it by (`alsoWas`), is
+// still a default, and is moved to the new age group's.
+function moveAgeGroup(teamDoc, to, alsoWas = []) {
+  const was = [teamDoc.ageGroup, ...alsoWas];
+  if (!teamDoc.matchFormat || was.some((a) => sameFormat(teamDoc.matchFormat, defaultFormatForAgeGroup(a)))) {
+    teamDoc.matchFormat = defaultFormatForAgeGroup(to);
+  }
+  teamDoc.ageGroup = to;
+}
+
+// Where a new team goes: its ID, and whether that ID holds the kept document
+// of a team removed earlier, which then comes back. A team already set up
+// under this name is refused. The ID is the name's, cut to 40 characters, so
+// two names can come to the same one: when the team already set up there,
+// or the kept document, is another name's (one that differs only after the
+// cut, or a team renamed since), the new team takes the next free ID with a
+// number on the end ("-2"). A name short enough not to be cut brings back
+// whatever was kept under its ID, as it always has. An ID the super admin
+// chose (`explicit`) is taken as it is, or refused.
+async function placeTeam(name, slug, explicit) {
+  const whole = wholeSlug(name);
+  const teams = await getTeams();
+  const sameName = (other) => wholeSlug(other) === whole;
+  const at = async (id, first) => {
+    const taken = teams.find((t) => t.slug === id);
+    if (taken) return explicit || sameName(taken.name) ? { taken } : null;
+    const doc = await getData(id).catch(() => null);
+    if (!doc || explicit || (first && whole === id) || sameName(doc?.team?.name)) return { slug: id };
+    return null;
+  };
+  const first = await at(slug, true);
+  if (first) return first;
+  const base = slug.length > 37 ? slug.slice(0, 37).replace(/-+$/, "") : slug;
+  for (let n = 2; n <= 50; n++) {
+    const next = await at(`${base}-${n}`, false);
+    if (next) return next;
+  }
+  return { full: true };
+}
 
 // Two feeds make one squad that plays as two teams each round. Each needs its
 // three Squadi ids and a label (trimmed, at most 12 characters, different from
@@ -145,7 +191,9 @@ export async function GET(req) {
       // The code and the calendar key are credentials, and the setup shows
       // them only to the super admin: a club admin's list goes without.
       ...(gate.clubAdmin ? {} : { password: t.password, calendarKey: t.calendarKey || "" }),
-      ageGroup: t.ageGroup || "", coachEmails: t.coachEmails || [],
+      // A team defined in the environment may have no age group of its own:
+      // then the one its document has (its coach's) is the one shown.
+      ageGroup: t.ageGroup || doc?.team?.ageGroup || "", coachEmails: t.coachEmails || [],
       squadi: feeds.length === 2 ? feeds : (feeds[0] || null),
       seasonName: sanitizeSeasonName(t.seasonName),
       competitions: Array.isArray(t.competitions) ? t.competitions : [],
@@ -173,7 +221,9 @@ export async function GET(req) {
 // document (name, age group, match-format default) so the team opens ready to
 // use rather than as sample data. A slug whose document was kept when its team
 // was removed brings that document back instead: `restored` says so, and
-// nothing the setup sent for the document is used.
+// of what the setup sent for the document only the team step's answers are
+// used: the name, the age group (and the match format with it, unless the
+// coach made one of their own) and the season, when one was chosen.
 export async function POST(req) {
   const gate = await requireTeamManager();
   if (gate.error) return NextResponse.json({ error: gate.error }, { status: gate.status });
@@ -182,31 +232,35 @@ export async function POST(req) {
   try { body = await req.json(); } catch { return NextResponse.json({ error: "bad json" }, { status: 400 }); }
 
   const name = String(body?.name || "").trim();
-  if (!name) return NextResponse.json({ error: "team name is required" }, { status: 400 });
-  const slug = body?.slug ? String(body.slug).trim() : slugify(name);
-  if (!SLUG_RE.test(slug)) return NextResponse.json({ error: "bad slug (lowercase letters, numbers, dashes)" }, { status: 400 });
+  if (!name) return refuse("team name is required", 400, "team");
+  const explicit = !!body?.slug;
+  const asked = explicit ? String(body.slug).trim() : slugify(name);
+  // The ID comes from the name unless the super admin chose one, so a name
+  // that makes none is said as a name.
+  if (!SLUG_RE.test(asked)) return refuse(explicit ? "bad slug (lowercase letters, numbers, dashes)" : "Give the team a name with at least two letters or numbers (A to Z, 0 to 9) in it.", 400, "team");
   // With account sign-in nobody types the team code, so the setup sends one
   // only when the super admin chose it; otherwise one is made up here. The
   // code is the super admin's: a club admin's is never taken.
   const chosen = gate.clubAdmin ? "" : String(body?.password || "").trim();
-  if (chosen && chosen.length < 4) return NextResponse.json({ error: "team code must be at least 4 characters" }, { status: 400 });
+  if (chosen && chosen.length < 4) return refuse("team code must be at least 4 characters", 400, "extras");
 
   const squadiBad = body?.squadi != null ? squadiError(body.squadi) : null;
-  if (squadiBad) return NextResponse.json({ error: squadiBad }, { status: 400 });
+  if (squadiBad) return refuse(squadiBad, 400, "fixtures");
   // A competition's Dribl link must be a Dribl fixtures request, and a
   // competition has one source: said plainly rather than dropped.
   const compsBad = competitionsError(body?.competitions);
-  if (compsBad) return NextResponse.json({ error: compsBad }, { status: 400 });
+  if (compsBad) return refuse(compsBad, 400, "fixtures");
   // A draw's website link is shown as a link: one that is not a plain https
   // address is refused, naming its row, rather than dropped.
   const linksBad = websiteLinksError(body || {});
-  if (linksBad) return NextResponse.json({ error: linksBad }, { status: 400 });
+  if (linksBad) return refuse(linksBad, 400, "fixtures");
 
   clearTeamsCache();
-  // Different names can come to the same ID, so the team named is the one already set up.
-  const taken = (await getTeams()).find((t) => t.slug === slug);
-  if (taken) return NextResponse.json({ error: `A team called "${taken.name || name}" is already set up (its ID is ${slug}). Give this one a different name.` }, { status: 409 });
-  if (chosen && (await clash("password", chosen))) return NextResponse.json({ error: "that team code is already used by another team — codes must be unique" }, { status: 409 });
+  const place = await placeTeam(name, asked, explicit);
+  if (place.taken) return refuse(`A team called "${place.taken.name || name}" is already set up (its ID is ${place.taken.slug}). Give this one a different name.`, 409, "team");
+  if (place.full) return refuse("Too many teams already have IDs made from this name. Give this one a different name.", 409, "team");
+  const slug = place.slug;
+  if (chosen && (await clash("password", chosen))) return refuse("that team code is already used by another team — codes must be unique", 409, "extras");
   let password = chosen;
   for (let tries = 0; !password && tries < 50; tries++) {
     const code = friendlyCode();
@@ -214,9 +268,10 @@ export async function POST(req) {
   }
   if (!password) return NextResponse.json({ error: "Couldn't make up a team code. Try again." }, { status: 500 });
 
-  const team = sanitizeTeam({ ...body, name, password }, { slug });
+  // The calendar key is the super admin's too: a club admin's team always gets one made up.
+  const team = sanitizeTeam({ ...body, name, password, calendarKey: gate.clubAdmin ? null : body?.calendarKey }, { slug });
   if (!team.calendarKey) team.calendarKey = crypto.randomBytes(16).toString("hex");
-  else if (await clash("calendarKey", team.calendarKey)) return NextResponse.json({ error: "calendar key already in use" }, { status: 409 });
+  else if (await clash("calendarKey", team.calendarKey)) return refuse("calendar key already in use", 409, "extras");
 
   const stored = (await getStoredTeams()) || [];
   await setStoredTeams([...stored, team]);
@@ -235,8 +290,21 @@ export async function POST(req) {
   // Suggest is the super admin's to switch on: a club admin's new team starts without it.
   const features = gate.clubAdmin ? { ...sanitizeFeatures(body.features), suggest: false } : sanitizeFeatures(body.features);
   let seeded = 0;
-  const fresh = !(await getData(slug));
-  if (fresh) {
+  const kept = await getData(slug);
+  const fresh = !kept;
+  if (!fresh) {
+    // A team brought back takes the team step's answers. Suggest is the super
+    // admin's: brought back by a club admin, the team has it off until the
+    // super admin turns it on again.
+    const teamDoc = { ...(kept.team || {}), name: team.name };
+    if (team.ageGroup && team.ageGroup !== teamDoc.ageGroup) moveAgeGroup(teamDoc, team.ageGroup);
+    const season = sanitizeSeason(body.season);
+    if (season) teamDoc.season = season;
+    const sides = sidesOf(team);
+    if (sides) teamDoc.sides = sides; else delete teamDoc.sides;
+    if (gate.clubAdmin) { teamDoc.features = { ...(teamDoc.features || {}), suggest: false }; teamDoc.suggestCoaches = []; }
+    await setData(slug, { ...kept, team: teamDoc });
+  } else {
     await setData(slug, {
       team: {
         name: team.name, ageGroup: team.ageGroup || "",
@@ -280,24 +348,24 @@ export async function PATCH(req) {
   if (gate.clubAdmin) { delete body.password; delete body.calendarKey; delete body.rotateCalendarKey; }
 
   if (body.password != null && String(body.password).trim().length < 4) {
-    return NextResponse.json({ error: "team code must be at least 4 characters" }, { status: 400 });
+    return refuse("team code must be at least 4 characters", 400, "extras");
   }
   if (body.password != null && (await clash("password", String(body.password).trim(), slug))) {
-    return NextResponse.json({ error: "that team code is already used by another team" }, { status: 409 });
+    return refuse("that team code is already used by another team", 409, "extras");
   }
   if (body.calendarKey != null && (await clash("calendarKey", String(body.calendarKey).trim(), slug))) {
-    return NextResponse.json({ error: "calendar key already in use" }, { status: 409 });
+    return refuse("calendar key already in use", 409, "extras");
   }
   const squadiBad = body.squadi != null ? squadiError(body.squadi) : null;
-  if (squadiBad) return NextResponse.json({ error: squadiBad }, { status: 400 });
+  if (squadiBad) return refuse(squadiBad, 400, "fixtures");
   const compsBad = competitionsError(body.competitions);
-  if (compsBad) return NextResponse.json({ error: compsBad }, { status: 400 });
+  if (compsBad) return refuse(compsBad, 400, "fixtures");
   const linksBad = websiteLinksError(body);
-  if (linksBad) return NextResponse.json({ error: linksBad }, { status: 400 });
+  if (linksBad) return refuse(linksBad, 400, "fixtures");
 
   const { stored: _s, legacy: _l, ...base } = current;
   const next = sanitizeTeam(body, { ...base, slug });
-  if (!next.name || !next.password) return NextResponse.json({ error: "name and team code can't be empty" }, { status: 400 });
+  if (!next.name || !next.password) return refuse("name and team code can't be empty", 400, next.name ? "extras" : "team");
   // Rotate the calendar feed credential (e.g. after a leaked subscribe URL):
   // every existing subscription goes dead until re-subscribed with the new link.
   if (body.rotateCalendarKey === true) next.calendarKey = crypto.randomBytes(16).toString("hex");
@@ -319,16 +387,12 @@ export async function PATCH(req) {
       // The name and age group the team shows are the document's, which its
       // coach can also change (Team settings). The setup always sends both,
       // so they are written only when they differ from what the setup was
-      // showing: saving something else never undoes a coach's change.
+      // showing (for an age group, the registry's, or the document's when the
+      // registry has none, as GET shows it): saving something else never
+      // undoes a coach's change. An age group left unset is not written.
       if (body.name != null && next.name !== current.name) teamDoc.name = next.name;
-      if (body.ageGroup != null && next.ageGroup !== (current.ageGroup || "")) {
-        // The match format follows the new age group, unless the coach has
-        // made it the team's own.
-        if (!teamDoc.matchFormat || sameFormat(teamDoc.matchFormat, defaultFormatForAgeGroup(teamDoc.ageGroup))) {
-          teamDoc.matchFormat = defaultFormatForAgeGroup(next.ageGroup);
-        }
-        teamDoc.ageGroup = next.ageGroup;
-      }
+      const shownAge = current.ageGroup || teamDoc.ageGroup || "";
+      if (body.ageGroup != null && next.ageGroup && next.ageGroup !== shownAge) moveAgeGroup(teamDoc, next.ageGroup, [current.ageGroup]);
       if (body.division != null) teamDoc.division = String(body.division).trim().slice(0, 80);
       if (body.whatsapp != null) teamDoc.whatsapp = String(body.whatsapp).trim().slice(0, 200);
       if (body.season !== undefined) teamDoc.season = sanitizeSeason(body.season); // null clears

@@ -318,3 +318,40 @@ describe("preserveNarrowFields — competition squads (competitionSquads)", () =
     expect(JSON.stringify(i)).toBe(iBefore);
   });
 });
+
+// Suggest calls the model the site's owner pays for. Only the super admin's
+// team setup (/api/teams) switches it on and says which coaches may use it, so
+// a coach's whole-document save can't change either: not by a request made
+// by hand, and not from a tab opened before the super admin changed it.
+describe("Suggest stays the super admin's", () => {
+  const withTeam = (team) => ({ ...stored(), team: { name: "A", ...team } });
+  const ON = { features: { suggest: true, gkDuty: true }, suggestCoaches: ["dee@a.com"] };
+
+  it("a coach's save can't switch it on, or tick themself for it", () => {
+    const out = preserveNarrowFields(withTeam({ features: { suggest: false, gkDuty: true } }),
+      withTeam({ features: { suggest: true, gkDuty: false }, suggestCoaches: ["coach@a.com"] }));
+    // The other switches are as sent.
+    expect(out.team).toEqual({ name: "A", features: { suggest: false, gkDuty: false } });
+  });
+
+  it("a tab opened before it was switched on can't switch it off again, or untick anyone", () => {
+    let out = preserveNarrowFields(withTeam(ON), withTeam({ features: { suggest: false, gkDuty: true }, suggestCoaches: [] }));
+    expect(out.team).toEqual({ name: "A", ...ON });
+    // Nor by leaving the settings out altogether.
+    out = preserveNarrowFields(withTeam(ON), withTeam({}));
+    expect(out.team).toEqual({ name: "A", features: { suggest: true }, suggestCoaches: ["dee@a.com"] });
+  });
+
+  it("the first save of a new document never brings Suggest with it", () => {
+    const incoming = withTeam({ features: { suggest: true, focus: true }, suggestCoaches: ["coach@a.com"] });
+    const out = preserveNarrowFields(null, incoming);
+    expect(out.team).toEqual({ name: "A", features: { focus: true } });
+    expect(incoming.team.features.suggest).toBe(true); // not mutated
+  });
+
+  it("a save that carries Suggest as it is stored comes back as it was sent", () => {
+    const incoming = withTeam(ON);
+    const out = preserveNarrowFields(withTeam(ON), incoming);
+    expect(out.team).toBe(incoming.team);
+  });
+});

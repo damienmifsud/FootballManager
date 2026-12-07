@@ -1015,29 +1015,46 @@ A club admin sees the team wizard, the role table and the league link on one pag
 
 **Add a team** (on an empty club, **Set up the first team**, with a list of what helps to
 have to hand) walks through the questions in the order they come up, one step at a time.
-Only the name is needed; every other step can be skipped and filled in later with
-**Edit**. The numbered steps at the top go straight to any step, and nothing typed in one
-is lost by moving to another.
+Only the name is needed; every other step can be skipped. Team, Coaches, Fixtures and
+Extras can be filled in later with **Edit**; players and training are added in the team
+itself, on its Squad and Calendar tabs. The numbered steps at the top go straight to any
+step, and nothing typed in one is lost by moving to another.
 
 1. **Team**: its name, age group (which sets how it plays to begin with, said under the
-   chips), and season (a year, or other dates for a season that crosses the new year).
-2. **Coaches**: the staff list. Everyone given an email here can sign in and coach the
-   team; families see the names and titles. **Coach logins not on the staff list** takes
-   any other coach emails.
+   chips), and season (a year, or other dates for a season that crosses the new year;
+   they have to finish on or after the start, and within 18 months of it). The name needs
+   at least two letters or numbers in it, as the team's ID is made from it.
+2. **Coaches**: the staff list, up to six people. Everyone given an email here can sign
+   in and coach the team; families see the names and titles. **Coach logins not on the
+   staff list** takes any other coach emails.
 3. **Fixtures**: the link to the team's fixtures page on Squadi, and a row for each
-   other competition (Squadi, Dribl or Majestri), each read back as it is pasted. Draws
-   not out yet are added later with Edit.
+   other competition (Squadi, Dribl or Majestri), each read back as it is pasted. A link
+   typed out rather than pasted is read with **Read link**; until it is, the row says no
+   games come in from it. The main league's scores are entered by the coaches; another
+   competition can take its scores from its draw. Draws not out yet are added later with
+   Edit.
 4. **Players and families**: the Majestri export or a pasted list. Parents' emails come
    with it, so families can sign in.
-5. **Training**: weekly sessions, on the team calendar and every family's subscribed one.
+5. **Training**: weekly sessions, up to seven, on the team calendar and every family's
+   subscribed one. A day with no start time isn't kept.
 6. **Extras**: the kit, duties and features, what parents see, the team's logo, and the
    division and WhatsApp link on the team's home screen. Each starts with a default.
 7. **Check and create**: what the team will be set up with, a **Change** button for each
-   part, and a warning when no coach has an email (nobody could sign in to run it).
+   part, and a warning when no coach has an email (nobody could sign in to run it) or a
+   draw is added that no games can come in from yet.
 
-Once it is created the page says who can sign in now (the coaches by name, how many
-families), what is still missing, and where everyone signs in, with **Open** for the team.
-Editing a team shows steps 1, 2, 3 and 6, with **Save changes** on each.
+**Create team** and **Save changes** are never greyed out: pressed with something
+missing or wrong, they say what it is, with **Go to** the step it is on. Once it is
+created the page says who can sign in now (the coaches by name, how many families),
+whether games will come in and from which draws not yet, what is still missing, and where
+everyone signs in, with **Open** for the team. Editing a team shows the Team, Coaches,
+Fixtures and Extras steps, with **Save changes** on each.
+
+In the team list, **No fixtures yet** marks a team no games come in for, and **Draw not
+connected** one with a link to a draw's page on Squadi, Dribl or Majestri that nothing
+was read from (a link kept when its read failed, or a club admin's link Dribl turned
+away): **Edit** and **Read link**, or the site's owner entering the draw by hand, connect
+it.
 
 Some of it is for the site's owner only, so a club admin never sees it: the team code
 (only used in team-code mode; the server makes one up), the team's ID and where it is
@@ -1046,11 +1063,25 @@ owner pays for), a draw's IDs or Dribl request typed by hand, and what a Dribl l
 about the opposition's logos (the club logo library, below) and the shape of Dribl's
 answer. The server holds the same lines: a club admin's request can't set a team code
 or calendar key, turn Suggest on or choose who has it, and the team list sent to a club
-admin carries no codes or keys. The coach PIN is set in the team's own Team settings.
+admin carries no codes or keys. (A club admin who opens a team can still copy its
+calendar subscribe link from the team itself, as anyone in the team can.) Nor can the
+whole-document save behind the team's own pages (`/api/data`) change who has Suggest:
+that is only ever set here. In team-code mode a **Coach PIN** is set in the team's own
+Team settings; with accounts there is none.
 
-Changing a team's age group with Edit changes how it plays too, unless its coach has set a
-format of their own. Re-creating a team that was removed with its data kept brings that
-data back, and the page says so.
+A team's ID is made from its name when it is created (cut to 40 characters), and never
+changes. When a team set up under another name already has that ID (one renamed since,
+or a long name that differs only after the cut), the new team gets the same with a
+number on the end (`u9-blue-2`); a team already set up under the same name is refused.
+The super admin sees the ID on the Team step. Changing a team's age group with Edit
+changes how it plays too, unless its coach has set a format of their own.
+
+Re-creating a team that was removed with its data kept brings that data back (for a
+long name, only when the kept data has the same name; otherwise the new team takes a
+numbered ID, as above), and the page says so. The kept team takes the name, age group and season
+given on the Team step; the staff, players, training and extras entered in the other
+steps are not used, and the page says that too. Brought back by a club admin, Suggest is
+off until the site's owner turns it on again.
 
 The choice is stored in the `team_slug` and `act_as` cookies and re-validated on every
 request: a cookie can only narrow what the person is entitled to, never widen it. The
@@ -1271,8 +1302,8 @@ name beside it for a screen reader or on a long press.
 
 Each draw has the name the club knows it by. A competition's is the name box at the top
 of its row (a link read fills it in only while it is empty, and it can be typed over at
-any time), and its games are labelled with it. The season can have one too, **Season
-name** under the main league's **More options** (for example "FQ Season"): it names the season's draw on
+any time), and its games are labelled with it. The season can have one too, **Its name on games**
+under the main league's **More options** (for example "FQ Season"): it names the season's draw on
 the league page and in the Sync button's report when it could not be fetched, and left
 empty the season is simply "Season". In `TEAMS` it is `"seasonName":"…"` on the team.
 
@@ -1326,8 +1357,9 @@ away.
 The Dribl lookup has not been tried against the real Dribl from the build environment,
 which Dribl turns away. If Dribl's answer is not what the app expects, the box says so,
 naming the fields it found, the link is still kept, and the super admin can paste the
-request by hand as below. A club admin is told only that the link is kept and that the
-site admin can finish connecting it. A Dribl or Majestri link pasted into the main
+request by hand as below. A club admin is told only that the link will be kept when the
+team is saved, to try **Read link** again later or ask whoever runs the site, and that
+the team list shows **Draw not connected** until then. A Dribl or Majestri link pasted into the main
 league's row is moved to a competition row of its own and read there.
 
 #### A competition whose draw is on Dribl
@@ -1742,8 +1774,8 @@ left as it was typed; other failures, such as removing a team, are said at the t
 the team rows. With changes in the form, or a new logo on its way, Edit on a team
 (another, or the same one, which starts the form again) and Open ask before throwing
 them away; the team's own logo loading after the form opens, and reading a saved link
-again, are not changes. Cancel throws them away without asking, and so, for now, do the
-other ways off the page: the back arrow, the League page, View as, Sign out, the
+again, are not changes. Cancel asks first too. The other ways off the page throw them
+away without asking, for now: the back arrow, the League page, View as, Sign out, the
 phone's back gesture and reloading.
 
 ## Honest limits (unchanged by going to a website)

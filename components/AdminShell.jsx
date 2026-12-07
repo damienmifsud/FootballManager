@@ -17,7 +17,7 @@ export const ADMIN_CSS = `
 .adm{
   --pitch:#C8102E; --pitch-d:#7A0A1B; --ink:#1A1012; --muted:#6B5A5D; --paper:#F4F4F3; --card:#ffffff;
   --line:#E7E3E3; --soft:#F1EDEE; --red:#E5484D;
-  --red-tint:#FDEAEC; --red-strong:#C0393D; --amber-tint:#FFF1DA; --amber-strong:#B3760A;
+  --red-tint:#FDEAEC; --red-strong:#C0393D; --amber-tint:#FFF1DA; --amber-strong:#B3760A; --amber-text:#8A5A00;
   --green-tint:#E6F6EC; --green-strong:#1F8A4C; --blue-tint:#E6F0FF; --blue-strong:#2563A8;
   --card-gap:14px; --header-bg:rgba(255,255,255,.96); --header-blur:10px;
   --r-card:18px; --r-btn:13px; --r-input:11px;
@@ -104,7 +104,7 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-pill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:3px 8px;font-size:10px;font-weight:800;
   background:var(--soft);color:var(--muted);white-space:nowrap;}
 .adm-pill.ok{background:var(--green-tint);color:var(--green-strong);}
-.adm-pill.warn{background:var(--amber-tint);color:var(--amber-strong);}
+.adm-pill.warn{background:var(--amber-tint);color:var(--amber-text);}
 .adm-pill.bad{background:var(--red-tint);color:var(--red-strong);}
 .adm-pill.info{background:var(--blue-tint);color:var(--blue-strong);}
 .adm-pill.lg{font-size:11px;padding:5px 10px;}
@@ -130,7 +130,7 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-msg{border-radius:14px;padding:11px 13px;font-size:13px;font-weight:700;line-height:1.45;overflow-wrap:anywhere;}
 .adm-msg.err{background:var(--red-tint);color:var(--red-strong);}
 .adm-msg.ok{background:var(--green-tint);color:var(--green-strong);}
-.adm-msg.warn{background:var(--amber-tint);color:var(--amber-strong);}
+.adm-msg.warn{background:var(--amber-tint);color:var(--amber-text);}
 .adm-msg .plain{font-weight:400;color:var(--ink);}
 .adm-back:focus-visible,.adm-hpill:focus-visible,.adm-btn:focus-visible,.adm-link:focus-visible,.adm-iconbtn:focus-visible,.adm-chip:focus-visible,
 .adm-sw:focus-visible,.adm-seg button:focus-visible,.adm-fold summary:focus-visible{outline:2px solid var(--pitch);outline-offset:2px;}
@@ -163,7 +163,7 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-team-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;}
 .adm-team-meta{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--muted);}
 .adm-team-meta b{color:var(--ink);font-weight:500;font-family:var(--font-mono);}
-.adm-wizard{border-top:1px solid var(--line);margin-top:14px;padding-top:14px;}
+.adm-wizard{border-top:1px solid var(--line);margin-top:14px;padding-top:14px;scroll-margin-top:72px;}
 .adm-fieldset{border:0;padding:0;margin:0;min-width:0;}
 .adm-fieldset:disabled .adm-inp,.adm-fieldset:disabled .adm-chip{opacity:.6;}
 .adm-fieldset:disabled :is(.adm-sw,.adm-seg button,.adm-iconbtn,.adm-link,label.adm-btn){opacity:.45;cursor:default;}
@@ -181,7 +181,8 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-train .times .adm-inp{flex:1;min-width:0;}
 .adm-staff{padding:10px 0;border-bottom:1px solid var(--line);}
 .adm-staff .top{display:flex;gap:8px;align-items:center;}
-.adm-staff .more{display:grid;grid-template-columns:1fr 1.4fr;gap:8px;margin-top:8px;}
+.adm-staff .more{display:grid;grid-template-columns:1.4fr 1fr;gap:8px;margin-top:8px;}
+@media (max-width:480px){.adm-staff .more{grid-template-columns:1fr;}}
 .adm-staff .w110{width:110px;font-size:12px;font-weight:700;color:var(--muted);flex-shrink:0;}
 .adm-comp{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);}
 .adm-comp .top{display:flex;gap:8px;align-items:center;}
@@ -202,8 +203,13 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-steps button:focus-visible,.adm-more-t:focus-visible{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-step-t:focus{outline:none;}
 .adm-gap{margin-top:16px;}
-.warn-text{color:var(--amber-strong);}
-.adm-step .adm-note.warn-text{color:var(--amber-strong);}
+.warn-text{color:var(--amber-text);}
+.adm-step .adm-note.warn-text{color:var(--amber-text);}
+/* on a narrow phone the steps not showing are their numbers alone */
+@media (max-width:400px){
+  .adm-steps button:not([aria-current="step"]){padding:5px;}
+  .adm-steps button:not([aria-current="step"]) .t{display:none;}
+}
 /* a fold inside a step, for what most setups leave alone */
 .adm-more{margin-top:10px;}
 .adm-more-t{display:inline-flex;align-items:center;gap:4px;}
@@ -223,7 +229,9 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-check-row dd .sub{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:2px;}
 .adm-check-row dd .line{display:block;}
 .adm-check-row dd .warn-text{display:inline-flex;gap:4px;align-items:baseline;font-weight:700;}
+.adm-check-row dd.adm-check-act{font-weight:400;}
 /* the new team's panel */
+.adm-done{scroll-margin-top:72px;}
 .adm-done:focus{outline:none;}
 .adm-done-t{display:flex;align-items:center;gap:6px;font-size:15px;font-weight:800;}
 .adm-ready{margin:8px 0 0;padding-left:18px;line-height:1.5;}

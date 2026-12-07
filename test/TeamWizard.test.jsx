@@ -123,11 +123,13 @@ describe("TeamWizard — the team list", () => {
     expect(u8.getByRole("button", { name: "Remove Olympic FC U8 White" })).toBeTruthy();
   });
 
-  it("a coach login that is also on the staff list is named once; a team with only another competition has fixtures", async () => {
-    teams = [{ ...U8, coachEmails: ["DEE@a.com", "coach@a.com"] }, { ...ENV, competitions: [{ id: "ccup", name: "Valley Cup" }] }];
+  it("a coach login that is also on the staff list is named once; a team with only another competition's draw has fixtures, one with only its name does not", async () => {
+    teams = [{ ...U8, coachEmails: ["DEE@a.com", "coach@a.com"] }, { ...ENV, competitions: [{ id: "ccup", name: "Valley Cup", squadi: { competitionId: "c1", divisionId: "d1", teamId: 5 } }] },
+      { ...ENV, slug: "env-2", name: "Planned Only", competitions: [{ id: "cwin", name: "Winter Cup" }] }];
     await open();
     expect(within(row("Olympic FC U8 White")).getByText("Coaches: Dee, coach@a.com")).toBeTruthy();
     expect(within(row("Env Team")).queryByText("No fixtures yet")).toBeNull();
+    expect(within(row("Planned Only")).getByText("No fixtures yet").className).toContain("warn");
   });
 
   it("a club admin (the default) sees each team without the site owner's parts: no source, ID, code, calendar link or Remove", async () => {
@@ -294,11 +296,14 @@ describe("TeamWizard — creating a team", () => {
     await open();
     addTeam();
     goTo("Check and create");
-    // No name, no team.
-    expect(screen.getByRole("button", { name: "Create team" }).disabled).toBe(true);
-    goTo("Team");
+    // No name, no team: Create says so, and how to get there.
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+    expect(screen.getByRole("alert").textContent).toBe("Give the team a name.");
+    expect(calls).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Go to Team" }));
+    expect(shownSteps()).toEqual(["Team"]);
     fill("Team name", "Over 35s");
-    expect(screen.getByText("over-35s").closest(".adm-note").textContent).toBe("Its permanent ID: over-35s");
+    expect(screen.getByText("over-35s").closest(".adm-note").textContent).toBe("Its permanent ID: over-35s, or the same with a number on the end if another team has it.");
     goTo("Extras");
     expect(sub("Site admin").getByText("Only the super admin sees this part.")).toBeTruthy();
     expect(sub("Site admin").getByLabelText("Team code").value).toMatch(/^[a-z]+-[a-z]+-\d\d$/);
@@ -306,8 +311,11 @@ describe("TeamWizard — creating a team", () => {
     expect(create().disabled).toBe(false);
     goTo("Extras");
     fill("Team code", "abc");
-    expect(create().disabled).toBe(true);
-    goTo("Extras");
+    fireEvent.click(create());
+    expect(screen.getByRole("alert").textContent).toBe("The team code needs at least 4 characters.");
+    expect(calls).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Go to Extras" }));
+    expect(shownSteps()).toEqual(["Extras"]);
     fill("Team code", "   ");
     // Left empty, the server makes one up.
     expect(create().disabled).toBe(false);
@@ -344,7 +352,7 @@ describe("TeamWizard — creating a team", () => {
     const seasons = within(screen.getByRole("group", { name: "Season" }));
     fireEvent.click(seasons.getByRole("button", { name: String(thisYear + 1) }));
     expect(seasons.getByRole("button", { name: String(thisYear + 1) }).getAttribute("aria-pressed")).toBe("true");
-    unfold("Other season dates");
+    unfold("Other dates for the season");
     expect(screen.getByLabelText("Season starts").value).toBe(`${thisYear + 1}-01-01`);
     expect(screen.getByLabelText("Season finishes").value).toBe(`${thisYear + 1}-12-31`);
     // 2. Coaches: a standard slot, plus a custom title; an empty-named row is dropped.
@@ -359,7 +367,7 @@ describe("TeamWizard — creating a team", () => {
     fill("Extra coach emails", "a@x.com, b@x.com");
     // 3. Fixtures: the main league's draw, entered by hand.
     next();
-    unfold("Enter the main league's draw by hand");
+    unfold("Enter by hand: the main league's draw");
     fill("Squadi competition ID", "1500");
     // 4. Players and families.
     next();
@@ -420,7 +428,8 @@ describe("TeamWizard — creating a team", () => {
     expect(says.getByText("3 coaches can sign in now: Damien, a@x.com and b@x.com.")).toBeTruthy();
     expect(says.getByText("2 players added, but none with a parent's email yet, so families can't sign in. The coach can add the emails on the Squad tab.")).toBeTruthy();
     expect(says.getByText("1 weekly training session on the calendar.")).toBeTruthy();
-    expect(says.getByText("Games come in from the draw once the team is opened.")).toBeTruthy();
+    // A competition ID alone isn't a draw: nothing comes in until all three are there.
+    expect(says.getByText("The main league isn't connected to its draw yet, so no games come in from it. Add or read the link again with Edit once the draw is published.")).toBeTruthy();
     expect(says.getByText(`Everyone signs in at ${window.location.origin} with their email.`)).toBeTruthy();
     expect(says.getByText("masters-code")).toBeTruthy();
     fireEvent.click(says.getByRole("button", { name: "Copy" }));
@@ -487,12 +496,14 @@ describe("TeamWizard — creating a team", () => {
     await open();
     addTeam();
     fill("Team name", "Riverside U9");
+    fireEvent.click(within(screen.getByRole("group", { name: "Season" })).getByRole("button", { name: String(YEAR) }));
     goTo("Players and families");
     fill("Player import", "Spencer, 6, MID, Damien, 0400 000 000, 12/03/2018");
     createTeam();
     const panel = await panelOf("Riverside U9");
     expect(panel.textContent).toContain("This team was set up before and its data was kept, so its staff, players, games and settings from then are back.");
-    expect(panel.textContent).toContain("The staff, players, training and extras entered here weren't used: change them in the team itself, or with Edit.");
+    // The Team step's answers are put on it; the rest is the team's own from before.
+    expect(panel.textContent).toContain("It has the name and age group, and the season, given here, but the staff, players, training and extras entered here weren't used: change them in the team itself, or with Edit.");
     expect(panel.textContent).not.toMatch(/player added|players added|No players yet/);
     expect(within(panel).getByText("old-code-12")).toBeTruthy();
   });
@@ -531,7 +542,8 @@ describe("TeamWizard — creating a team", () => {
     expect(step("Fixtures").getByRole("button", { name: "Remove Competition 2" })).toBeTruthy();
     goTo("Check and create");
     const fixtures = [...document.querySelectorAll(".adm-check-row")].find((r) => r.querySelector("dt").textContent === "Fixtures").querySelector("dd");
-    expect(fixtures.textContent).toBe("Main league not added yetAlso competition 2");
+    // Only a link to its web page, so no games come from it: said in the same words.
+    expect(fixtures.textContent).toBe("Main league not added yetAlso competition 2No games come in from competition 2 until its draw is connected.");
   });
 
   it("the last step reads the setup back, and each Change goes to its step", async () => {
@@ -547,7 +559,8 @@ describe("TeamWizard — creating a team", () => {
     expect(read("Players")).toBe("None yetThe coach can import them on the Squad tab.");
     expect(read("Training")).toBe("None yetThe coach can add it on the Calendar tab.");
     expect(read("Extras")).toBe("Home kit (red)Fruit duty, Goalkeeper duty, Focus of the week");
-    expect(screen.getByRole("button", { name: "Create team" }).disabled).toBe(true);
+    // Never greyed out: it says what is missing when pressed.
+    expect(screen.getByRole("button", { name: "Create team" }).disabled).toBe(false);
     for (const [part, title] of [["team", "Team"], ["coaches", "Coaches"], ["fixtures", "Fixtures"], ["players", "Players and families"], ["training", "Training"], ["extras", "Extras"]]) {
       goTo("Check and create");
       fireEvent.click(step("Check and create").getByRole("button", { name: `Change ${part}` }));
@@ -577,7 +590,8 @@ describe("TeamWizard — creating a team", () => {
     goTo("Check and create");
     expect(read("Team")).toBe(`Riverside U9 · U9Season ${YEAR}`);
     expect(read("Coaches")).toBe("DeeCan sign in with their email.");
-    expect(read("Fixtures")).toBe("Main league linkedAlso Winterfest");
+    // A link to the draw's web page is kept, but no games come from it, nor from a competition with only a name.
+    expect(read("Fixtures")).toBe("Main league link kept, but no games can be read from it yetAlso WinterfestNo games come in from Winterfest until its draw is connected.");
     expect(read("Players")).toBe("2 players0 with a parent's email");
     expect(read("Training")).toBe("Tue 17:00–18:00 at Oxley Park");
     expect(read("Extras")).toBe("Away kit (blue)Goalkeeper duty, Focus of the week");
@@ -591,7 +605,7 @@ describe("TeamWizard — creating a team", () => {
     const team = step("Team");
     expect(team.queryByRole("button", { name: "Clear the season" })).toBeNull();
     expect(team.getByText("Not set: the team follows the calendar year. The calendar and weekly training run inside the season.")).toBeTruthy();
-    unfold("Other season dates");
+    unfold("Other dates for the season");
     fill("Season starts", "2027-02-01");
     expect(team.getByText("The calendar and weekly training run inside the season.")).toBeTruthy();
     fireEvent.click(team.getByRole("button", { name: "Clear the season" }));
@@ -612,7 +626,7 @@ describe("TeamWizard — creating a team", () => {
     const fixtures = step("Fixtures");
     expect(fixtures.getByText("Main league", { selector: ".adm-fl" })).toBeTruthy();
     expect(fixtures.getByText("Other competitions", { selector: ".adm-fl" })).toBeTruthy();
-    unfold("Enter the main league's draw by hand");
+    unfold("Enter by hand: the main league's draw");
     fill("Squadi competition ID", "1439");
     expect(fixtures.queryByLabelText("Competition 1 name")).toBeNull();
 
@@ -620,7 +634,7 @@ describe("TeamWizard — creating a team", () => {
     fireEvent.click(fixtures.getByRole("button", { name: "Add a competition" }));
     fireEvent.change(fixtures.getByLabelText("Competition 1 name"), { target: { value: "Winterfest" } });
     // Once named, its fields are known by its name.
-    unfold("Enter the draw of Winterfest by hand");
+    unfold("Enter by hand: the draw of Winterfest");
     fireEvent.change(fixtures.getByLabelText("Winterfest competition ID"), { target: { value: " 1750 " } });
     fireEvent.change(fixtures.getByLabelText("Winterfest division ID"), { target: { value: "20001" } });
     fireEvent.change(fixtures.getByLabelText("Winterfest team ID"), { target: { value: "300123" } });
@@ -738,7 +752,7 @@ describe("TeamWizard — editing a team", () => {
     expect(screen.queryByText(/permanent ID/)).toBeNull(); // its ID is set for good
     expect(within(screen.getByRole("group", { name: "Age group" })).getByRole("button", { name: "U8" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(screen.getByRole("group", { name: "Season" })).getByRole("button", { name: String(YEAR) }).getAttribute("aria-pressed")).toBe("true");
-    unfold("Other season dates");
+    unfold("Other dates for the season");
     expect(screen.getByLabelText("Season starts").value).toBe(`${YEAR}-01-01`);
     // Coaches: existing rows first (the custom "Physio" title included), then the standard slots.
     goTo("Coaches");
@@ -754,7 +768,7 @@ describe("TeamWizard — editing a team", () => {
     expect(step("Coaches").getByRole("textbox", { name: "Extra coach emails" }).value).toBe("coach@a.com");
     // Fixtures: connected by its IDs, with no link, so the fold holding them starts open.
     goTo("Fixtures");
-    expect(screen.getByRole("button", { name: "Enter the main league's draw by hand" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Enter by hand: the main league's draw" }).getAttribute("aria-expanded")).toBe("true");
     expect(step("Fixtures").getByRole("textbox", { name: "Squadi team ID" }).value).toBe("110013");
     expect(step("Fixtures").getAllByText("Connected to its draw.")).toHaveLength(2); // the main league and Winterfest
     // Extras.
@@ -801,16 +815,21 @@ describe("TeamWizard — editing a team", () => {
     await open();
     editTeam("Olympic FC U8 White");
     const save = () => screen.getByRole("button", { name: "Save changes" });
+    const alertSays = () => screen.getByRole("alert").textContent;
     fill("Team name", " ");
-    expect(save().disabled).toBe(true);
-    fill("Team name", "Olympic FC U8 White");
     expect(save().disabled).toBe(false);
+    fireEvent.click(save());
+    expect(alertSays()).toBe("Give the team a name.");
+    fill("Team name", "Olympic FC U8 White");
     goTo("Extras");
     fill("Team code", "abc");
-    expect(save().disabled).toBe(true);
+    fireEvent.click(save());
+    expect(alertSays()).toBe("The team code needs at least 4 characters.");
     // An edited team keeps a code: empty will not do.
     fill("Team code", "");
-    expect(save().disabled).toBe(true);
+    fireEvent.click(save());
+    expect(alertSays()).toBe("The team code needs at least 4 characters.");
+    expect(calls).toEqual([]);
     fill("Team code", "abcd");
     expect(save().disabled).toBe(false);
   });
@@ -846,7 +865,7 @@ describe("TeamWizard — editing a team", () => {
     teams = [{ ...U8, season: { startISO: `${YEAR - 1}-10-01`, endISO: `${YEAR}-03-31` } }, ENV];
     await open();
     editTeam("Olympic FC U8 White");
-    expect(screen.getByRole("button", { name: "Other season dates" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Other dates for the season" }).getAttribute("aria-expanded")).toBe("true");
     expect(within(screen.getByRole("group", { name: "Season" })).getAllByRole("button").map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "false", "false"]);
     expect(step("Team").getByLabelText("Season starts").value).toBe(`${YEAR - 1}-10-01`);
     expect(step("Team").getByLabelText("Season finishes").value).toBe(`${YEAR}-03-31`);
@@ -862,13 +881,13 @@ describe("TeamWizard — editing a team", () => {
     const fixtures = step("Fixtures");
     expect(fixtures.getByLabelText("Competition 1 name").value).toBe("Winterfest");
     // Winterfest is connected by its ids alone: that fold starts open.
-    expect(screen.getByRole("button", { name: "Enter the draw of Winterfest by hand" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Enter by hand: the draw of Winterfest" }).getAttribute("aria-expanded")).toBe("true");
     expect(fixtures.getByRole("textbox", { name: "Winterfest competition ID" }).value).toBe("1750");
     expect(fixtures.getByRole("textbox", { name: "Winterfest division ID" }).value).toBe("20001");
     expect(fixtures.getByRole("textbox", { name: "Winterfest team ID" }).value).toBe("300123");
     // The one skipped at set-up: named, no ids yet.
     expect(fixtures.getByLabelText("Competition 2 name").value).toBe("Premier Invitational");
-    unfold("Enter the draw of Premier Invitational by hand");
+    unfold("Enter by hand: the draw of Premier Invitational");
     expect(fixtures.getByLabelText("Premier Invitational competition ID").value).toBe("");
 
     // Its draw is out now: add the ids. And rename the other.
@@ -996,8 +1015,8 @@ describe("TeamWizard — two Squadi teams on one squad", () => {
     expect(screen.getByLabelText("Squadi team label").maxLength).toBe(12);
     expect(screen.getByLabelText("Second Squadi team label").getAttribute("placeholder")).toBe("Label (e.g. McKain)");
     // The main league's rows come first, each label above its link, then its More options.
-    const inputs = step("Fixtures").getAllByRole("textbox").map((i) => i.getAttribute("aria-label"));
-    expect(inputs.slice(0, 5)).toEqual(["Squadi team label", "Squadi website link", "Second Squadi team label", "Second Squadi website link", "Season name"]);
+    const inputs = step("Fixtures").getAllByRole("textbox").map((i) => i.getAttribute("aria-label") || i.labels?.[0]?.textContent);
+    expect(inputs.slice(0, 5)).toEqual(["Squadi team label", "Squadi website link", "Second Squadi team label", "Second Squadi website link", "Its name on games"]);
     expect(step("Fixtures").getAllByRole("textbox").every((i) => i.className.includes("adm-inp"))).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Remove the second team" }));
     expect(screen.queryByLabelText("Second Squadi team label")).toBeNull();
@@ -1008,7 +1027,7 @@ describe("TeamWizard — two Squadi teams on one squad", () => {
   it("two rows need both labels, and different ones, before anything is sent", async () => {
     await startCreate();
     addSecond();
-    unfold("Enter the main league's draw by hand");
+    unfold("Enter by hand: the main league's draw");
     fillBoth();
     fill("Squadi team label", "McKay");
     createTeam();
@@ -1026,7 +1045,7 @@ describe("TeamWizard — two Squadi teams on one squad", () => {
   it("posts two labelled feeds in row order; a lone row is still sent as the single object", async () => {
     await startCreate();
     addSecond();
-    unfold("Enter the main league's draw by hand");
+    unfold("Enter by hand: the main league's draw");
     fillBoth();
     fill("Squadi team label", " McKay "); fill("Second Squadi team label", "McKain");
     createTeam();
@@ -1038,7 +1057,7 @@ describe("TeamWizard — two Squadi teams on one squad", () => {
     // A second row left empty, and a label typed on the only filled row: one feed, no label.
     await startCreate();
     addSecond();
-    unfold("Enter the main league's draw by hand");
+    unfold("Enter by hand: the main league's draw");
     fill("Squadi competition ID", "1439"); fill("Squadi division ID", "10661"); fill("Squadi team ID", "110013");
     fill("Squadi team label", "White");
     createTeam();
@@ -1058,7 +1077,8 @@ describe("TeamWizard — two Squadi teams on one squad", () => {
     expect(screen.getByLabelText("Second Squadi team label").value).toBe("McKain");
     expect(String(step("Fixtures").getByRole("textbox", { name: "Squadi team ID" }).value)).toBe("133944");
     expect(step("Fixtures").getByRole("textbox", { name: "Second Squadi division ID" }).value).toBe("12960");
-    unfold("More options for the main league");
+    // With two teams, the main league's More options is open from the start.
+    expect(screen.getByRole("button", { name: "More options for the main league", expanded: true })).toBeTruthy();
     expect(step("Fixtures").getByText(TWO)).toBeTruthy();
     saveChanges();
     await sent();
@@ -1084,7 +1104,7 @@ describe("TeamWizard — the main league and another competition together", () =
     const s = step("Fixtures");
     expect(s.getByText("Main league", { selector: ".adm-fl" })).toBeTruthy();
     unfold("More options for the main league");
-    const name = s.getByLabelText("Season name");
+    const name = s.getByLabelText("Its name on games");
     expect(s.getByLabelText("Its name on games")).toBe(name);
     expect(name.value).toBe("");
     expect(name.getAttribute("placeholder")).toBe("e.g. FQ Season");
@@ -1100,7 +1120,7 @@ describe("TeamWizard — the main league and another competition together", () =
     fill("Team name", "Riverside U10");
     goTo("Fixtures");
     unfold("More options for the main league");
-    fireEvent.change(step("Fixtures").getByLabelText("Season name"), { target: { value: "  Academy League " } });
+    fireEvent.change(step("Fixtures").getByLabelText("Its name on games"), { target: { value: "  Academy League " } });
     createTeam();
     expect((await sent()).seasonName).toBe("Academy League");
     cleanup(); calls = [];
@@ -1108,9 +1128,10 @@ describe("TeamWizard — the main league and another competition together", () =
     await open();
     editTeam(U8.name);
     goTo("Fixtures");
-    unfold("More options for the main league");
-    expect(step("Fixtures").getByLabelText("Season name").value).toBe("Academy League");
-    fireEvent.change(step("Fixtures").getByLabelText("Season name"), { target: { value: "" } });
+    // A saved name opens the fold it is in.
+    expect(screen.getByRole("button", { name: "More options for the main league", expanded: true })).toBeTruthy();
+    expect(step("Fixtures").getByLabelText("Its name on games").value).toBe("Academy League");
+    fireEvent.change(step("Fixtures").getByLabelText("Its name on games"), { target: { value: "" } });
     saveChanges();
     await sent();
     expect([calls[0].method, calls[0].body.seasonName]).toEqual(["PATCH", ""]);
@@ -1123,7 +1144,7 @@ describe("TeamWizard — the main league and another competition together", () =
     const s = step("Fixtures");
     expect(screen.queryByRole("heading", { name: "Squadi sync" })).toBeNull();
     expect(s.getAllByText(/^(Main league|Other competitions)$/, { selector: ".adm-fl" }).map((l) => l.textContent)).toEqual(["Main league", "Other competitions"]);
-    const labels = () => s.getAllByRole("textbox").map((i) => i.getAttribute("aria-label"));
+    const labels = () => s.getAllByRole("textbox").map((i) => i.getAttribute("aria-label") || i.labels?.[0]?.textContent);
     // Open: the IDs of a draw connected by them. Shut: each More options, and
     // the Premier Invitational's IDs, which it has none of yet.
     expect(labels()).toEqual([
@@ -1135,7 +1156,7 @@ describe("TeamWizard — the main league and another competition together", () =
     unfold("More options for the main league");
     fireEvent.click(s.getByRole("button", { name: "Add a second team" }));
     expect(labels().slice(0, 9)).toEqual([
-      "Squadi team label", "Squadi website link", "Second Squadi team label", "Second Squadi website link", "Season name",
+      "Squadi team label", "Squadi website link", "Second Squadi team label", "Second Squadi website link", "Its name on games",
       "Squadi competition ID", "Squadi division ID", "Squadi team ID", "Second Squadi competition ID"
     ]);
     expect(labels()[11]).toBe("Winterfest website link");
@@ -1151,12 +1172,12 @@ describe("TeamWizard — the main league and another competition together", () =
     goTo("Fixtures");
     unfold("More options for the main league");
     fireEvent.click(screen.getByRole("button", { name: "Add a second team" }));
-    unfold("Enter the main league's draw by hand");
+    unfold("Enter by hand: the main league's draw");
     fill("Squadi team label", "McKay"); fill("Squadi competition ID", "1844"); fill("Squadi division ID", "12962"); fill("Squadi team ID", "133944");
     fill("Second Squadi team label", "McKain"); fill("Second Squadi competition ID", "1844"); fill("Second Squadi division ID", "12960"); fill("Second Squadi team ID", "133943");
     fireEvent.click(screen.getByRole("button", { name: "Add a competition" }));
     fill("Competition 1 name", "Winterfest");
-    unfold("Enter the draw of Winterfest by hand");
+    unfold("Enter by hand: the draw of Winterfest");
     fill("Winterfest competition ID", "1750"); fill("Winterfest division ID", "20001"); fill("Winterfest team ID", "300123");
     createTeam();
     const body = await sent();
@@ -1175,7 +1196,7 @@ describe("TeamWizard — the main league and another competition together", () =
     goTo("Fixtures");
     unfold("More options for the main league");
     fireEvent.click(screen.getByRole("button", { name: "Add a second team" }));
-    unfold("Enter the main league's draw by hand");
+    unfold("Enter by hand: the main league's draw");
     fill("Squadi competition ID", "1844"); fill("Second Squadi competition ID", "1844");
     fireEvent.click(screen.getByRole("button", { name: "Add a competition" }));
     fill("Competition 1 name", "Winterfest");
@@ -1255,7 +1276,7 @@ describe("TeamWizard — a website link beside each draw", () => {
     fill("Competition 1 website link", WINTER_LINK);
     fireEvent.click(screen.getByRole("button", { name: "Add a competition" }));
     fill("Competition 2 name", "Premier Invitational");
-    unfold("Enter the draw of Premier Invitational by hand");
+    unfold("Enter by hand: the draw of Premier Invitational");
     fill("Premier Invitational competition ID", "1900");
     createTeam();
     const body = await sent();
@@ -1274,7 +1295,7 @@ describe("TeamWizard — a website link beside each draw", () => {
     goTo("Fixtures");
     unfold("More options for the main league");
     fireEvent.click(screen.getByRole("button", { name: "Add a second team" }));
-    unfold("Enter the main league's draw by hand");
+    unfold("Enter by hand: the main league's draw");
     fill("Squadi team label", "McKay"); fill("Squadi competition ID", "1844"); fill("Squadi division ID", "12962"); fill("Squadi team ID", "133944");
     fill("Second Squadi team label", "McKain"); fill("Second Squadi competition ID", "1844"); fill("Second Squadi division ID", "12960"); fill("Second Squadi team ID", "133943");
     fill("Squadi website link", SEASON_LINK);
@@ -1349,7 +1370,7 @@ describe("TeamWizard — a website link beside each draw", () => {
     teams = [{ ...U8, squadi: { competitionId: "", divisionId: "", teamId: 0, link: SEASON_LINK } }, ENV];
     await edit();
     // A draw with a link and no IDs keeps its IDs folded away.
-    unfold("Enter the main league's draw by hand");
+    unfold("Enter by hand: the main league's draw");
     expect(screen.getByLabelText("Squadi competition ID").value).toBe("");
     fill("Squadi website link", "");
     saveChanges();
@@ -1363,14 +1384,19 @@ describe("TeamWizard — a website link beside each draw", () => {
     expect((await sent()).squadi).toEqual({});
   });
 
-  it("shows the server's sentence when a link is refused, and keeps what was typed", async () => {
-    reply = (method) => (method === "PATCH" ? { ok: false, status: 400, json: async () => ({ error: "Winterfest: A website link should be a full address starting with https://" }) } : null);
+  it("a link that isn't a full address is turned away before sending, the server's sentence is shown when it refuses one, and what was typed is kept", async () => {
+    reply = (method) => (method === "PATCH" ? { ok: false, status: 400, json: async () => ({ error: "Winterfest: That link could not be kept." }) } : null);
     await edit();
     fill("Winterfest website link", "footballqueensland.com.au/winterfest");
     saveChanges();
-    expect((await screen.findByRole("alert")).textContent).toBe("Winterfest: A website link should be a full address starting with https://");
+    expect(screen.getByRole("alert").textContent).toBe("Winterfest: A website link should be a full address starting with https://");
+    expect(calls).toEqual([]);
     expect(screen.getByLabelText("Winterfest website link").value).toBe("footballqueensland.com.au/winterfest");
-    expect(calls[0].body.competitions[0].link).toBe("footballqueensland.com.au/winterfest");
+    fill("Winterfest website link", "https://footballqueensland.com.au/winterfest");
+    saveChanges();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Winterfest: That link could not be kept."));
+    expect(screen.getByLabelText("Winterfest website link").value).toBe("https://footballqueensland.com.au/winterfest");
+    expect(calls[0].body.competitions[0].link).toBe("https://footballqueensland.com.au/winterfest");
   });
 });
 
@@ -1390,8 +1416,8 @@ describe("TeamWizard — a competition on Dribl", () => {
 
   it("each competition has a field for its Dribl request, entered by hand; the team-name field appears once there is one", async () => {
     await startCreate();
-    expect(screen.getByRole("button", { name: "Enter the draw of Premier Invitational by hand" }).getAttribute("aria-expanded")).toBe("false");
-    unfold("Enter the draw of Premier Invitational by hand");
+    expect(screen.getByRole("button", { name: "Enter by hand: the draw of Premier Invitational" }).getAttribute("aria-expanded")).toBe("false");
+    unfold("Enter by hand: the draw of Premier Invitational");
     const request = step("Fixtures").getByRole("textbox", { name: "Premier Invitational Dribl fixtures request" });
     expect(request.className).toContain("adm-inp");
     expect(request.getAttribute("placeholder")).toBe("Or, for a draw on Dribl, its fixtures request (https://mc-api.dribl.com/api/fixtures?…)");
@@ -1403,7 +1429,7 @@ describe("TeamWizard — a competition on Dribl", () => {
     // Set up by hand, with no link to show: it says it is connected.
     expect(within(comp).getByText("Connected to its draw.")).toBeTruthy();
     // The step explains where a request typed by hand comes from.
-    unfold("Enter the main league's draw by hand");
+    unfold("Enter by hand: the main league's draw");
     expect(screen.getByText(/Everything a link fills in can also be typed by hand/).textContent)
       .toMatch(/A Dribl fixtures request is the address of the request that starts with\s+https:\/\/mc-api\.dribl\.com\/api\/fixtures, in DevTools under Network on the competition's Dribl fixtures page; add your\s+team's name as Dribl shows it when the draw has more than one of your club's teams\.$/);
     expect(step("Fixtures").getByText(/^Anything played alongside the main league/).textContent)
@@ -1424,7 +1450,7 @@ describe("TeamWizard — a competition on Dribl", () => {
 
   it("sends the request, trimmed, with the team's name; no Squadi ids are invented for it", async () => {
     await startCreate();
-    unfold("Enter the draw of Premier Invitational by hand");
+    unfold("Enter by hand: the draw of Premier Invitational");
     fill("Premier Invitational Dribl fixtures request", "  " + REQUEST + "  ");
     fill("Premier Invitational team name on Dribl", " Olympic FC U9 White ");
     createTeam();
@@ -1437,11 +1463,11 @@ describe("TeamWizard — a competition on Dribl", () => {
     fill("Team name", "U9 Academy");
     goTo("Fixtures");
     fireEvent.click(screen.getByRole("button", { name: "Add a competition" }));
-    unfold("Enter the draw of Competition 1 by hand");
+    unfold("Enter by hand: the draw of Competition 1");
     fill("Competition 1 Dribl fixtures request", REQUEST);
     fireEvent.click(screen.getByRole("button", { name: "Add a competition" }));
     fill("Competition 2 name", "Winterfest");
-    unfold("Enter the draw of Winterfest by hand");
+    unfold("Enter by hand: the draw of Winterfest");
     fill("Winterfest competition ID", "1750");
     createTeam();
     expect((await sent()).competitions).toEqual([
@@ -1453,7 +1479,7 @@ describe("TeamWizard — a competition on Dribl", () => {
   it("shows the server's sentence when the link is not a Dribl request, and keeps the form as it was", async () => {
     reply = (method) => (method === "POST" ? { ok: false, status: 400, json: async () => ({ error: "Premier Invitational: That is not a Dribl fixtures request. It should start with https://mc-api.dribl.com/api/fixtures?" }) } : null);
     await startCreate();
-    unfold("Enter the draw of Premier Invitational by hand");
+    unfold("Enter by hand: the draw of Premier Invitational");
     fill("Premier Invitational Dribl fixtures request", "https://premierinvitational.dribl.com/fixtures?season=S1");
     createTeam();
     expect((await screen.findByRole("alert")).textContent).toBe("Premier Invitational: That is not a Dribl fixtures request. It should start with https://mc-api.dribl.com/api/fixtures?");
@@ -1470,7 +1496,7 @@ describe("TeamWizard — a competition on Dribl", () => {
     editTeam("Olympic FC U8 White");
     goTo("Fixtures");
     // Both are connected by hand, with no link: their folds start open.
-    expect(screen.getByRole("button", { name: "Enter the draw of Premier Invitational by hand" }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: "Enter by hand: the draw of Premier Invitational" }).getAttribute("aria-expanded")).toBe("true");
     expect(step("Fixtures").getByRole("textbox", { name: "Premier Invitational Dribl fixtures request" }).value).toBe(REQUEST);
     expect(screen.getByLabelText("Premier Invitational team name on Dribl").value).toBe("Olympic FC U9 White");
     // The Squadi competition beside it has an empty Dribl field and no team-name field.

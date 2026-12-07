@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vites
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
 import TeamWizard, {
   DRIBL_IN_SEASON, MOVED_TO_COMPETITION, DRIBL_KEPT, HAND_CONNECTED, SCORES_UNREAD, LINK_BEING_READ, DRIBL_BY_HAND,
-  arrived, scoresFrom, SCORES_BY_HAND, driblFound, majestriFound, driblCheck
+  arrived, scoresFrom, SCORES_BY_HAND, driblFound, majestriFound, driblCheck, LINK_UNREAD, LEAGUE_SCORES, TWO_TEAMS_UNREAD
 } from "@/components/TeamWizard";
 import { SQUADI_NEEDS_TEAM, DRIBL_NEEDS_COMPETITION, feedProvider as feedProviderOf } from "@/lib/feedLinks";
 import { NO_MATCH_CENTRE, readDriblLink } from "@/lib/driblLink";
@@ -55,6 +55,8 @@ const FOUND = {
   found: { competition: "Metro | Winter League", division: "Under 8 Blues K1", team: "Riverside FC U8 Blues", games: 14 }
 };
 const READ_BACK = "Riverside FC U8 Blues · Under 8 Blues K1 · Metro | Winter League. 14 games found. They sync by themselves.";
+// The main league's scores are the coaches' to enter, so its read-back says so.
+const LEAGUE_READ_BACK = "Riverside FC U8 Blues · Under 8 Blues K1 · Metro | Winter League. 14 games found. They sync by themselves, and the coaches enter the scores.";
 const SAVED = {
   slug: "u8-blues", name: "Riverside FC U8 Blues", ageGroup: "U8", password: "blue-kanga-42", calendarKey: "abc123", coachEmails: [], source: "stored",
   squadi: { competitionId: "777", divisionId: "20001", teamId: 300001, link: SQ },
@@ -144,8 +146,8 @@ const openFold = (name) => {
   if (!b) throw new Error(`There is no "${name}" here.`);
   if (shown(b).getAttribute("aria-expanded") !== "true") fireEvent.click(b);
 };
-const MAIN_BY_HAND = "Enter the main league's draw by hand";
-const byHand = (who) => openFold(who === "Squadi" || who === "Second Squadi" ? MAIN_BY_HAND : `Enter the draw of ${who} by hand`);
+const MAIN_BY_HAND = "Enter by hand: the main league's draw";
+const byHand = (who) => openFold(who === "Squadi" || who === "Second Squadi" ? MAIN_BY_HAND : `Enter by hand: the draw of ${who}`);
 const moreFor = (who) => openFold(`More options for ${who}`);
 const link = (who) => field(`${who} website link`);
 const startCreate = async (who = SUPER) => {
@@ -206,7 +208,7 @@ describe("the main league's link", () => {
     await waitFor(() => expect(ids("Squadi")).toEqual(["777", "20001", "300001"]));
     expect(lookups).toEqual([SQ]); // the link as read, without the stray space
     expect(link("Squadi").value).toBe(SQ);
-    expect(noteOf("Squadi")).toEqual([READ_BACK, "adm-msg ok", "status"]);
+    expect(noteOf("Squadi")).toEqual([LEAGUE_READ_BACK, "adm-msg ok", "status"]);
     expect(asked).toEqual([]); // Dribl is asked nothing about a Squadi link
     expect(readDriblLink).not.toHaveBeenCalled();
     expect((await create()).squadi).toEqual({ competitionId: "777", divisionId: "20001", teamId: "300001", link: SQ });
@@ -246,7 +248,7 @@ describe("the main league's link", () => {
     await waitFor(() => expect(ids("Squadi")).toEqual(["777", "20001", "300001"]));
     expect(lookups).toEqual([SQ]);
     expect(link("Squadi").value).toBe(SQ);
-    expect(noteUnder("Squadi").textContent).toBe(READ_BACK);
+    expect(noteUnder("Squadi").textContent).toBe(LEAGUE_READ_BACK);
     // Replacing it whole with another link reads the new one too.
     const SQ2 = SQ.replace("divisionId=20001", "divisionId=20444").replace("teamId=300001", "teamId=399999");
     lookup = { ok: true, status: 200, json: { ...FOUND, link: SQ2, squadi: { competitionId: "777", divisionId: "20444", teamId: 399999 } } };
@@ -357,7 +359,7 @@ describe("the main league's link", () => {
       "Under 8 Blues K1 · Metro | Winter League. The draw could not be read just now, but the link is good. Its games sync by themselves."));
     lookup = { ok: true, status: 200, json: { ...FOUND, found: { ...FOUND.found, games: 1 } } };
     fireEvent.click(readButton("Squadi"));
-    await waitFor(() => expect(noteUnder("Squadi").textContent).toMatch(/\. 1 game found\. They sync by themselves\.$/));
+    await waitFor(() => expect(noteUnder("Squadi").textContent).toMatch(/\. 1 game found\. They sync by themselves, and the coaches enter the scores\.$/));
   });
 
   it("an id changed by hand puts the read-back away; the link stays the draw's link", async () => {
@@ -783,12 +785,19 @@ describe("a competition's link — on Majestri", () => {
     expect((await create()).competitions).toEqual([{ name: "Winter cup", majestri: { url: MJ_COMP, team: "Valley Vipers" }, scores: true, link: MJ_TEAM_PAGE }]);
   });
 
-  it("a row with no team chosen is saved as it is, for the server to say what is missing", async () => {
+  it("a row with no team chosen is not sent: it asks for the team, with the way back to it", async () => {
     await startCreate();
     addCompetition("Winter cup");
     paste("Winter cup", MJ_COMP);
     await waitFor(() => expect(noteOf("Winter cup")?.[0]).toBe(CHOOSE));
-    expect((await create()).competitions).toEqual([{ name: "Winter cup", majestri: { url: MJ_COMP, team: "" }, scores: true, link: MJ_COMP }]);
+    goTo("Check and create");
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+    expect(screen.getByRole("alert").textContent).toBe("Choose your team for Winter cup in its team box.");
+    expect(saves).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Go to Fixtures" }));
+    choose("Winter cup", "Valley Vipers");
+    await waitFor(() => expect(noteOf("Winter cup")).toEqual([VIPERS, "adm-msg ok", "status"]));
+    expect((await create()).competitions).toEqual([{ name: "Winter cup", majestri: { url: MJ_COMP, team: "Valley Vipers", teamId: "7004" }, scores: true, link: MJ_COMP }]);
   });
 
   it("on the main league's row it is moved to a competition of its own, after those already there, and read there", async () => {
@@ -865,7 +874,8 @@ describe("where a competition's scores come from", () => {
     moreFor("the main league");
     expect(step().queryAllByRole("switch", { name: /^Scores for / })).toEqual([]);
     paste("Squadi", SQ);
-    await waitFor(() => expect(noteOf("Squadi")?.[0]).toBe("Riverside FC U8 Blues · Under 8 Blues K1 · Metro | Winter League. 14 games found, 9 with their scores. They sync by themselves."));
+    // The main league's read-back leaves its scores out: the coaches enter them.
+    await waitFor(() => expect(noteOf("Squadi")?.[0]).toBe(LEAGUE_READ_BACK));
     expect(step().queryAllByRole("switch", { name: /^Scores for / })).toEqual([]); // the main league's scores are entered by hand
     addCompetition("Winterfest");
     moreFor("Winterfest");
@@ -971,7 +981,7 @@ describe("a draw connected by its IDs, with no link", () => {
     expect(connected(link("Squadi").closest(".adm-line"))).not.toBeNull();
     expect(connected(link("Winter League").closest(".adm-comp"))).not.toBeNull();
     const fold = (name) => step().getByRole("button", { name }).getAttribute("aria-expanded");
-    expect([fold(MAIN_BY_HAND), fold("Enter the draw of Winter League by hand")]).toEqual(["true", "true"]);
+    expect([fold(MAIN_BY_HAND), fold("Enter by hand: the draw of Winter League")]).toEqual(["true", "true"]);
     expect(ids("Squadi")).toEqual(["777", "20001", "300001"]);
     expect(request("Winter League").value).toBe(REQUEST);
     // A link given to the row says what it is instead.
@@ -997,7 +1007,7 @@ describe("a club admin's links (the wizard's default)", () => {
   it("a Squadi link fills in the draw the club admin never has to see, and it is saved with the link", async () => {
     await startCreate(CLUB);
     paste("Squadi", SQ);
-    await waitFor(() => expect(noteOf("Squadi")).toEqual([READ_BACK, "adm-msg ok", "status"]));
+    await waitFor(() => expect(noteOf("Squadi")).toEqual([LEAGUE_READ_BACK, "adm-msg ok", "status"]));
     expect(step().queryByRole("button", { name: /by hand$/ })).toBeNull();
     expect(screen.queryByLabelText("Squadi competition ID")).toBeNull();
     expect((await create()).squadi).toEqual({ competitionId: "777", divisionId: "20001", teamId: "300001", link: SQ });
@@ -1033,13 +1043,14 @@ describe("a club admin's links (the wizard's default)", () => {
     expect(body.competitions).toEqual([{ name: "Winter League", dribl: { url: REQUEST, team: "" }, scores: true, link: DR }]);
   });
 
-  it("a Dribl link that can't be read is kept, and the club admin is told the site admin can finish it, without the workings", async () => {
+  it("a Dribl link that can't be read is kept, and the club admin is told what to do next and where it shows, without the workings", async () => {
     dribl.centre = new TypeError("Failed to fetch");
     await startCreate(CLUB);
     addCompetition("Cup");
     paste("Cup", DR);
     await waitFor(() => expect(noteOf("Cup")).toEqual([DRIBL_KEPT, "adm-msg warn", "status"]));
-    expect(DRIBL_KEPT).toBe("The link is saved, so families can open the draw, but its games can't be read from it yet. The site admin can finish connecting it.");
+    // Said before saving, so it says what will happen, and the promise is one the team list keeps.
+    expect(DRIBL_KEPT).toBe("The link will be kept when you save, so families can open the draw, but its games can't be read from it yet. Try Read link again later, or ask whoever runs this site to connect it: the team list shows Draw not connected until then.");
     expect(link("Cup").value).toBe(DR);
     expect(asked.map((a) => a.url)).toEqual([LOOKUP]);
     expect(readDriblLink).toHaveBeenCalledWith(DR, { team: "", withClubs: false });
@@ -1057,7 +1068,7 @@ describe("a club admin's links (the wizard's default)", () => {
     await startCreate(CLUB);
     addCompetition("Cup");
     paste("Cup", DR);
-    await waitFor(() => expect(noteOf("Cup")).toEqual(["The link is saved. Dribl didn't give its draw just now: it is read again whenever a coach opens the team.", "adm-msg warn", "status"]));
+    await waitFor(() => expect(noteOf("Cup")).toEqual(["The link will be kept when you save. Dribl didn't give its draw just now: it is read again whenever a coach opens the team.", "adm-msg warn", "status"]));
     dribl.draw = { status: 200, json: { data: [] } };
     fireEvent.click(readButton("Cup"));
     await waitFor(() => expect(noteOf("Cup")).toEqual(["Dribl lists no games in this draw yet. Once it does, they sync whenever a coach opens the team.", "adm-msg warn", "status"]));
@@ -1093,6 +1104,129 @@ describe("a club admin's links (the wizard's default)", () => {
       `${FOUND_ON_DRIBL_PLAIN} Dribl calls 3 games of ours finished but gives no score this app can read. A game there has: ${fields}. Dribl gives no logos with these games (a game there has: ${fields}). Dribl's club list is empty.`,
       "adm-msg warn", "status"
     ]));
+  });
+});
+
+describe("each row keeps what is its own", () => {
+  it("a Dribl link put over the main league's own link moves to a competition, and the main league keeps its link and draw", async () => {
+    await startEdit();
+    paste("Squadi", DR);
+    expect(noteOf("Squadi")).toEqual([MOVED_TO_COMPETITION("Dribl"), "adm-msg ok", "status"]);
+    expect(link("Squadi").value).toBe(SQ);
+    expect(ids("Squadi")).toEqual(["777", "20001", "300001"]);
+    await waitFor(() => expect(step().getAllByLabelText(/^Competition \d+ name$/)).toHaveLength(2));
+    await waitFor(() => expect(asked.length).toBeGreaterThan(0));
+    const body = await saveEdit();
+    expect(body.squadi).toMatchObject({ competitionId: "777", divisionId: "20001", link: SQ });
+    expect(String(body.squadi.teamId)).toBe("300001");
+    expect(body.competitions).toHaveLength(2);
+    expect(body.competitions[1]).toMatchObject({ link: DR, dribl: { url: REQUEST } });
+  });
+
+  it("for a club admin the draw goes with the link: a link changed leaves no old draw behind, and reading the new one fills it in", async () => {
+    await startEdit(CLUB);
+    expect(step().getByText(LEAGUE_SCORES)).toBeTruthy();
+    // Typed out, a Squadi link isn't read: it says so, and the old draw is gone.
+    const SQ2 = SQ.replace("divisionId=20001", "divisionId=20444");
+    typeOut("Squadi", SQ2);
+    expect(link("Squadi").value).toBe(SQ2);
+    expect(lookups).toEqual([]);
+    expect(step().getByText(LINK_UNREAD)).toBeTruthy();
+    expect(LINK_UNREAD).toBe("No games come in from this link until it is read. Press Read link.");
+    // Read, the note goes and the draw it found is the one kept.
+    lookup = { ok: true, status: 200, json: { ...FOUND, link: SQ2, squadi: { competitionId: "777", divisionId: "20444", teamId: 300002 } } };
+    fireEvent.click(readButton("Squadi"));
+    await waitFor(() => expect(noteOf("Squadi")?.[1]).toBe("adm-msg ok"));
+    expect(step().queryByText(LINK_UNREAD)).toBeNull();
+    // Changed to a link nothing is read from, nothing of the old draw is sent with it.
+    type("Squadi", OTHER_SITE);
+    const body = await saveEdit();
+    expect(body.squadi).toEqual({ competitionId: "", divisionId: "", teamId: "", link: OTHER_SITE });
+  });
+
+  it("the site's owner keeps the IDs when a link is changed, as they can see and change them", async () => {
+    await startEdit();
+    type("Squadi", OTHER_SITE);
+    expect(ids("Squadi")).toEqual(["777", "20001", "300001"]);
+  });
+
+  it("Remove the main league's draw empties it, and the edit sends none", async () => {
+    await startEdit();
+    fireEvent.click(step().getByRole("button", { name: "Remove the main league's draw" }));
+    expect(link("Squadi").value).toBe("");
+    expect(ids("Squadi")).toEqual(["", "", ""]);
+    expect(step().queryByRole("button", { name: "Remove the main league's draw" })).toBeNull();
+    expect((await saveEdit()).squadi).toEqual({});
+  });
+
+  it("two teams in the main league each need their link read before saving", async () => {
+    await startCreate();
+    paste("Squadi", SQ);
+    await waitFor(() => expect(noteOf("Squadi")?.[0]).toBe(LEAGUE_READ_BACK));
+    moreFor("the main league");
+    fireEvent.click(step().getByRole("button", { name: "Add a second team" }));
+    fireEvent.change(field("Squadi team label"), { target: { value: "McKay" } });
+    fireEvent.change(field("Second Squadi team label"), { target: { value: "McKain" } });
+    typeOut("Second Squadi", SQ.replace("divisionId=20001", "divisionId=20444"));
+    goTo("Check and create");
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+    expect(screen.getByRole("alert").textContent).toBe(TWO_TEAMS_UNREAD);
+    expect(TWO_TEAMS_UNREAD).toBe("With two teams in the main league, each one's link has to be read before saving: press Read link on each, or remove one.");
+    expect(saves).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Go to Fixtures" }));
+    // Either team can go: the one left is the main league's only one.
+    fireEvent.click(step().getByRole("button", { name: "Remove the second team" }));
+    expect(field("Squadi website link").value).toBe(SQ);
+    expect(step().queryByLabelText("Squadi team label")).toBeNull();
+    expect((await create()).squadi).toEqual({ competitionId: "777", divisionId: "20001", teamId: "300001", link: SQ });
+  });
+
+  it("a competition removed takes its own open folds with it: the one below keeps its own", async () => {
+    await startCreate();
+    addCompetition("Alpha");
+    addCompetition("Beta");
+    moreFor("Alpha");
+    const fold = (who) => step().getByRole("button", { name: `More options for ${who}` }).getAttribute("aria-expanded");
+    expect([fold("Alpha"), fold("Beta")]).toEqual(["true", "false"]);
+    fireEvent.click(step().getByRole("button", { name: "Remove Alpha" }));
+    expect(field("Competition 1 name").value).toBe("Beta");
+    expect(fold("Beta")).toBe("false");
+  });
+
+  it("a competition's format can be put back to the team's own, before or after it is confirmed", async () => {
+    await startCreate();
+    addCompetition("Cup");
+    moreFor("Cup");
+    fireEvent.click(step().getByRole("button", { name: "Set the format of Cup" }));
+    fireEvent.click(step().getByRole("button", { name: "Plan Cup in the team's own format" }));
+    expect(step().getByText("Not set: its games are planned in the team's own format.")).toBeTruthy();
+    fireEvent.click(step().getByRole("button", { name: "Set the format of Cup" }));
+    fireEvent.click(step().getByRole("button", { name: "Confirm how Cup is played" }));
+    fireEvent.click(step().getByRole("button", { name: "Plan Cup in the team's own format" }));
+    expect(step().getByText("Not set: its games are planned in the team's own format.")).toBeTruthy();
+    expect((await create()).competitions).toEqual([{ name: "Cup" }]);
+  });
+
+  it("a format left unconfirmed in a shut fold: saving says so, and the fold opens again to answer it", async () => {
+    await startCreate();
+    addCompetition("Cup");
+    moreFor("Cup");
+    fireEvent.click(step().getByRole("button", { name: "Set the format of Cup" }));
+    const more = () => step().getByRole("button", { name: "More options for Cup" });
+    fireEvent.click(more()); // shut it with the format still to confirm
+    expect(more().getAttribute("aria-expanded")).toBe("false");
+    goTo("Check and create");
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+    expect(screen.getByRole("alert").textContent).toBe("Confirm how Cup is played (its match format) before saving.");
+    fireEvent.click(screen.getByRole("button", { name: "Go to Fixtures" }));
+    expect(more().getAttribute("aria-expanded")).toBe("true");
+    // Shut again and saved again, it opens again.
+    fireEvent.click(more());
+    goTo("Check and create");
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+    goTo("Fixtures");
+    expect(more().getAttribute("aria-expanded")).toBe("true");
+    expect(saves).toEqual([]);
   });
 });
 
