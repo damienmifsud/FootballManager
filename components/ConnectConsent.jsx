@@ -13,7 +13,8 @@ import { AuthPage, AuthHeader, AuthFooter } from "@/components/AuthShell";
 // from there; `club` when the club's super admin set it up on /connect
 // (lib/mcp/clubApps.js); a self-registered app's name is only what it said,
 // and the page says so. `note`: a line for a well-known app whose name
-// alone would puzzle (Grok Bot signs in as Cursor; lib/mcp/knownClients.js).
+// alone would puzzle (Grok Bot most likely signs in as Cursor;
+// lib/mcp/knownClients.js).
 // `write`: whether "Make changes" starts ticked (the app asked for it).
 // `canAdmin`: the person runs a club. "Use your club admin role" starts
 // unticked, unless the club role is all they have (no team of their own):

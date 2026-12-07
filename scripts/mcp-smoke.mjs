@@ -84,7 +84,8 @@ if (as) await step("sign-in server metadata", async () => {
   must(body.issuer === as, `issuer is ${body.issuer}, not ${as}`);
   must((body.code_challenge_methods_supported || []).includes("S256"), "no PKCE S256");
   for (const k of ["authorization_endpoint", "token_endpoint", "registration_endpoint"]) must(body[k], `no ${k}`);
-  // ChatGPT, Grok and Grok Bot sign in with a metadata document they publish.
+  // ChatGPT and Grok sign in with a metadata document they publish (and Grok
+  // Bot most likely with Cursor's).
   must(body.client_id_metadata_document_supported === true, "client_id_metadata_document_supported isn't true");
   asMeta = body;
   return `registration ${body.registration_endpoint}`;

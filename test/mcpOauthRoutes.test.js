@@ -482,7 +482,7 @@ describe("the consent page (app/oauth/authorize)", () => {
     await m.store.mcpPut("cimd", m.grants.sha256(CURSOR), m.oauth.clientFromDocument(CURSOR, KNOWN_CLIENT_DOCUMENTS[CURSOR]), 300);
     const r = await show(request({ client_id: CURSOR, redirect_uri: "https://www.cursor.com/bot/mcp/oauth/callback" }), "mum@example.com");
     expect(r.shown.props.app).toMatchObject({ name: "Cursor", verifiedHost: "cursor.com" });
-    expect(r.shown.props.app.note).toMatch(/Cursor runs the sign-in for Grok Bot/);
+    expect(r.shown.props.app.note).toMatch(/Grok Bot's sign-in is run by Cursor/);
   });
 });
 

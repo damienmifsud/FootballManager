@@ -652,13 +652,17 @@ days, shown once, sent as `Authorization: Bearer <token>`.
 
 **Grok and Grok Bot** are two apps. Grok (grok.com) adds the site under Connectors, New
 Connector, Custom, and signs in with its own metadata document. Grok Bot (the agent app,
-paid X plans) adds it by asking a Bot to add the MCP server, or under Connect apps, Add a
-custom connector, Remote HTTPS; it most likely signs in with Cursor's metadata document
-(Cursor runs its sign-in), so the Allow page may name Cursor, and says why. Connecting one doesn't connect the
-other. Tagging @bot on X doesn't work for accounts based in Australia, and @grok on X
-can't use connectors at all. A bot built on the xAI API passes a personal token in its
-remote MCP tool's `authorization` field; "Bearer" there is optional, as a doubled
-"Bearer Bearer" is read as one.
+on the plans that include it: Premium, Super or Ultra on The X Subscription, a linked
+SuperGrok or X Premium+, Grok Business, or a paid Cursor plan) adds it by asking a Bot to
+add the MCP server, or under Connect apps, Add a custom connector, Remote HTTPS, then
+Authenticate; it most likely signs in with Cursor's metadata document (Cursor runs its
+sign-in), so the Allow page may name Cursor, and says why. Adding the site to one doesn't
+add it to the other, unless Grok Bot has been linked under Grok's Connectors, which lets
+the Bots use Grok's connectors. Tagging @bot on X doesn't work for accounts based in
+Australia, and Grok's connectors are documented for grok.com and the Grok apps, not for
+@grok replies on X. A bot built on the xAI API passes a personal token in its remote MCP
+tool's `authorization` field; "Bearer" there is optional, as a doubled "Bearer Bearer" is
+read as one.
 
 **Ending it.** Each person sees their connections on `/connect`, with a Disconnect each.
 A super admin can end every connection on the site at once from the same page. Each
