@@ -336,8 +336,9 @@ describe("Settings — competition squads", () => {
   const meta = (comp) => block(comp).querySelector(".sq-meta").textContent;
   // Who is in Winterfest's squad, as its three switches show it: Sam, Alex, Milo.
   const winterSwitches = () => ["Sam Smith", "Alex Smith", "Milo Park"].map((n) => isOn(inSquadSw(n, "Winterfest")));
-  // The line under a competition about its last save, and the way to reload beside it.
-  const saidAs = (role, comp) => within(block(comp)).queryByRole(role)?.textContent ?? null;
+  // The lines under a competition with this role (about its last save, and
+  // that a write is still waited for), and the way to reload beside them.
+  const saidAs = (role, comp) => { const all = within(block(comp)).queryAllByRole(role).map((e) => e.textContent); return all.length ? all.join(" / ") : null; };
   const reload = (comp) => within(block(comp)).queryByRole("link", { name: "Reload" });
   const nothingSaid = (comp) => expect([saidAs("alert", comp), saidAs("status", comp), reload(comp)]).toEqual([null, null, null]);
   // Where the line sits: straight under this row (a player's, or Everyone's with its hint).
@@ -622,6 +623,50 @@ describe("Settings — competition squads", () => {
       await act(async () => {});
       nothingSaid("Winterfest");
       expect(winterSwitches()).toEqual([true, false, false]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a write still waited for stays said beside anything else the card says, until it is answered, whatever is tapped meanwhile", async () => {
+    const gates = [];
+    const data = makeData({ competitionSquads: { cwinter: ["p1", "p2"] } }); // Sam and Alex
+    const route = squadRoute(data);
+    await coachSettings(data, { save: (body) => new Promise((r) => gates.push(r)).then(() => route(body)) });
+    await screen.findByText("Competition squads");
+    const WAITING = "Still waiting for the server. Keep this page open.";
+    const CALM = "A squad needs at least one player, so everyone is in again.";
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      fireEvent.click(sw(inSquadSw("Alex Smith", "Winterfest")));
+      await waitFor(() => expect(savesSent()).toHaveLength(1));
+      await act(async () => { vi.advanceTimersByTime(15_000); });
+      await waitFor(() => expect(saidAs("status", "Winterfest")).toBe(WAITING));
+      // Sam, the last one in, is switched out: everyone again, said at the
+      // tap, and the write is still waited for. Both lines, under Everyone.
+      fireEvent.click(sw(inSquadSw("Sam Smith", "Winterfest")));
+      expect(meta("Winterfest")).toBe("Everyone");
+      expect(saidAs("status", "Winterfest")).toBe(`${CALM} / ${WAITING}`);
+      expect(lineUnder(rowOf(everyone("Winterfest"))).textContent).toBe(CALM + WAITING);
+      // Everyone off, to pick again: the calm line goes, the waiting one stays.
+      fireEvent.click(sw(everyone("Winterfest")));
+      expect(meta("Winterfest")).toBe("3 of 3 players");
+      expect(saidAs("status", "Winterfest")).toBe(WAITING);
+      expect(lineUnder(rowOf(everyone("Winterfest")))).toBeTruthy();
+      await act(async () => { vi.advanceTimersByTime(180_000); });
+      expect(saidAs("status", "Winterfest")).toBe(WAITING);
+      expect(saidAs("alert", "Winterfest")).toBeNull();
+      expect(savesSent()).toHaveLength(1);
+      // Answered at last: the line goes, and the two switches waiting go together.
+      await act(async () => { gates[0](); });
+      await waitFor(() => expect(savesSent()).toHaveLength(2));
+      expect(savesSent()[1]).toEqual(switched(player("p1", false), { everyone: false }));
+      await waitFor(() => expect(saidAs("status", "Winterfest")).toBeNull());
+      await act(async () => { gates[1](); });
+      await waitFor(() => expect(route.squads).toEqual({ cwinter: ["p1", "p2", "p3"] }));
+      await act(async () => {});
+      nothingSaid("Winterfest");
+      expect(meta("Winterfest")).toBe("3 of 3 players");
     } finally {
       vi.useRealTimers();
     }

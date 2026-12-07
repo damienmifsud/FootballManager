@@ -3460,7 +3460,8 @@ function SeasonCard({ team, patchLocal }) {
 // competition. A write with no answer in the time a save is given
 // (SAVE_TIMEOUT_MS in lib/saveQueue.js) is waited for, never given up on: the
 // server may still be making it, and a write sent beside it could land first
-// and then be undone by it. The card says it is still waiting, and switches
+// and then be undone by it. Until it is answered the card says it is still
+// waiting, on a line of its own beside anything else it says, and switches
 // flipped meanwhile wait with it. The writes and what was said about them are
 // the page's (`saves`), not the card's: Team settings left and opened again
 // while a write is out joins it rather than sending a second beside it, and
@@ -3480,14 +3481,16 @@ function SeasonCard({ team, patchLocal }) {
 // were cleared and added again), which is not saved at all. The line sits
 // under the row that was tapped, where the coach is looking, however long the
 // list is; a tap on Everyone, or one that puts the rows away, has it under the
-// Everyone row.
+// Everyone row. The line saying a write is still waited for follows the last
+// row tapped the same way.
 function CompetitionSquadsCard({ data, patchLocal, saves }) {
   const named = useContext(PageNamed);
   const [comps, setComps] = useState(null); // [{ id, name }] once loaded
   // competition id -> { text, error, reload, at } about its last save; at: the player whose row was tapped
   const [said, setSaid] = useState(() => saves.said);
   useEffect(() => { saves.show = setSaid; return () => { if (saves.show === setSaid) saves.show = null; }; }, [saves]);
-  const writes = saves.writes; // competition id -> { busy, changes, want, stored, at }
+  // competition id -> { busy, slow, changes, want, stored, at }; slow: the write that is out has had its time with no answer
+  const writes = saves.writes;
   useEffect(() => {
     let cancelled = false;
     apiFetch("/api/competition-squad", { cache: "no-store" }, named)
@@ -3511,6 +3514,8 @@ function CompetitionSquadsCard({ data, patchLocal, saves }) {
     saves.said = next;
     saves.show?.(next);
   };
+  // The card on screen drawn again, for a write's waiting line.
+  const redraw = () => saves.show?.({ ...saves.said });
   // The players an answer is explained with: the page's as they are now (a
   // card drawn since this one, on a page that has had players added, may have
   // sent the switches answered), and this card's own for the names of any who
@@ -3528,17 +3533,17 @@ function CompetitionSquadsCard({ data, patchLocal, saves }) {
       w.changes = [];
       // Slow to answer: said, and waited for (never given up on, which would
       // send the next switches beside a write the server may still make).
-      const slow = setTimeout(() => say(comp, { text: SQUAD_STILL_SAVING, error: false, reload: false, waiting: true, at: w.at }), SAVE_TIMEOUT_MS);
+      const slow = setTimeout(() => { w.slow = true; redraw(); }, SAVE_TIMEOUT_MS);
       try {
         const res = await fetchJson("/api/competition-squad", { comp, changes }, { named });
         w.stored = res && "playerIds" in res ? res.playerIds : asked;
         // With newer switches waiting, their own answer is the one to show
-        // and to explain; this one has come, so the card is no longer waiting on it.
+        // and to explain.
         if (!w.changes.length) {
           setSquad(comp, w.stored);
           const note = squadSaveNote(asked, w.stored, known(), { onTeam: res?.onTeam, emptied: !!res?.emptied });
           say(comp, note && { ...note, at: w.at });
-        } else if (saves.said[comp]?.waiting) say(comp, null);
+        }
       } catch (e) {
         w.changes = [];
         setSquad(comp, w.stored);
@@ -3548,7 +3553,9 @@ function CompetitionSquadsCard({ data, patchLocal, saves }) {
         const stale = e?.status === 409 && !!e.said;
         say(comp, { text: stale ? e.message : saveErrorText(e), error: true, reload: stale, at: w.at });
       } finally {
+        // Answered or failed: the card is no longer waiting on it.
         clearTimeout(slow);
+        if (w.slow) { w.slow = false; redraw(); }
       }
     }
     w.busy = false;
@@ -3556,16 +3563,16 @@ function CompetitionSquadsCard({ data, patchLocal, saves }) {
   // change: the switch flipped, as the route takes it ({ everyone } or { player, in }).
   // shows: the squad's ids with it flipped, or null for everyone. at: the player whose switch was tapped (none for Everyone).
   const save = (comp, change, shows, at = null) => {
-    const w = writes[comp] || (writes[comp] = { busy: false, changes: [], want: null, stored: null, at: null });
+    const w = writes[comp] || (writes[comp] = { busy: false, slow: false, changes: [], want: null, stored: null, at: null });
     if (!w.busy) w.stored = squadIn(comp);
     w.changes.push(change);
     w.want = shows;
     w.at = at;
     // Nobody picked is everyone: said at the tap, not a round trip later. A
-    // write still waited for stays said, under the row tapped now.
+    // write still waited for stays said on its own line, under the row tapped
+    // now (w.at).
     const nobody = Array.isArray(shows) && !shows.length;
-    const waiting = w.busy && saves.said[comp]?.waiting ? { ...saves.said[comp], at } : null;
-    say(comp, nobody ? { text: SQUAD_NEEDS_SOMEONE, error: false, reload: false, at: null } : waiting);
+    say(comp, nobody ? { text: SQUAD_NEEDS_SOMEONE, error: false, reload: false, at: null } : null);
     setSquad(comp, shows);
     if (!w.busy) send(comp);
   };
@@ -3585,13 +3592,19 @@ function CompetitionSquadsCard({ data, patchLocal, saves }) {
           save(c.id, { player: p.id, in: on }, players.filter((x) => (x.id === p.id ? on : picked.includes(x.id))).map((x) => x.id), p.id);
         };
         const note = said[c.id];
-        const line = note && (
+        const w = writes[c.id];
+        // The row a line sits under: the player's it is about, while the rows
+        // are shown, else Everyone's (null). undefined: no line.
+        const rowFor = (at) => (picked && players.some((p) => p.id === at) ? at : null);
+        const noteAt = note ? rowFor(note.at) : undefined;
+        const waitAt = w && w.busy && w.slow ? rowFor(w.at) : undefined;
+        const lines = (at) => (noteAt === at || waitAt === at) && (
           <div className="sq-said">
-            <div className="note" role={note.error ? "alert" : "status"} style={{ color: note.error ? "var(--red)" : "var(--ink)" }}>{note.text}</div>
-            {note.reload && <a className="chip lnk" href="/">Reload</a>}
+            {noteAt === at && <div className="note" role={note.error ? "alert" : "status"} style={{ color: note.error ? "var(--red)" : "var(--ink)" }}>{note.text}</div>}
+            {noteAt === at && note.reload && <a className="chip lnk" href="/">Reload</a>}
+            {waitAt === at && <div className="note" role="status" style={{ color: "var(--ink)" }}>{SQUAD_STILL_SAVING}</div>}
           </div>
         );
-        const underRow = !!note && !!picked && players.some((p) => p.id === note.at);
         return (
           <div key={c.id} className="sq-comp">
             <div className="sq-head">
@@ -3603,14 +3616,14 @@ function CompetitionSquadsCard({ data, patchLocal, saves }) {
               <Switch on={!picked} label={`Everyone is in the ${c.name} squad`} onClick={() => save(c.id, { everyone: !!picked }, picked ? null : players.map((p) => p.id))} />
             </div>
             {picked && <div className="note">Switch off anyone who isn't going.</div>}
-            {!underRow && line}
+            {lines(null)}
             {picked && players.map((p) => (
               <React.Fragment key={p.id}>
                 <div className="swrow">
                   <span style={{ flex: 1, fontSize: 13.5 }}>{p.number ? `${p.number}. ` : ""}{playerFullName(p)}</span>
                   <Switch on={picked.includes(p.id)} label={`${playerFullName(p)} is in the ${c.name} squad`} onClick={() => toggle(p)} />
                 </div>
-                {underRow && note.at === p.id && line}
+                {lines(p.id)}
               </React.Fragment>
             ))}
           </div>
@@ -3673,30 +3686,37 @@ function ParentsSeeCard({ team, patchLocal, queueFor }) {
 // nothing), so an answer landing meanwhile never rewrites it under the cursor;
 // until then the box shows the value as it stands, an answer's included. On
 // blur or Enter the typed value is clamped to the same bounds the server
-// applies and sent, unless the card already stands at it by then. Whatever
-// was on the screen when the typing began, a number typed is the coach's
-// word: typed again after its save failed, it goes again. Leaving the box
+// applies and sent, unless it changes nothing: the card stands at it by then,
+// or it is the number the box showed when the typing began and that number
+// was not the coach's own still being saved (own()). An answer may have put
+// another coach's number on the card meanwhile: typing back to the one the
+// box began with (a slip typed and deleted) leaves theirs, as for any field
+// this page hasn't changed, and the box shows it once left. A number of the
+// coach's own, typed again after its save failed, goes again. Leaving the box
 // without typing sends nothing, and so does clearing it, which keeps the
 // value as it is.
-function FormatNumber({ value, min, max, onCommit }) {
+function FormatNumber({ value, min, max, onCommit, own }) {
   const [draft, setDraft] = useState(null); // the text typed, else null
-  const typed = useRef(false); // typed in since coming into the box
+  // Set at the first keystroke since coming into the box: the number the box
+  // showed then, and whether it was the coach's own still being saved.
+  const began = useRef(null);
   const commit = (e) => {
-    const was = typed.current;
-    typed.current = false;
+    const b = began.current;
+    began.current = null;
     setDraft(null);
-    if (!was) return; // nothing typed
+    if (!b) return; // nothing typed
     const raw = e.target.value.trim();
     if (raw === "") return;
     const n = Math.round(Number(raw));
     if (!Number.isFinite(n)) return;
     const clamped = Math.min(max, Math.max(min, n));
-    if (clamped !== value) onCommit(clamped);
+    if (clamped === value || (clamped === b.over && !b.own)) return;
+    onCommit(clamped);
   };
   return (
     <input className="inp" type="number" min={min} max={max} step={1}
       value={draft ?? value}
-      onChange={(e) => { typed.current = true; setDraft(e.target.value); }}
+      onChange={(e) => { if (!began.current) began.current = { over: value, own: !!own?.() }; setDraft(e.target.value); }}
       onBlur={commit}
       onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }} />
   );
@@ -3719,16 +3739,26 @@ function FormatNumber({ value, min, max, onCommit }) {
 // springs back under the coach's thumb and "Saved" is never said over a change
 // still to be sent. A failure puts back the last format the server kept.
 // Leaving Team settings inside the half second after a change sends it at once.
+// A last word that comes while Team settings is closed and isn't "Saved" (a
+// failure, or a shape not kept) is said by the card drawn next.
 function formatSaveQueue(patchLocal, named) {
   const q = {
     busy: false,   // a save is out
+    out: null,     // the fields of the save that is out
     pending: null, // the newest format not yet sent
     fields: null,  // the fields changed in it, which are what is sent
     newest: null,  // the newest format chosen and not yet settled, for a card drawn while it is out
     kept: null,    // the last format the server kept
     timer: null,   // set only inside the half second after a change
     card: null,    // the card on screen: { saved(format), failed(kept, message), show(format) }
-    shape: ""      // a shape picked that the team's size had no room for, until the last word says so
+    shape: "",     // a shape picked that the team's size had no room for, until the last word says so
+    said: ""       // what a last word with no card on screen had to say, for the card drawn next
+  };
+  // The last word, to the card on screen, else kept for the card drawn next.
+  const lastWord = (mf, words) => {
+    if (!q.card) q.said = words;
+    else if (words) q.card.failed(mf, words);
+    else q.card.saved(mf);
   };
   q.flush = async () => {
     if (q.busy) return; // the save that is out sends what is waiting once it has been answered
@@ -3737,28 +3767,32 @@ function formatSaveQueue(patchLocal, named) {
     while (q.pending && !q.timer) {
       const next = q.pending, fields = q.fields || next;
       q.pending = null; q.fields = null;
+      q.out = fields;
       try {
         // Only the fields changed: the server keeps the rest as stored, so a
         // field another coach has changed since this page loaded stays as
         // they left it. The answer is the whole format as stored.
         const res = await fetchJson("/api/team-settings", { matchFormat: fields }, { named });
+        q.out = null;
         const mf = res?.team?.matchFormat || next;
         q.kept = mf;
         teamPatch(patchLocal, { matchFormat: mf });
         // A shape picked for a size the team no longer plays (another coach
         // has changed it) isn't kept: the team's own stays, and the card says
-        // so rather than "Saved". A size or keeper change the coach has made
-        // since, to one with no room for that shape, puts it away, and the
-        // word with it. One with room leaves the word: the shape still wasn't
-        // saved, and the coach may want it.
+        // so rather than "Saved". The size the coach has moved to since
+        // (where their size and keeper taps ended), if it has no room for
+        // that shape, puts it away, and the word with it. One with room
+        // leaves the word: the shape still wasn't saved, and the coach may
+        // want it. Unless the team has it all the same: a size saved without
+        // a shape gets the first that fits where its own doesn't, which may
+        // be that one, and then it is "Saved".
         if ("formation" in fields) q.shape = mf.formation === fields.formation ? "" : fields.formation;
         else if (("playersOnField" in fields || "hasGK" in fields) && q.shape && !fits(q.shape, outfieldOf(mf))) q.shape = "";
         if (!q.pending) {
           q.newest = null;
           const shape = q.shape;
           q.shape = "";
-          if (shape) q.card?.failed(mf, shapeNote(shape, mf));
-          else q.card?.saved(mf);
+          lastWord(mf, shape && shape !== mf.formation ? shapeNote(shape, mf) : "");
         } else {
           // A change is waiting: it is shown over the format as stored, so the
           // card shows what another coach has changed and the next choice is
@@ -3768,9 +3802,10 @@ function formatSaveQueue(patchLocal, named) {
           q.card?.show(q.pending);
         }
       } catch (e) {
+        q.out = null;
         // Not kept, with a newer change waiting: the fields it carried go with that one.
         if (q.pending) q.fields = fieldsThen(fields, q.fields || {}, q.pending);
-        else { q.newest = null; q.shape = ""; q.card?.failed(q.kept, saveErrorText(e)); }
+        else { q.newest = null; q.shape = ""; lastWord(q.kept, saveErrorText(e)); }
       }
     }
     q.busy = false;
@@ -3779,9 +3814,13 @@ function formatSaveQueue(patchLocal, named) {
     q.newest = next;
     q.pending = next;
     q.fields = fieldsThen(q.fields || {}, fields || next, next);
+    q.said = "";
     clearTimeout(q.timer);
     q.timer = setTimeout(() => { q.timer = null; q.flush(); }, 500);
   };
+  // Whether a field is the coach's own still being saved: in the save that is
+  // out, or in the change waiting to go.
+  q.unsettled = (key) => [q.out, q.pending && (q.fields || q.pending)].some((f) => !!f && key in f);
   // The card is going: a change still inside its half second is sent now.
   q.leave = (card) => {
     if (q.card === card) q.card = null;
@@ -3833,7 +3872,8 @@ function MatchFormatCards({ team, saves: q }) {
   // Drawn with a save still out (Team settings left and opened again): the newest choice.
   const [fmt, setFmt] = useState(() => q.newest || stored);
   const [saved, setSaved] = useState(false);
-  const [err, setErr] = useState("");
+  // What a last word said while Team settings was closed, said here.
+  const [err, setErr] = useState(() => q.said || "");
   const storedRef = useRef(stored); storedRef.current = stored;
   const savedTimer = useRef(null);
   // This card hears the queue's answers while it is on screen.
@@ -3849,6 +3889,7 @@ function MatchFormatCards({ team, saves: q }) {
       show: (format) => setFmt(format)
     };
     q.card = card;
+    if (q.said) { setErr(q.said); q.said = ""; }
     return () => { clearTimeout(savedTimer.current); q.leave(card); };
   }, [q]);
 
@@ -3884,14 +3925,14 @@ function MatchFormatCards({ team, saves: q }) {
         ))}
       </div>
       <div className="field"><label>Game length (minutes)</label>
-        <FormatNumber min={10} max={120} value={fmt.gameLength} onCommit={(v) => change({ gameLength: v })} /></div>
+        <FormatNumber min={10} max={120} value={fmt.gameLength} own={() => q.unsettled("gameLength")} onCommit={(v) => change({ gameLength: v })} /></div>
       <div className="field"><label>Halves</label>
         <div className="seg">{[1, 2, 3, 4].map((n) => (
           <button key={n} type="button" className={fmt.periods === n ? "sel" : ""} onClick={() => change({ periods: n })}>{PERIOD_LABELS[n]}</button>
         ))}</div>
       </div>
       <div className="field"><label>Sub interval (minutes)</label>
-        <FormatNumber min={2} max={45} value={fmt.subInterval} onCommit={(v) => change({ subInterval: v })} /></div>
+        <FormatNumber min={2} max={45} value={fmt.subInterval} own={() => q.unsettled("subInterval")} onCommit={(v) => change({ subInterval: v })} /></div>
       <div className="swrow" style={{ borderBottom: "none", paddingTop: 0 }}>
         <span style={{ flex: 1, fontSize: 13.5, fontWeight: 700 }}>Keeper</span>
         <Switch on={!!fmt.hasGK} label="Keeper" onClick={() => setGK(!fmt.hasGK)} />

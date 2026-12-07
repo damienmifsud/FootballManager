@@ -1970,6 +1970,62 @@ describe("Settings — match format, a choice made while a save is out", () => {
     expect(kept.at(-1)).toMatchObject({ playersOnField: 5, hasGK: true, formation: "1-2-1" });
   });
 
+  // A shape not kept that the team has after all, at the last answer, is
+  // saved: the card says so, not that it wasn't.
+  it("a shape not kept, then a size whose first shape it is: the team has it, and the card says Saved", async () => {
+    // This page: 4v4 with no keeper, 2-2. The server: 7v7 (the U8 team's own).
+    await openFormat(makeData({ team: { ...makeData().team, matchFormat: sanitizeMatchFormat({ playersOnField: 4, hasGK: false, formation: "2-2" }, "U8") } }));
+    fireEvent.click(screen.getByRole("button", { name: /^1-2-1/ }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "5v5" }));
+    expect(lit(/^1-2-1/)).toBe(true);
+    await pause(700);
+    await act(async () => { gates[0].answer(); }); // 1-2-1 isn't kept: the team plays 7v7
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ playersOnField: 5, hasGK: true });
+    // 5v5 with no shape: the team's 2-3-1 has no room, so it gets 5v5's first, 1-2-1.
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    noShapeNote();
+    expect(kept.at(-1)).toMatchObject({ playersOnField: 5, hasGK: true, formation: "1-2-1" });
+    expect([lit("5v5"), lit(/^1-2-1/)]).toEqual([true, true]);
+  });
+
+  it("a shape not kept, then sizes of the coach's own ending on one whose first shape it is: Saved", async () => {
+    // This page: 7v7 with 3-2-1. The server: 9v9 with 2-4-2 (another coach's, since).
+    await openFormat(makeData({ team: { ...makeData().team, matchFormat: sanitizeMatchFormat({ playersOnField: 7, hasGK: true, formation: "3-2-1" }, "U8") } }));
+    server = { ...server, playersOnField: 9, hasGK: true, formation: "2-4-2" };
+    fireEvent.click(screen.getByRole("button", { name: /^2-3-1/ }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    fireEvent.click(screen.getByRole("button", { name: "7v7" }));
+    await pause(700);
+    await act(async () => { gates[0].answer(); }); // 2-3-1 isn't kept: the team plays 9v9
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ playersOnField: 7, hasGK: true });
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    noShapeNote();
+    expect(kept.at(-1)).toMatchObject({ playersOnField: 7, formation: "2-3-1" });
+    expect([lit("7v7"), lit(/^2-3-1/)]).toEqual([true, true]);
+  });
+
+  it("a shape not kept, which another coach gives the team before the last answer, says Saved", async () => {
+    await openFormat();
+    server = { ...server, playersOnField: 9, hasGK: true, formation: "2-4-2" };
+    fireEvent.click(screen.getByRole("button", { name: "3-2-1 · Drop in" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await pause(700);
+    await act(async () => { gates[0].answer(); }); // 3-2-1 isn't kept: the team plays 9v9
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    // Before the last answer, another coach puts the team on 7v7 with 3-2-1.
+    await act(async () => { gates[1].answer((mf) => ({ ...mf, playersOnField: 7, formation: "3-2-1" })); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    noShapeNote();
+    expect([lit("7v7"), lit(/^3-2-1/)]).toEqual([true, true]);
+  });
+
   // The number boxes: what an answer shows is never sent back by a box the
   // coach only clicked into.
   const lengthBox = () => screen.getByText("Game length (minutes)").closest(".field").querySelector("input");
@@ -2007,7 +2063,7 @@ describe("Settings — match format, a choice made while a save is out", () => {
     expect(sent()).toHaveLength(1);
   });
 
-  it("text typed in the box stays while an answer lands, and what is typed is sent, even the number it began from", async () => {
+  it("text typed in the box stays while an answer lands; typed back to the number it began from, nothing is sent", async () => {
     await openFormat();
     server = { ...server, gameLength: 50 };
     fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
@@ -2017,13 +2073,125 @@ describe("Settings — match format, a choice made while a save is out", () => {
     await act(async () => { gates[0].answer(); });
     expect(await screen.findByText("Saved")).toBeTruthy();
     expect(lengthBox().value).toBe("4"); // the coach's, under the cursor
-    // 40 was on the screen when the typing began; the team has 50 now
-    // (another coach's), and 40 is what this coach has typed.
+    // 40 was on the screen when the typing began, and it was the team's, not
+    // a number of this coach's still being saved: back at it, they have
+    // changed nothing, and another coach's 50 stays.
+    fireEvent.change(lengthBox(), { target: { value: "40" } });
+    fireEvent.blur(lengthBox());
+    await pause(700);
+    expect(sent()).toHaveLength(1);
+    expect(lengthBox().value).toBe("50");
+    expect(server.gameLength).toBe(50);
+  });
+
+  it("a slip typed and deleted while an answer brings another coach's number sends nothing, in either box", async () => {
+    await openFormat(); // 40 minutes, a sub every 10
+    server = { ...server, gameLength: 50, subInterval: 8 }; // another coach's, since this page loaded
+    const subBox = () => screen.getByText("Sub interval (minutes)").closest(".field").querySelector("input");
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.focus(subBox());
+    fireEvent.change(subBox(), { target: { value: "105" } });
+    await act(async () => { gates[0].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(subBox().value).toBe("105");
+    fireEvent.change(subBox(), { target: { value: "10" } }); // the 5 deleted
+    fireEvent.keyDown(subBox(), { key: "Enter" });
+    fireEvent.blur(subBox());
+    await pause(700);
+    expect(sent()).toHaveLength(1);
+    expect([subBox().value, lengthBox().value]).toEqual(["8", "50"]);
+    expect(server).toMatchObject({ gameLength: 50, subInterval: 8, periods: 4 });
+  });
+
+  it("a number of the coach's own still being saved, typed again after its save failed, is sent again, even when it is the number stored", async () => {
+    await openFormat(); // 40 minutes
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "45" } });
+    fireEvent.blur(lengthBox());
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    // Back to 40 while 45 is out: it waits.
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "40" } });
+    fireEvent.blur(lengthBox());
+    await pause(700);
+    expect(sent()).toHaveLength(1);
+    // Typing again over that 40, this coach's own, waiting.
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "4" } });
+    await act(async () => { gates[0].answer(); }); // 45 is kept
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ gameLength: 40 });
+    await act(async () => { gates[1].fail(); }); // 40 is not: the card goes back to 45
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    fireEvent.change(lengthBox(), { target: { value: "40" } });
+    fireEvent.blur(lengthBox());
+    await waitFor(() => expect(sent()).toHaveLength(3), { timeout: 2500 });
+    expect(sent()[2]).toEqual({ gameLength: 40 });
+  });
+
+  it("a number typed again after its save failed is sent again as the server takes it", async () => {
+    await openFormat(); // 40 minutes
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "200" } });
+    fireEvent.blur(lengthBox());
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    expect(sent()[0]).toEqual({ gameLength: 120 });
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "2" } });
+    await act(async () => { gates[0].fail(); });
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    fireEvent.change(lengthBox(), { target: { value: "200" } });
+    fireEvent.blur(lengthBox());
+    await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
+    expect(sent()[1]).toEqual({ gameLength: 120 });
+  });
+
+  it("a number typed once an answer has shown another coach's is sent, even the one this page showed before", async () => {
+    await openFormat();
+    server = { ...server, gameLength: 50 };
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    await act(async () => { gates[0].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(lengthBox().value).toBe("50");
+    fireEvent.focus(lengthBox());
     fireEvent.change(lengthBox(), { target: { value: "40" } });
     fireEvent.blur(lengthBox());
     await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
     expect(sent()[1]).toEqual({ gameLength: 40 });
+  });
+
+  // A last word that isn't "Saved", while Team settings is closed: the card
+  // drawn next says it, and the next change takes it away.
+  it("a save that fails while Team settings is closed is said when it is opened again", async () => {
+    await openFormat(); // 40 minutes
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "50" } });
+    fireEvent.blur(lengthBox());
+    await back(); // sent at once
+    expect(sent()).toEqual([{ gameLength: 50 }]);
+    await act(async () => { gates[0].fail(); });
+    await answered(1);
+    await reopen();
+    expect(screen.getByText("Couldn't save — try again.")).toBeTruthy();
     expect(lengthBox().value).toBe("40");
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    expect(screen.queryByText("Couldn't save — try again.")).toBeNull();
+  });
+
+  it("a shape not kept while Team settings is closed is said when it is opened again", async () => {
+    await openFormat();
+    server = { ...server, playersOnField: 9, hasGK: true, formation: "2-4-2" };
+    fireEvent.click(screen.getByRole("button", { name: "3-2-1 · Drop in" }));
+    await back(); // sent at once
+    expect(sent()).toEqual([{ formation: "3-2-1" }]);
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    await reopen();
+    expect(screen.getByText("That shape doesn't fit 9v9, which is what the team now plays. Pick one below.")).toBeTruthy();
+    expect([lit("9v9"), lit(/^2-4-2/)]).toEqual([true, true]);
+    expect(screen.queryByText("Saved")).toBeNull();
   });
 
   it("a number typed again after its save failed is sent again", async () => {
