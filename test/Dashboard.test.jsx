@@ -2104,6 +2104,42 @@ describe("Settings — match format, a choice made while a save is out", () => {
     expect(server).toMatchObject({ gameLength: 50, subInterval: 8, periods: 4 });
   });
 
+  // The coach's own number is out when they start typing over it again; an
+  // answer keeps it while they type, and then another coach's comes. Their
+  // number is saved by then, so typing back to it is a slip deleted, as for
+  // any number not their own: the other coach's stays.
+  it.each([
+    ["game length", "Game length (minutes)", "gameLength", "45", "450", 50],
+    ["sub interval", "Sub interval (minutes)", "subInterval", "8", "80", 12]
+  ])("a number of the coach's own, kept while a slip is typed over it, then another coach's: the slip deleted sends nothing (%s)", async (_, label, key, mine, slip, theirs) => {
+    await openFormat(); // 40 minutes, a sub every 10
+    const box = () => screen.getByText(label).closest(".field").querySelector("input");
+    fireEvent.focus(box());
+    fireEvent.change(box(), { target: { value: mine } });
+    fireEvent.blur(box());
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    expect(sent()[0]).toEqual({ [key]: Number(mine) });
+    // 4 quarters waits behind it, and the coach types over their number, still out.
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    fireEvent.focus(box());
+    fireEvent.change(box(), { target: { value: slip } });
+    await pause(700);
+    await act(async () => { gates[0].answer(); }); // theirs is kept
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ periods: 4 });
+    server = { ...server, [key]: theirs }; // another coach's, before the next answer
+    await act(async () => { gates[1].answer(); });
+    await answered(2);
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(box().value).toBe(slip);
+    fireEvent.change(box(), { target: { value: mine } }); // the slip deleted
+    fireEvent.blur(box());
+    await pause(700);
+    expect(sent()).toHaveLength(2);
+    expect(box().value).toBe(String(theirs));
+    expect(server[key]).toBe(theirs);
+  });
+
   it("a number of the coach's own still being saved, typed again after its save failed, is sent again, even when it is the number stored", async () => {
     await openFormat(); // 40 minutes
     fireEvent.focus(lengthBox());

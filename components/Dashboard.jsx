@@ -3724,17 +3724,19 @@ function ParentsSeeCard({ team, patchLocal, queueFor }) {
 // blur or Enter the typed value is clamped to the same bounds the server
 // applies and sent, unless it changes nothing: the card stands at it by then,
 // or it is the number the box showed when the typing began and that number
-// was not the coach's own still being saved (own()). An answer may have put
+// is not the coach's own still being saved (own()). An answer may have put
 // another coach's number on the card meanwhile: typing back to the one the
 // box began with (a slip typed and deleted) leaves theirs, as for any field
-// this page hasn't changed, and the box shows it once left. A number of the
-// coach's own, typed again after its save failed, goes again. Leaving the box
-// without typing sends nothing, and so does clearing it, which keeps the
-// value as it is.
+// this page hasn't changed, and the box shows it once left. So it does when
+// the number the box began with was the coach's own and an answer has kept
+// it since. A number of the coach's own, typed again after its save failed,
+// goes again. Leaving the box without typing sends nothing, and so does
+// clearing it, which keeps the value as it is.
 function FormatNumber({ value, min, max, onCommit, own }) {
   const [draft, setDraft] = useState(null); // the text typed, else null
   // Set at the first keystroke since coming into the box: the number the box
-  // showed then, and whether it was the coach's own still being saved.
+  // showed then, and, if it was the coach's own still being saved, a check of
+  // whether it still is (own()).
   const began = useRef(null);
   const commit = (e) => {
     const b = began.current;
@@ -3746,13 +3748,13 @@ function FormatNumber({ value, min, max, onCommit, own }) {
     const n = Math.round(Number(raw));
     if (!Number.isFinite(n)) return;
     const clamped = Math.min(max, Math.max(min, n));
-    if (clamped === value || (clamped === b.over && !b.own)) return;
+    if (clamped === value || (clamped === b.over && !b.own?.())) return;
     onCommit(clamped);
   };
   return (
     <input className="inp" type="number" min={min} max={max} step={1}
       value={draft ?? value}
-      onChange={(e) => { if (!began.current) began.current = { over: value, own: !!own?.() }; setDraft(e.target.value); }}
+      onChange={(e) => { if (!began.current) began.current = { over: value, own: own?.() || null }; setDraft(e.target.value); }}
       onBlur={commit}
       onKeyDown={(e) => { if (e.key === "Enter") e.target.blur(); }} />
   );
@@ -3788,7 +3790,9 @@ function formatSaveQueue(patchLocal, named) {
     timer: null,   // set only inside the half second after a change
     card: null,    // the card on screen: { saved(format), failed(kept, message), show(format) }
     shape: "",     // a shape picked that the team's size had no room for, until the last word says so
-    said: ""       // what a last word with no card on screen had to say, for the card drawn next
+    said: "",      // what a last word with no card on screen had to say, for the card drawn next
+    chosen: {},    // per field: how many times the coach has chosen it, so the newest choice's number
+    keptTo: {}     // per field: the number of the newest choice of it an answer has kept
   };
   // The last word, to the card on screen, else kept for the card drawn next.
   const lastWord = (mf, words) => {
@@ -3804,12 +3808,15 @@ function formatSaveQueue(patchLocal, named) {
       const next = q.pending, fields = q.fields || next;
       q.pending = null; q.fields = null;
       q.out = fields;
+      // What is sent is the newest choice of each field it carries.
+      const choices = Object.keys(fields).map((key) => [key, q.chosen[key] || 0]);
       try {
         // Only the fields changed: the server keeps the rest as stored, so a
         // field another coach has changed since this page loaded stays as
         // they left it. The answer is the whole format as stored.
         const res = await fetchJson("/api/team-settings", { matchFormat: fields }, { named });
         q.out = null;
+        for (const [key, n] of choices) q.keptTo[key] = Math.max(q.keptTo[key] || 0, n);
         const mf = res?.team?.matchFormat || next;
         q.kept = mf;
         teamPatch(patchLocal, { matchFormat: mf });
@@ -3847,6 +3854,7 @@ function formatSaveQueue(patchLocal, named) {
     q.busy = false;
   };
   q.change = (next, fields) => {
+    for (const key of Object.keys(fields || next)) q.chosen[key] = (q.chosen[key] || 0) + 1;
     q.newest = next;
     q.pending = next;
     q.fields = fieldsThen(q.fields || {}, fields || next, next);
@@ -3854,9 +3862,16 @@ function formatSaveQueue(patchLocal, named) {
     clearTimeout(q.timer);
     q.timer = setTimeout(() => { q.timer = null; q.flush(); }, 500);
   };
-  // Whether a field is the coach's own still being saved: in the save that is
-  // out, or in the change waiting to go.
-  q.unsettled = (key) => [q.out, q.pending && (q.fields || q.pending)].some((f) => !!f && key in f);
+  // Whether a field's number on the card is the coach's own still being
+  // saved: in the save that is out, or in the change waiting to go. If it is,
+  // what is returned tells later whether it still is: until an answer keeps
+  // that choice. A failure leaves it the coach's own, carried with a change
+  // waiting or not (typed again, it goes again).
+  q.own = (key) => {
+    if (![q.out, q.pending && (q.fields || q.pending)].some((f) => !!f && key in f)) return null;
+    const n = q.chosen[key] || 0;
+    return () => (q.keptTo[key] || 0) < n;
+  };
   // The card is going: a change still inside its half second is sent now.
   q.leave = (card) => {
     if (q.card === card) q.card = null;
@@ -3961,14 +3976,14 @@ function MatchFormatCards({ team, saves: q }) {
         ))}
       </div>
       <div className="field"><label>Game length (minutes)</label>
-        <FormatNumber min={10} max={120} value={fmt.gameLength} own={() => q.unsettled("gameLength")} onCommit={(v) => change({ gameLength: v })} /></div>
+        <FormatNumber min={10} max={120} value={fmt.gameLength} own={() => q.own("gameLength")} onCommit={(v) => change({ gameLength: v })} /></div>
       <div className="field"><label>Halves</label>
         <div className="seg">{[1, 2, 3, 4].map((n) => (
           <button key={n} type="button" className={fmt.periods === n ? "sel" : ""} onClick={() => change({ periods: n })}>{PERIOD_LABELS[n]}</button>
         ))}</div>
       </div>
       <div className="field"><label>Sub interval (minutes)</label>
-        <FormatNumber min={2} max={45} value={fmt.subInterval} own={() => q.unsettled("subInterval")} onCommit={(v) => change({ subInterval: v })} /></div>
+        <FormatNumber min={2} max={45} value={fmt.subInterval} own={() => q.own("subInterval")} onCommit={(v) => change({ subInterval: v })} /></div>
       <div className="swrow" style={{ borderBottom: "none", paddingTop: 0 }}>
         <span style={{ flex: 1, fontSize: 13.5, fontWeight: 700 }}>Keeper</span>
         <Switch on={!!fmt.hasGK} label="Keeper" onClick={() => setGK(!fmt.hasGK)} />
