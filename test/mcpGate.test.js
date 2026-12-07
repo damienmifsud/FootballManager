@@ -905,12 +905,15 @@ describe("what round 2's checks found that was serious", () => {
       [["Sam K. and Noah", "game:g1"], ["Sam K. and Noah", "session:t1@2026-12-15"]], ["u10:g1.q2", "u10:g1.q3", "u10:t1@2026-12-15.q2", "u10:t1@2026-12-15.q3"]);
     await twoStepAll(await coachParent(), { replies: [{ player: "Sam K.", from: "Saturday", to: "Tuesday", what: "everything", status: "out", reason: "Away" }] },
       [["Sam K.", "game:g1"], ["Sam K.", "session:t1@2026-12-15"]], ["u10:g1.q3", "u10:t1@2026-12-15.q3"]);
-    const two = await asks(await coachParent(), "set_availability", { replies: [{ player: "Sam K.", event: "next game", status: "out", reason: "Away" }, { player: "Sam S.", event: "next game", status: "in" }] }, "Not saved yet.");
+    // Each Sam by a name that comes back to that Sam: "Sam" alone is the family's own.
+    const both = await coachParent();
+    const two = await asks(both, "set_availability", { replies: [{ player: "Sam K.", event: "next game", status: "out", reason: "Away" }, { player: "Sam S.", event: "next game", status: "in" }] }, "Not saved yet.");
     expect(two.text).toContain("player \"Sam K.\" with event \"game:g1\"");
-    expect(two.text).toContain("player \"Sam S.\" with event \"game:f1\"");
+    expect(two.text).toContain("player \"Sam\" with event \"game:f1\"");
+    await saves(both, "set_availability", { replies: [{ player: "Sam K.", event: "game:g1", status: "out", reason: "Away" }, { player: "Sam", event: "game:f1", status: "in" }] }, ["u10:g1.q3", "u8:f1.p1"]);
     // "Sam" with the coached team's ref could be either Sam: a question, naming both.
     const h = await coachParent();
-    const r = await asks(h, "set_availability", { replies: [{ player: "Sam", event: "game:g1", status: "out", reason: "Away" }] }, "Nothing was saved. \"Sam\" could be Sam K. (U10 Red, whose game that ref is) or Sam S. (U8 White).");
+    const r = await asks(h, "set_availability", { replies: [{ player: "Sam", event: "game:g1", status: "out", reason: "Away" }] }, "Nothing was saved. \"Sam\" could be player \"Sam K.\" on U10 Red, whose game that ref is, or player \"Sam S.\" on U8 White.");
     expect(r.text).not.toContain("ref game:f1");
     await saves(h, "set_availability", { replies: [{ player: "Sam K.", event: "game:g1", status: "out", reason: "Away" }] }, ["u10:g1.q3"]);
     await saves(h, "set_availability", { replies: [{ player: "Sam", event: "game:f1", status: "out", reason: "Away" }] }, ["u10:g1.q3", "u8:f1.p1"]);
@@ -923,6 +926,83 @@ describe("what round 2's checks found that was serious", () => {
     expect(r.text).toContain("Round 10, Sat 19 Dec");
     expect(r.text).not.toContain("Training");
     await asks(await dad(), "set_availability", { replies: [{ player: "Mia", event: "Round 9 vs Rovers (one reply covers this and game:fc", status: "out", reason: "Sick" }] }, "don't fit its game, vs Redlands, Wed 16 Dec 6pm (ref game:fc)");
+  });
+
+  it("H4: a read-back never prints a name two players on its own team fit, and each name sent back saves the player it was printed for", async () => {
+    memberships.set("cp@example.com", [
+      { teamSlug: "u8", teamName: "U8 White", role: "coach" },
+      { teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p5", playerName: "Sam S." },
+      { teamSlug: "u10", teamName: "U10 Red", role: "parent", playerId: "q2", playerName: "Ava K." }
+    ]);
+    const docs = () => {
+      const u8 = U8();
+      u8.players = [
+        { id: "p1", name: "Sam S.", number: 7, parentEmails: [] },
+        { id: "p5", name: "Sam S.", number: 4, parentEmails: ["cp@example.com"] },
+        { id: "p3", name: "Levi H.", number: 9, parentEmails: [] }
+      ];
+      const u10 = U10();
+      u10.players = [{ id: "q2", name: "Ava K.", number: 5, parentEmails: ["cp@example.com"] }, { id: "q7", name: "Sam S.", number: 7, parentEmails: [] }];
+      return { u8, u10 };
+    };
+    const back = (text) => [...text.matchAll(/player "([^"]+)" with event "([^"]+)"(?: and status "(\w+)"(?: and reason "([^"]+)")?)?/g)].map((m) => ({ player: m[1], event: m[2], status: m[3] || "out", reason: m[4] || "Away" }));
+    let h = await setup({ email: "cp@example.com", docs: docs() });
+    const first = await asks(h, "set_availability", { replies: [{ player: "Sam S. #7", event: "Saturday", status: "out", reason: "Injured" }, { player: "Levi", event: "Saturday", status: "out", reason: "Away" }] }, "Not saved yet.");
+    await saves(h, "set_availability", { replies: back(first.text) }, ["u8:f1.p1", "u8:f1.p3"]);
+    h = await setup({ email: "cp@example.com", docs: docs() });
+    const two = await asks(h, "set_availability", { replies: [{ player: "Sam S. #7 and Sam S. #4", event: "Saturday and Sunday", status: "out", reason: "Away" }] }, "Not saved yet.");
+    await saves(h, "set_availability", { replies: back(two.text) }, ["u8:c1@2026-12-13.p1", "u8:c1@2026-12-13.p5", "u8:f1.p1", "u8:f1.p5"]);
+  });
+
+  it("H5: the question for a name two teams read as two players names each so it reads back as that one, and either way out saves", async () => {
+    const setupIt = (number8 = 8) => {
+      memberships.set("cm@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p1", playerName: "Sam S." }, { teamSlug: "u10", teamName: "U10 Red", role: "coach" }]);
+      const u8 = U8();
+      u8.players[0].parentEmails = ["cm@example.com"];
+      const u10 = U10c();
+      u10.players[1] = { id: "q3", name: "Sam S.", ...(number8 ? { number: number8 } : {}), parentEmails: [] };
+      if (!number8) u8.players[0] = { ...u8.players[0], number: undefined };
+      return setup({ email: "cm@example.com", docs: { u8, u10 } });
+    };
+    let h = await setupIt();
+    const r = await asks(h, "set_availability", { replies: [{ player: "Sam", event: "game:g1", status: "out", reason: "Away" }] }, "Nothing was saved. \"Sam\" could be player \"Sam S. #8\" on U10 Red, whose game that ref is, or player \"Sam S. #7\" on U8 White.");
+    expect(r.text).toContain("or with team \"U10 Red\" for the one on U10 Red");
+    await saves(h, "set_availability", { replies: [{ player: "Sam S. #8", event: "game:g1", status: "out", reason: "Away" }] }, ["u10:g1.q3"]);
+    // With no numbers to tell them apart, each is named by its ref; and the team settles it too.
+    h = await setupIt(0);
+    const q = await asks(h, "set_availability", { replies: [{ player: "Sam S.", event: "game:g1", status: "out", reason: "Away" }] }, "player \"Sam S. (player:q3)\" on U10 Red");
+    expect(q.text).toContain("player \"Sam S. (player:p1)\" on U8 White");
+    await saves(h, "set_availability", { replies: [{ player: "Sam S. (player:q3)", event: "game:g1", status: "out", reason: "Away" }] }, ["u10:g1.q3"]);
+    h = await setupIt(0);
+    await saves(h, "set_availability", { replies: [{ player: "Sam S.", event: "game:g1", status: "out", reason: "Away" }], team: "U10 Red" }, ["u10:g1.q3"]);
+  });
+
+  it("H6: a player that is no name (\"and\", \"⚽\") is asked about, never read as anyone", async () => {
+    for (const player of ["and", "&", "⚽", "?"]) {
+      const r = await asks(await coachParent(), "set_availability", { replies: [{ player, event: "game:g1", status: "out", reason: "Away" }] });
+      expect(r.text, player).toMatch(/^(Who for\?|There's no player called)/);
+    }
+    family();
+    await asks(await setup({ docs: { u8: U8(), u10: U10() } }), "set_availability", { replies: [{ player: "⚽", event: "game:f1", status: "out", reason: "Away" }] }, "There's no player called");
+  });
+
+  it("H7: a duty assigned by a coach who is also a parent on another team is read on the team they coach", async () => {
+    const h = await coachParent();
+    await twoStep(h, "set_duty", { action: "assign", duty: "fruit", player: "Sam", event: "Saturday" }, "game:g1", ["u10:g1.fruit=q3"]);
+    await saves(await coachParent(), "set_duty", { action: "assign", duty: "fruit", player: "Sam K.", event: "game:g1" }, ["u10:g1.fruit=q3"]);
+    // A family's take, with the coached team's ref and a name both teams read as their own: which one?
+    await asks(await coachParent(), "set_duty", { action: "take", duty: "fruit", player: "Sam", event: "game:g1" }, "\"Sam\" could be player \"Sam K.\" on U10 Red");
+  });
+
+  it("H8: a copied line missing only its note's closing bracket is read back by the ref in it, and without one by the game it names", async () => {
+    const split = () => { const d = U8(); d.fixtures = d.fixtures.map((f) => (f.id === "f3" ? { ...f, dateISO: "2026-12-20" } : f)); return { u8: d }; };
+    const r = await asks(await setup({ docs: split() }), "set_availability", reply("Round 10, McKain vs Tigers, Sun 20 Dec 9:30am (one reply covers this and McKay vs Lions, Sat 19 Dec 8:30am (ref game:f3)"), "Not saved yet.");
+    expect(r.text).toContain("call set_availability again with event \"game:f3\"");
+    expect(r.text).not.toMatch(/Which day/);
+    const n = await asks(await setup({ docs: split() }), "set_availability", reply("McKain vs Tigers (one reply covers this and McKay vs Lions, Sat 19 Dec 8:30am"), "Not saved yet.");
+    expect(n.text).toContain("McKain vs Tigers");
+    expect(n.text).not.toMatch(/Which day/);
+    await asks(await setup({ email: "coach@example.com", docs: split() }), "set_duty", coachDuty({ player: "Mia", event: "Round 10, McKain vs Tigers, Sun 20 Dec 9:30am (one reply covers this and McKay vs Lions, Sat 19 Dec 8:30am (ref game:f3)" }), "(ref game:f3)");
   });
 });
 
