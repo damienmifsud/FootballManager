@@ -259,21 +259,32 @@ describe("words never save: each is read back with its ref, and the ref saves ex
     await asks(await setup(), "set_availability", { replies: [{ player: "Sam", event: "Sun", date: "2026-12-12", status: "out", reason: "Away" }] });
   });
 
-  it("a ref, as the tools print it, saves at once: alone, quoted, in a printed name, or with a weekly session's date", async () => {
+  it("a ref, as the tools print it, saves at once alone or quoted; in a printed name, or a weekly session's without its date, it's read back", async () => {
     const sunValley = game({ id: "f6", round: 13, dateISO: "2027-01-23", time: "08:00", opponent: "Sun Valley", venue: "Perry Park" });
     for (const [event, saved, more] of [
       ["game:f1", ["u8:f1.p1"]], ["\"game:f1\"", ["u8:f1.p1"]], ["'game:fc'", ["u8:fc.p1"]], ["`game:f1`", ["u8:f1.p1"]],
       ["Game:f1", ["u8:f1.p1"]], ["game: f1", ["u8:f1.p1"]],
       ["“session:c1@2026-12-13”", ["u8:c1@2026-12-13.p1"]], ["‘session:s1@2026-12-17’", ["u8:s1@2026-12-17.p1"]],
-      ["Round 13 vs Sun Valley (game:f6)", ["u8:f6.p1"]], ["Round 13 vs Sun Valley, Sat 23 Jan 2027 8am (ref game:f6)", ["u8:f6.p1"]],
-      ["session:s1", ["u8:s1@2026-12-17.p1"], { date: "17 Dec" }]
     ]) {
       const h = await setup({ docs: { u8: plus(U8(), { fixtures: [sunValley] }) } });
       await saves(h, "set_availability", reply(event, more), saved);
     }
+    // Anything beside the ref, or a weekly session's ref with its week only
+    // in a date beside it, is read back with the ref alone; that saves.
+    for (const [event, ref, saved, more] of [
+      ["Round 13 vs Sun Valley (game:f6)", "game:f6", ["u8:f6.p1"]], ["Round 13 vs Sun Valley, Sat 23 Jan 2027 8am (ref game:f6)", "game:f6", ["u8:f6.p1"]],
+      ["session:s1", "session:s1@2026-12-17", ["u8:s1@2026-12-17.p1"], { date: "17 Dec" }]
+    ]) {
+      const h = await setup({ docs: { u8: plus(U8(), { fixtures: [sunValley] }) } });
+      await twoStep(h, "set_availability", { replies: [{ player: "Sam", status: "in", event, ...(more || {}) }] }, ref, saved);
+    }
     const coach = await setup({ email: "coach@example.com", docs: { u8: plus(U8(), { fixtures: [sunValley] }) } });
-    await saves(coach, "set_duty", coachDuty({ event: "the Sun Valley game (game:f6)" }), ["u8:f6.fruit=p1"]);
+    await twoStep(coach, "set_duty", coachDuty({ event: "the Sun Valley game (game:f6)" }), "game:f6", ["u8:f6.fruit=p1"]);
     await saves(coach, "set_duty", coachDuty({ event: "\"game:f1\"" }), ["u8:f1.fruit=p1", "u8:f6.fruit=p1"]);
+    // Two refs joined, with no space, save neither: both are named.
+    for (const event of ["game:f1,game:fc", "game:f1;game:fc"]) await asks(await setup(), "set_availability", reply(event));
+    // Words beside a weekly session's ref never pick its week.
+    for (const event of ["session:s1 next Thursday", "session:s1 today"]) await asks(await setup(), "set_availability", reply(event));
     // A weekly session's ref with only a weekday beside it says no one week.
     const h = await setup();
     await asks(h, "set_availability", reply("session:s1", { date: "Thu" }));
@@ -843,7 +854,7 @@ describe("what the assistant is told", () => {
   it("the instructions and the tools say a change saves only by a ref, said back to the person first", async () => {
     const { instructionsFor } = await import("@/lib/mcp/server");
     const text = instructionsFor({ teams: [{ teamName: "U8 White", hats: [{ role: "parent", playerName: "Sam S." }] }] }, ["read", "write"]);
-    expect(text).toContain("A change saves only when its event is a ref.");
+    expect(text).toContain("A change saves only when its event is a ref sent alone, exactly as printed");
     expect(text).toContain("say the event back to the person in a few words (its name, day and time, never the ref) and wait for a yes, then call again with that ref");
     expect(text).toContain("use it only when the person means all of them, and never drop words they said to make one fit.");
     expect(text).toContain("Pass days as the person said them");
