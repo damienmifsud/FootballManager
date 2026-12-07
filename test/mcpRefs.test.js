@@ -2637,3 +2637,33 @@ describe("round 3: refs as assistants spell them", () => {
     expect(refsIn("game:f1 (ref Game:f1)")).toEqual(["game:f1"]);
   });
 });
+
+describe("refs-only: a read-back too long for one call", () => {
+  // `n` one-off clinics from Fri 11 Dec, twenty days of them, then again an
+  // hour later.
+  const MANY = (n) => ({
+    team: { name: "U9" }, players: [{ id: "p1", name: "Sam S.", surname: "Smith" }], fixtures: [],
+    sessions: Array.from({ length: n }, (_, i) => ({ id: `e${i}`, title: `Clinic ${i + 1}`, kind: "event", recur: "once", dateISO: `2026-12-${String(11 + (i % 20)).padStart(2, "0")}`, time: `${String(8 + Math.floor(i / 20)).padStart(2, "0")}:00` }))
+  });
+  const span = { player: "Sam S.", what: "event", from: "today", to: "2026-12-31", status: "out" };
+
+  it("lists every event, and says to send more than 20 replies in several calls", async () => {
+    const h = replyAs(MANY(25));
+    const said = await readBackOf(h, [span]);
+    expect((said.match(/ with event "/g) || []).length).toBe(25);
+    expect(said).toContain("That's 25 replies: send them in calls of up to 20 replies each.");
+  });
+
+  it("asks for a shorter span when there are too many to check with the person at once", async () => {
+    const h = replyAs(MANY(45));
+    await expect(h.reply([span])).rejects.toThrow("That's 45 events, too many to check with the person at once. Ask them for a shorter span, or which events they mean.");
+    expect(h.posts).toEqual([]);
+  });
+
+  it("takes at most 20 replies in one call", () => {
+    const { replies } = FAMILY_TOOLS.find((t) => t.name === "set_availability").input;
+    const of = (n) => Array.from({ length: n }, (_, i) => ({ player: "Sam", event: `session:e${i}@2026-12-11`, status: "out" }));
+    expect(replies.safeParse(of(20)).success).toBe(true);
+    expect(replies.safeParse(of(21)).success).toBe(false);
+  });
+});

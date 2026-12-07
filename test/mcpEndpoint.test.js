@@ -131,9 +131,9 @@ async function readBackThenSave(h, tool, args, ref) {
   expect(said).toContain(`(ref ${ref}). Ask the person if that's the one. If they say yes, call ${tool} again with `);
   const [, player] = said.match(new RegExp(`again with (?:player "([^"]+)" and )?event "${ref}"`)) || [];
   expect(said).toMatch(new RegExp(`again with (?:player "[^"]+" and )?event "${ref}"`));
-  const plain = { date: undefined, from: undefined, to: undefined };
+  const unsaid = { date: undefined, from: undefined, to: undefined };
   const again = tool === "set_availability"
-    ? { ...args, replies: args.replies.map((r) => ({ ...r, ...(player ? { player } : {}), event: ref, ...plain })) }
+    ? { ...args, replies: args.replies.map((r) => ({ ...r, ...(player ? { player } : {}), event: ref, ...unsaid })) }
     : { ...args, event: ref, date: undefined };
   const second = await h.call(tool, again);
   expect(second.isError, second.text).toBe(false);
@@ -879,7 +879,7 @@ describe("duties by the words people use", () => {
 
   it("an opponent in the event's words picks that game of a pair", async () => {
     // It once asked to "say the opponent", which had been said.
-    // An opponent isn't plain, so it's read back first and its ref writes.
+    // Words are read back first, and the game's ref writes.
     const h = await setup({ email: "coach@example.com" });
     const { store } = h;
     const r = await readBackThenSave(h, "set_duty", { event: "the Tigers game on Sat 19 Dec", duty: "gk", action: "assign", player: "Levi" }, "game:f3");
@@ -1352,7 +1352,7 @@ describe("who a game is against, a weekday beside a date, and a cancelled game, 
     // McKain play a club called Oxley on Sat 9 Jan. At 10am the reply once
     // asked about that game; at 7:30pm, after training, it once offered
     // today's finished training without saying so, and not next Thursday's.
-    // A ground isn't plain: it's read back as Thursday's training first.
+    // Words are read back first: a ground, as Thursday's training.
     const mum = await setup({ docs: { u8: ROUND11("Oxley") } });
     await readBackThenSave(mum, "set_availability", { replies: [{ player: "Sam", event: "Thursday at Oxley", status: "out", reason: "Sick" }] }, "session:s1@2026-12-10");
     expect(await replies(mum.store)).toEqual(["s1@2026-12-10.p1"]);
@@ -1383,7 +1383,7 @@ describe("who a game is against, a weekday beside a date, and a cancelled game, 
 
   it("\"McKain Saturday\" at 9am is McKain's game for a duty, still a question for a reply", async () => {
     vi.setSystemTime(Date.parse("2027-01-08T23:00:00Z"));
-    // A side's name inside the event's words isn't plain: read back first.
+    // Words, a side's name among them, are read back first.
     const coach = await setup({ email: "coach@example.com", docs: { u8: ROUND11() } });
     await readBackThenSave(coach, "set_duty", { event: "McKain Saturday", duty: "fruit", action: "assign", player: "Sam" }, "game:f5");
     expect(await duties(coach.store)).toEqual(["f5.fruit=p1"]);
@@ -1438,7 +1438,7 @@ describe("round 2: what was said names one event, end to end", () => {
       { teamSlug: "u10", teamName: "U10 Red", role: "parent", playerId: "q2", playerName: "Ava K." }
     ]);
     const mum = await setup({ docs: { u8: U8(), u10: u10() } });
-    // An opponent isn't plain: each is read back, naming the team, first.
+    // Words are read back first, each naming the team.
     const first = await mum.call("set_duty", { event: "Saturday vs Rovers", duty: "fruit", action: "take" });
     expect(first.text).toContain('(ref game:f1). Ask the person if that\'s the one. If they say yes, call set_duty again with event "game:f1" and team "U8 White"');
     await readBackThenSave(mum, "set_duty", { event: "Saturday vs Rovers", duty: "fruit", action: "take" }, "game:f1");
@@ -1578,7 +1578,7 @@ describe("round 3: titles named after a club, a round put off, and a weekday's s
 
   it("\"Sat Rovers game\" is Saturday's game against Rovers", async () => {
     // Each once asked "There's no game matching \"sat rovers\"".
-    // An opponent isn't plain: each is read back as that game first.
+    // Words are read back first, each as that game.
     const mum = await setup();
     await readBackThenSave(mum, "set_availability", out("Sat Rovers game"), "game:f1");
     expect(await replies(mum.store)).toEqual(["f1.p1"]);
@@ -1609,7 +1609,7 @@ describe("round 4: a weekday's short form across two teams, and a carnival named
         family();
         const mum = await setup({ docs: { u8: u8(), u10: u10(g) } });
         const what = `${JSON.stringify(g)} ${player} ${event}`;
-        // A club's name isn't plain: Sam's game is read back first, and
+        // Words are read back first: Sam's game, and
         // Ava's team having nothing by that name is said with it.
         const first = await mum.call("set_availability", out(player, event));
         expect(first.text, what).toMatch(/^Not saved yet\. I read "[\w ]+" as Round 13 vs Sun Valley, Sat 23 Jan 2027 8am \(ref game:f6\)\./);
@@ -1774,7 +1774,7 @@ describe("round 5: titles with a vs-word, both children's games that day, and a 
     // game is a Saturday weeks away.
     const u8b = u8With([], [game({ id: "f6", round: 13, dateISO: "2027-01-23", time: "08:00", opponent: "Sun Valley", venue: "Sun Valley Oval", homeAway: "A" })]);
     const mum2 = await setup({ docs: { u8: u8b, u10 } });
-    // "Away" isn't plain, so it's read back first, naming Ava's team.
+    // Words are read back first, naming Ava's team.
     await readBackThenSave(mum2, "set_duty", { event: "the Sun away game", duty: "fruit", action: "take" }, "game:ga");
     expect(await everything(mum2.store)).toEqual(["u10:ga.fruit=q2"]);
   });
