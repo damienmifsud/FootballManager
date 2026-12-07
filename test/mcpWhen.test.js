@@ -386,3 +386,33 @@ describe("a weekday word after a written date, with another word straight after 
     expect(readEventRef("Saturday's training", today).alts[0].tiedTo).toEqual([]);
   });
 });
+
+describe("a weekday word after a written date, with a kind of event or part of the day after it", () => {
+  it("is the date's weekday, and asks when it doesn't fit", () => {
+    // "Sat 19 Dec Sun game" once left "Sun" out of the date, to be read as a
+    // name's word, and took a game on the 19th with "Sun" in its name.
+    for (const t of ["Sat 19 Dec Sun game", "19/12 Sun game", "19 Dec Sun game", "19/12 Sun morning", "Sat 19 Dec Sunday game"]) {
+      expect(findDay(t, today)?.error, t).toBe("19 December 2026 is a Saturday, not a Sunday. Which day is it?");
+    }
+    // A name's word after it still leaves it to be read on its own.
+    expect(findDay("Sat 19 Dec Sun Valley", today)).toMatchObject({ iso: "2026-12-19", rest: "sun valley" });
+  });
+  it("a weekday read as a name's word needs a name's word beside it", () => {
+    // "Sun game Sat 19 Dec": nothing of a name beside "Sun", so it names a second day.
+    for (const t of ["Sun game Sat 19 Dec", "the Sun game on Sat 19 Dec", "Sun morning 19/12"]) {
+      expect(readEventRef(t, today), t).toEqual({ error: "19 December 2026 is a Saturday, not a Sunday. Which day is it?" });
+    }
+    // With one, it's the date said, "Sun" read as the name's.
+    for (const t of ["Sun Valley Sat 19 Dec", "Sat 19 Dec vs Sun Valley"]) {
+      const ref = readEventRef(t, today);
+      expect(ref.error, t).toBeUndefined();
+      expect(ref.dayISO, t).toBe("2026-12-19");
+    }
+  });
+  it("reads who a game is against from the words after \"vs\"", () => {
+    expect(readEventRef("vs Hawks Saturday", today)).toMatchObject({ dayISO: "2026-12-12", against: ["hawks"], againstName: "Hawks" });
+    expect(readEventRef("the 8:30 game against Oxley", today)).toMatchObject({ against: ["oxley"], againstName: "Oxley" });
+    expect(readEventRef("playing Oxley at Perry Park", today)).toMatchObject({ against: ["oxley"], againstName: "Oxley" });
+    expect(readEventRef("Oxley", today).against).toEqual([]);
+  });
+});

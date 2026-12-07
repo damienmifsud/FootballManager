@@ -1288,7 +1288,13 @@ describe("a club with the same name as another game's ground", () => {
     // So with the oval's date said: the club's game may be the one meant.
     expect(refsOf(findEvent(OVAL(), { event: "Sun 13 Dec, Sun Valley" }, T))).toEqual(["game:fw", "game:sv"]);
     // With no club called Sun Valley, it's the game at the oval.
-    for (const event of ["vs Sun Valley", "the Sun Valley game", "Sun 13 Dec, Sun Valley"]) expect(findEvent(OVAL(false), { event }, T).group.games[0].id, event).toBe("fw");
+    for (const event of ["the Sun Valley game", "Sun 13 Dec, Sun Valley"]) expect(findEvent(OVAL(false), { event }, T).group.games[0].id, event).toBe("fw");
+    // But "vs" names who a game is against, never a ground: with no game
+    // against Sun Valley, the game at the oval is only offered.
+    const vs = findEvent(OVAL(false), { event: "vs Sun Valley" }, T);
+    expect(vs.group).toBeUndefined();
+    expect(vs.error).toBe("There's no game against Sun Valley on the team's schedule. Do you mean vs Wynnum, Sun 13 Dec 2pm (ref game:fw)?");
+    expect(refsOf(vs)).toEqual(["game:fw"]);
   });
   it("set_availability writes nothing until the person says which", async () => {
     const { posts, reply } = replyAs(OXLEY());
@@ -1434,5 +1440,691 @@ describe("what has already started today, said of a pair", () => {
       expect(r.error, event).toBe("There's no game matching \"valley\" on Sun 13 Dec on the team's schedule. Do you mean Round 11, McKain vs Sun Valley, Sat 9 Jan 2027 9:30am (ref game:f5)?");
       expect(refsOf(r), event).toEqual(["game:f5"]);
     }
+  });
+});
+
+describe("the words after \"vs\" name who a game is against, never a ground", () => {
+  const T = at("2026-12-10");
+  // Round 10 is split over Oxley – Field 1 (Sat 19 Dec) and Field 2 (Sun 20
+  // Dec); Thursday training is at Oxley Common.
+  const R10 = [
+    { id: "f2", round: 10, side: "McKay", dateISO: "2026-12-19", time: "08:30", opponent: "Lions", venue: "Oxley – Field 1" },
+    { id: "f3", round: 10, side: "McKain", dateISO: "2026-12-20", time: "09:30", opponent: "Tigers", venue: "Oxley – Field 2" }
+  ];
+  const S1 = { id: "s1", title: "Training", kind: "training", recur: "weekly", weekday: 4, time: "17:30", endTime: "18:30", location: "Oxley Common", startISO: "2026-11-01", untilISO: "2027-01-31" };
+  const TBC = () => TEAM([...R10,
+    { id: "u1", round: 12, side: "McKay", dateISO: "", time: "", opponent: "Oxley" },
+    { id: "u2", round: 12, side: "McKain", dateISO: "", time: "", opponent: "Eagles" }
+  ], [S1]);
+  it("offers the club's game with no date yet, rather than take what is at the ground", () => {
+    // Each once went to the training at Oxley Common, or to Round 10 at the
+    // Oxley fields, and Round 12's game against Oxley was never offered.
+    const tbc = "Round 12, McKay vs Oxley, date to be confirmed (ref game:u1)";
+    for (const [event, kinds, refs] of [
+      ["vs Oxley", null, ["session:s1@2026-12-10", "game:u1"]],
+      ["vs Oxley", ["game"], ["game:f2", "game:f3", "game:u1"]],
+      ["the game against Oxley", null, ["game:f2", "game:f3", "game:u1"]],
+      ["the game against Oxley", ["game"], ["game:f2", "game:f3", "game:u1"]],
+      ["Oxley", null, ["session:s1@2026-12-10", "game:u1"]]
+    ]) {
+      const r = findEvent(TBC(), { event }, { ...T, kinds });
+      expect(r.group, event).toBeUndefined();
+      expect(r.error, event).toContain(tbc);
+      expect(refsOf(r), event).toEqual(refs);
+    }
+    // Its round said, it's that game; and the choice reads back as it.
+    expect(findEvent(TBC(), { event: "Round 12 vs Oxley" }, { ...T, kinds: ["game"] }).game.id).toBe("u1");
+    expect(findEvent(TBC(), { event: "game:u1" }, { ...T, kinds: ["game"] }).game.id).toBe("u1");
+  });
+  it("with no game against them, says so and writes nothing", async () => {
+    const doc = () => TEAM(R10, [S1]);
+    // Each once put the reply on Thursday's training, as it is at Oxley Common.
+    for (const event of ["vs Oxley", "against Oxley", "v Oxley", "versus Oxley", "playing Oxley"]) {
+      const r = findEvent(doc(), { event }, T);
+      expect(r.group, event).toBeUndefined();
+      expect(r.error, event).toBe("There's no game against Oxley on the team's schedule. Do you mean Training, Thu 10 Dec 5:30pm (ref session:s1@2026-12-10)?");
+      expect(refsOf(r), event).toEqual(["session:s1@2026-12-10"]);
+      const duty = findEvent(doc(), { event }, { ...T, kinds: ["game"] });
+      expect(duty.error, event).toMatch(/^There's no game against Oxley on the team's schedule\. Do you mean Round 10, McKay vs Lions/);
+      expect(refsOf(duty), event).toEqual(["game:f2", "game:f3"]);
+    }
+    // The one event offered is still only offered: nothing is written.
+    const { posts, reply } = replyAs(doc());
+    await expect(reply([{ player: "Sam S.", event: "vs Oxley", status: "out", reason: "Away" }])).rejects.toThrow("There's no game against Oxley on the team's schedule.");
+    expect(posts).toEqual([]);
+  });
+  it("a round or time that names another game asks, offering the game against them", () => {
+    // Oxley the club play Round 12 on Sat 2 Jan at 9am, at Perry Park.
+    const doc = () => TEAM([...R10, { id: "ox", round: 12, dateISO: "2027-01-02", time: "09:00", opponent: "Oxley", venue: "Perry Park" }], [S1]);
+    // These once took Round 10 at the Oxley fields with no question.
+    for (const kinds of [null, ["game"]]) {
+      expect(refsOf(findEvent(doc(), { event: "the 8:30 game vs Oxley" }, { ...T, kinds }))).toEqual(["game:f2", "game:ox"]);
+      expect(refsOf(findEvent(doc(), { event: "Round 10 vs Oxley" }, { ...T, kinds }))).toEqual(["game:f2", "game:f3", "game:ox"]);
+      // What fits everything said is the game against them.
+      for (const event of ["Round 12 vs Oxley", "vs Oxley at Perry Park", "the 9am game vs Oxley"]) {
+        expect(findEvent(doc(), { event }, { ...T, kinds }).group?.key, event).toBe("game:ox");
+      }
+    }
+  });
+  it("a day said that has no game against them asks, naming theirs", () => {
+    const doc = TEAM([
+      { id: "f1", round: 9, dateISO: "2026-12-12", time: "08:30", opponent: "Rovers" },
+      { id: "f6", round: 13, dateISO: "2027-01-23", time: "08:00", opponent: "Rovers" }
+    ]);
+    for (const event of ["Sunday vs Rovers", "vs Rovers Sunday"]) {
+      const r = findEvent(doc, { event }, T);
+      expect(r.error, event).toBe("There's no game against Rovers on Sun 13 Dec on the team's schedule. Do you mean Round 9 vs Rovers, Sat 12 Dec 8:30am (ref game:f1); Round 13 vs Rovers, Sat 23 Jan 2027 8am (ref game:f6)?");
+    }
+    expect(findEvent(doc, { event: "Saturday vs Rovers" }, T).group.key).toBe("game:f1");
+  });
+});
+
+describe("a weekday short form beside a date it doesn't fall on, with no name beside it", () => {
+  const T = at("2026-12-10");
+  // McKay play Sun Valley on Sat 19 Dec; McKain play on Sun 20 Dec.
+  const doc = () => TEAM([
+    { id: "f2", round: 10, side: "McKay", dateISO: "2026-12-19", time: "08:30", opponent: "Sun Valley" },
+    { id: "f3", round: 10, side: "McKain", dateISO: "2026-12-20", time: "09:30", opponent: "Tigers" }
+  ]);
+  it("asks which day, rather than read \"Sun\" as Sun Valley's", () => {
+    // The first two once took Sun Valley's game on the 19th; the Sunday game may be meant.
+    for (const [event, date] of [["Sat 19 Dec Sun game"], ["19/12 Sun game"], ["Sun game Sat 19 Dec"], ["19/12 Sun morning"], ["the Sun game on Sat 19 Dec"], ["Sun game", "2026-12-19"]]) {
+      for (const kinds of [null, ["game"]]) {
+        const r = findEvent(doc(), { event, date }, { ...T, kinds });
+        expect(r.group, event).toBeUndefined();
+        expect(r.error, event).toBe("19 December 2026 is a Saturday, not a Sunday. Which day is it?");
+      }
+    }
+  });
+  it("a name's word beside it is Sun Valley's game", () => {
+    for (const event of ["Sat 19 Dec vs Sun Valley", "Sat 19 Dec Sun Valley", "Sun Valley Sat 19 Dec", "Sat 19 Dec the Sun Valley game"]) {
+      expect(findEvent(doc(), { event }, { ...T, kinds: ["game"] }).group?.key, event).toBe("game:f2");
+    }
+  });
+});
+
+describe("a ground that shares a club's name, on the day said or after today's has finished", () => {
+  const S1 = { id: "s1", title: "Training", kind: "training", recur: "weekly", weekday: 4, time: "17:30", endTime: "18:30", location: "Oxley Common", startISO: "2026-11-01", untilISO: "2027-01-31" };
+  // McKain play Oxley the club on Sat 9 Jan, at Perry Park.
+  const R11 = [
+    { id: "f4", round: 11, side: "McKay", dateISO: "2027-01-09", time: "08:30", opponent: "Bulls", venue: "Perry Park – Field 1" },
+    { id: "f5", round: 11, side: "McKain", dateISO: "2027-01-09", time: "09:30", opponent: "Oxley", venue: "Perry Park – Field 2" }
+  ];
+  it("says today's has finished and offers the next one, after training", () => {
+    // These once asked Thursday's finished training or Oxley's game, not
+    // saying the training was over and leaving out next Thursday's.
+    for (const event of ["Thursday at Oxley", "Oxley tonight"]) {
+      const r = findEvent(TEAM(R11, [S1]), { event }, at("2026-12-10", "19:30"));
+      expect(r.error, event).toBe("Training, Thu 10 Dec 5:30pm (ref session:s1@2026-12-10) has already finished today. Do you mean today's, or the next one: Training, Thu 17 Dec 5:30pm (ref session:s1@2026-12-17)?");
+    }
+    // With Oxley's game on a Thursday too, it's one more choice in that question.
+    const thu = TEAM([...R11, { id: "ot", dateISO: "2027-01-07", time: "18:00", opponent: "Oxley", venue: "Perry Park" }], [S1]);
+    const r = findEvent(thu, { event: "Thursday at Oxley" }, at("2026-12-10", "19:30"));
+    expect(r.error).toBe("Training, Thu 10 Dec 5:30pm (ref session:s1@2026-12-10) has already finished today. Do you mean today's, the next one: Training, Thu 17 Dec 5:30pm (ref session:s1@2026-12-17), or vs Oxley, Thu 7 Jan 2027 6pm (ref game:ot)? Which one?");
+    expect(refsOf(r)).toEqual(["session:s1@2026-12-10", "session:s1@2026-12-17", "game:ot"]);
+  });
+  it("a day said is the event there that day when the club plays on another weekday", () => {
+    // These once asked about Oxley's Saturday game.
+    for (const event of ["Thursday at Oxley", "Oxley today", "Oxley Thursday"]) {
+      expect(findEvent(TEAM(R11, [S1]), { event }, at("2026-12-10")).group?.key, event).toBe("session:s1@2026-12-10");
+    }
+    // A carnival at Perry Park on Sun 13 Dec; Perry Park Rangers play on Sat 19 Dec.
+    const cup = (dateISO) => TEAM([{ id: "f2", round: 10, dateISO, time: "08:30", opponent: "Perry Park Rangers", venue: "Oxley" }],
+      [{ id: "c1", title: "Summer Cup", kind: "carnival", recur: "once", dateISO: "2026-12-13", time: "08:00", endTime: "13:00", location: "Perry Park" }]);
+    expect(findEvent(cup("2026-12-19"), { event: "Sunday at Perry Park" }, at("2026-12-10")).group.key).toBe("session:c1@2026-12-13");
+    expect(findEvent(cup("2026-12-19"), { event: "Perry Park", date: "2026-12-13" }, at("2026-12-10")).group.key).toBe("session:c1@2026-12-13");
+    // Still asked: no day said, or the club's game on the same weekday.
+    expect(refsOf(findEvent(cup("2026-12-19"), { event: "Perry Park" }, at("2026-12-10")))).toEqual(["session:c1@2026-12-13", "game:f2"]);
+    expect(refsOf(findEvent(cup("2026-12-20"), { event: "Sunday at Perry Park" }, at("2026-12-10")))).toEqual(["session:c1@2026-12-13", "game:f2"]);
+    const thu = TEAM([...R11, { id: "ot", dateISO: "2027-01-07", time: "18:00", opponent: "Oxley", venue: "Perry Park" }], [S1]);
+    expect(refsOf(findEvent(thu, { event: "Thursday at Oxley" }, at("2026-12-10")))).toEqual(["session:s1@2026-12-10", "game:ot"]);
+  });
+});
+
+describe("a weekday short form tied to a name said without its ending", () => {
+  const T = at("2026-12-10");
+  it("asks, rather than take that Sunday's game", () => {
+    // Sun Rovers play Sun 20 Dec; Rovers Blue play this Sunday, 13 Dec.
+    const rovers = TEAM([
+      { id: "f3", round: 10, dateISO: "2026-12-20", time: "09:30", opponent: "Sun Rovers" },
+      { id: "rv", dateISO: "2026-12-13", time: "14:00", opponent: "Rovers Blue" }
+    ]);
+    // Each once took Rovers Blue's game with no question.
+    for (const event of ["the Sun Rover game", "Sun Rover"]) {
+      for (const kinds of [null, ["game"]]) {
+        expect(refsOf(findEvent(rovers, { event }, { ...T, kinds })), event).toEqual(["game:rv", "game:f3"]);
+      }
+    }
+    const valleys = TEAM([
+      { id: "f3", round: 10, dateISO: "2026-12-20", time: "09:30", opponent: "Sun Valley" },
+      { id: "fv", dateISO: "2026-12-13", time: "14:00", opponent: "Fortitude Valley" }
+    ]);
+    for (const event of ["the Sun Val game", "Sun Val"]) {
+      for (const kinds of [null, ["game"]]) {
+        expect(refsOf(findEvent(valleys, { event }, { ...T, kinds })), event).toEqual(["game:fv", "game:f3"]);
+      }
+    }
+    // With nothing else that Sunday, it's Sun Rovers' game.
+    expect(findEvent(TEAM([rovers.fixtures[0]]), { event: "the Sun Rover game" }, { ...T, kinds: ["game"] }).group.key).toBe("game:f3");
+  });
+});
+
+describe("one game of today's pair named, still to come", () => {
+  const PAIR = (more = []) => TEAM([
+    { id: "f4", round: 11, side: "McKay", dateISO: "2027-01-09", time: "08:30", opponent: "Bulls" },
+    { id: "f5", round: 11, side: "McKain", dateISO: "2027-01-09", time: "09:30", opponent: "Hawks" },
+    { id: "f6", round: 13, dateISO: "2027-01-23", time: "08:00", opponent: "Eagles" },
+    ...more
+  ]);
+  const duty = (nowHHMM) => ({ todayISO: "2027-01-09", nowHHMM, kinds: ["game"] });
+  it("is that game for a duty", () => {
+    // Each once asked "Is that the one you mean?" with McKain's game the only choice.
+    for (const event of ["McKain Saturday", "Hawks Saturday", "Saturday McKain"]) {
+      const r = findEvent(PAIR(), { event }, duty("09:00"));
+      expect(r.game?.id, event).toBe("f5");
+    }
+  });
+  it("still asks for a reply, for a later McKain game on a Saturday, or once it has kicked off", () => {
+    // A reply covers the whole round, and McKay's game has kicked off.
+    expect(findEvent(PAIR(), { event: "McKain Saturday" }, at("2027-01-09", "09:00")).error).toBe("Round 11, Sat 9 Jan: McKay vs Bulls 8:30am and McKain vs Hawks 9:30am (ref game:f4) is under way: McKay vs Bulls at 8:30am has kicked off, and McKain vs Hawks at 9:30am is still to come. Is that the one you mean?");
+    const later = PAIR([{ id: "f7", round: 14, side: "McKain", dateISO: "2027-01-30", time: "09:30", opponent: "Lions" }]);
+    expect(refsOf(findEvent(later, { event: "McKain Saturday" }, duty("09:00")))).toEqual(["game:f5", "game:f7"]);
+    expect(findEvent(PAIR(), { event: "McKain Saturday" }, duty("09:45")).error).toBe("Round 11, Sat 9 Jan: McKay vs Bulls 8:30am and McKain vs Hawks 9:30am has already started today: McKain vs Hawks at 9:30am (ref game:f5). Is that the one you mean?");
+  });
+});
+
+describe("a cancelled game is never what has started today", () => {
+  // Round 11's McKay game at 8:30 is cancelled; McKain kick off at 9:30.
+  const PAIR = () => TEAM([
+    { id: "f4", round: 11, side: "McKay", dateISO: "2027-01-09", time: "08:30", opponent: "Bulls", status: "cancelled" },
+    { id: "f5", round: 11, side: "McKain", dateISO: "2027-01-09", time: "09:30", opponent: "Hawks" },
+    { id: "f6", round: 13, dateISO: "2027-01-23", time: "08:00", opponent: "Eagles" }
+  ]);
+  const when = (nowHHMM, kinds) => ({ todayISO: "2027-01-09", nowHHMM, kinds });
+  it("isn't said to have started", () => {
+    // "The 8:30 game" at 9am once said the cancelled game "has already
+    // started today". Nothing has: for a duty it's that game, and set_duty
+    // then says it's cancelled.
+    const duty = findEvent(PAIR(), { event: "the 8:30 game" }, when("09:00", ["game"]));
+    expect(duty.error).toBeUndefined();
+    expect(duty.game.id).toBe("f4");
+    // A reply covers the round, McKain's game too, so that's asked, the 8:30
+    // game named as cancelled (it was once taken with no word about it).
+    const reply = findEvent(PAIR(), { event: "the 8:30 game" }, when("09:00", null));
+    expect(reply.group).toBeUndefined();
+    expect(reply.error).not.toContain("started");
+    expect(reply.error).toBe("McKay vs Bulls at 8:30am today is cancelled. Do you mean today's round (McKain vs Hawks at 9:30am, ref game:f4)?");
+    expect(findEvent(PAIR(), { event: "Saturday" }, when("09:00", ["game"])).group.key).toBe("game:f4");
+  });
+  it("is named as cancelled, and not offered, beside what has started", () => {
+    const r = findEvent(PAIR(), { event: "Saturday" }, when("11:45", ["game"]));
+    expect(r.error).toBe("Round 11, Sat 9 Jan: McKay vs Bulls 8:30am and McKain vs Hawks 9:30am has already started today: McKain vs Hawks at 9:30am (ref game:f5); McKay vs Bulls at 8:30am is cancelled. Do you mean today's, or the next one: Round 13 vs Eagles, Sat 23 Jan 8am (ref game:f6)?");
+    expect(refsOf(r)).toEqual(["game:f5", "game:f6"]);
+    expect(findEvent(PAIR(), { event: "Saturday" }, when("11:45", null)).error).toBe("Round 11, Sat 9 Jan: McKay vs Bulls 8:30am and McKain vs Hawks 9:30am (ref game:f4) has already started today; McKay vs Bulls at 8:30am is cancelled. Do you mean today's, or the next one: Round 13 vs Eagles, Sat 23 Jan 8am (ref game:f6)?");
+  });
+});
+
+describe("today's game at the time said is cancelled, and that time has gone", () => {
+  // Sat 12 Dec: Round 9 vs Rovers at 8:30 is cancelled; Round 10 is at 8:30
+  // on Sat 19 Dec.
+  const SINGLE = () => TEAM([
+    { id: "f1", round: 9, dateISO: "2026-12-12", time: "08:30", opponent: "Rovers", status: "cancelled" },
+    { id: "f2", round: 10, dateISO: "2026-12-19", time: "08:30", opponent: "Lions" }
+  ]);
+  // Sat 9 Jan: McKay's 8:30 game is cancelled, McKain's 9:30 game is on;
+  // Round 13 is at 8:30 on Sat 23 Jan.
+  const PAIR = () => TEAM([
+    { id: "f4", round: 11, side: "McKay", dateISO: "2027-01-09", time: "08:30", opponent: "Bulls", status: "cancelled" },
+    { id: "f5", round: 11, side: "McKain", dateISO: "2027-01-09", time: "09:30", opponent: "Hawks" },
+    { id: "f6", round: 13, dateISO: "2027-01-23", time: "08:30", opponent: "Sun Valley" }
+  ]);
+  it("asks, naming it as cancelled, for one game", async () => {
+    // At 9am this once took next Saturday's 8:30 game, with no word of today's.
+    for (const kinds of [null, ["game"]]) {
+      const r = findEvent(SINGLE(), { event: "the 8:30 game" }, { todayISO: "2026-12-12", nowHHMM: "09:00", kinds });
+      expect(r.group).toBeUndefined();
+      expect(r.error).toBe("Today's game, Round 9 vs Rovers at 8:30am, is cancelled. Do you mean the next one: Round 10 vs Lions, Sat 19 Dec 8:30am (ref game:f2)?");
+      expect(refsOf(r)).toEqual(["game:f2"]);
+    }
+    const { posts, reply } = replyAs(SINGLE(), { todayISO: "2026-12-12", nowHHMM: "09:00" });
+    await expect(reply([{ player: "Sam S.", event: "the 8:30 game", status: "out", reason: "Sick" }])).rejects.toThrow("is cancelled. Do you mean the next one");
+    expect(posts).toEqual([]);
+  });
+  it("asks, naming it as cancelled, for a pair whose other game is still on", async () => {
+    // At 9am this once took today's round (and the reply covered McKain's
+    // game with no word of the cancelled one); at 9:45, Round 13's game.
+    for (const now of ["09:00", "09:45"]) {
+      const reply = findEvent(PAIR(), { event: "the 8:30 game" }, at("2027-01-09", now));
+      expect(reply.group, now).toBeUndefined();
+      expect(reply.error, now).toBe("McKay vs Bulls at 8:30am today is cancelled. Do you mean today's round (McKain vs Hawks at 9:30am, ref game:f4), or the next one: Round 13 vs Sun Valley, Sat 23 Jan 8:30am (ref game:f6)?");
+      expect(refsOf(reply), now).toEqual(["game:f4", "game:f6"]);
+      // For a duty, today's choice is McKain's game, the one still on.
+      const duty = findEvent(PAIR(), { event: "the 8:30 game" }, { todayISO: "2027-01-09", nowHHMM: now, kinds: ["game"] });
+      expect(duty.error, now).toBe("McKay vs Bulls at 8:30am today is cancelled. Do you mean today's McKain vs Hawks at 9:30am (ref game:f5), or the next one: Round 13 vs Sun Valley, Sat 23 Jan 8:30am (ref game:f6)?");
+      expect(refsOf(duty), now).toEqual(["game:f5", "game:f6"]);
+      const { posts, reply: send } = replyAs(PAIR(), { todayISO: "2027-01-09", nowHHMM: now });
+      await expect(send([{ player: "Sam S.", event: "the 8:30 game", status: "out", reason: "Sick" }])).rejects.toThrow("McKay vs Bulls at 8:30am today is cancelled.");
+      expect(posts, now).toEqual([]);
+    }
+    expect(findEvent(PAIR(), { event: "8:30" }, at("2027-01-09", "09:00")).error).toContain("McKay vs Bulls at 8:30am today is cancelled.");
+    // Before 8:30 it's still today's game, as before.
+    expect(findEvent(PAIR(), { event: "the 8:30 game" }, at("2027-01-09", "08:00")).game.id).toBe("f4");
+  });
+});
+
+describe("a carnival named by the time it starts", () => {
+  // Summer Cup on Sun 13 Dec from 8am, its games untimed or at 9 and 10:30;
+  // the Christmas Cup on Sun 20 Dec at 8am; Round 13 at 8am on Sat 23 Jan.
+  const CUP = ({ timed = false, christmas = true } = {}) => TEAM([
+    { id: "k1", dateISO: "2026-12-13", time: timed ? "09:00" : "", opponent: "Ipswich", carnivalId: "c1" },
+    { id: "k2", dateISO: "2026-12-13", time: timed ? "10:30" : "", opponent: "Logan", carnivalId: "c1" },
+    { id: "f6", round: 13, dateISO: "2027-01-23", time: "08:00", opponent: "Sun Valley" },
+    ...(christmas ? [{ id: "k3", dateISO: "2026-12-20", time: "09:00", opponent: "Redlands", carnivalId: "c2" }] : [])
+  ], [
+    { id: "c1", title: "Summer Cup", kind: "carnival", recur: "once", dateISO: "2026-12-13", time: "08:00", endTime: "13:00", location: "Perry Park" },
+    ...(christmas ? [{ id: "c2", title: "Christmas Cup", kind: "carnival", recur: "once", dateISO: "2026-12-20", time: "08:00", endTime: "13:00", location: "Perry Park" }] : [])
+  ]);
+  const begun = "Summer Cup, Sun 13 Dec 8am (ref session:c1@2026-12-13) has already started today.";
+  it("asks about today's once it has begun, rather than take the next event at 8am", () => {
+    // (a), (b): each once took Round 13's 8am game in January.
+    for (const [timed, now] of [[false, "08:30"], [true, "11:00"]]) {
+      for (const [event, kinds] of [["the 8am", null], ["the 8am game", ["game"]]]) {
+        const r = findEvent(CUP({ timed, christmas: false }), { event }, { todayISO: "2026-12-13", nowHHMM: now, kinds });
+        expect(r.error, `${event} ${now}`).toBe(`${begun} Do you mean today's, or the next one: Round 13 vs Sun Valley, Sat 23 Jan 2027 8am (ref game:f6)?`);
+      }
+    }
+  });
+  it("a carnival said with its time is today's, or the next carnival, asked", () => {
+    // (c): each once took the Christmas Cup.
+    for (const [timed, now] of [[false, "08:30"], [false, "09:30"], [true, "11:00"]]) {
+      for (const event of ["the 8am carnival", "8am carnival", "the 8 o'clock carnival"]) {
+        const r = findEvent(CUP({ timed }), { event }, at("2026-12-13", now));
+        expect(r.error, `${event} ${now}`).toBe(`${begun} Do you mean today's, or the next one: Christmas Cup, Sun 20 Dec 8am (ref session:c2@2026-12-20)?`);
+        expect(refsOf(r)).toEqual(["session:c1@2026-12-13", "session:c2@2026-12-20"]);
+      }
+    }
+    // (d): with no other carnival, it once said "There's no carnival at 8am".
+    for (const [timed, now] of [[false, "08:30"], [true, "11:00"]]) {
+      expect(findEvent(CUP({ timed, christmas: false }), { event: "the 8am carnival" }, at("2026-12-13", now)).error, now).toBe(`${begun} Is that the one you mean?`);
+    }
+    // Before its first game kicks off, it's today's carnival.
+    expect(findEvent(CUP({ timed: true }), { event: "the 8am carnival" }, at("2026-12-13", "08:30")).group.key).toBe("session:c1@2026-12-13");
+  });
+  it("\"the carnival\" while today's is on asks, and never writes to next Sunday's", async () => {
+    // Each once took the Christmas Cup: untimed games made today's count as
+    // over from 8:01, timed ones once the last had kicked off.
+    for (const [timed, now] of [[false, "08:30"], [true, "11:00"]]) {
+      for (const event of ["the carnival", "carnival", "the cup"]) {
+        const r = findEvent(CUP({ timed }), { event }, at("2026-12-13", now));
+        expect(r.error, `${event} ${now}`).toBe(`${begun} Do you mean today's, or the next one: Christmas Cup, Sun 20 Dec 8am (ref session:c2@2026-12-20)?`);
+      }
+      const { posts, reply } = replyAs(CUP({ timed }), { todayISO: "2026-12-13", nowHHMM: now });
+      await expect(reply([{ player: "Sam S.", event: "the carnival", status: "out", reason: "Sick" }])).rejects.toThrow(begun);
+      expect(posts).toEqual([]);
+    }
+    // While a game is still to kick off, it's today's.
+    expect(findEvent(CUP({ timed: true }), { event: "the carnival" }, at("2026-12-13", "09:30")).group.key).toBe("session:c1@2026-12-13");
+    // "Next" said, it's the next one.
+    expect(findEvent(CUP({ timed: true }), { event: "the next carnival" }, at("2026-12-13", "11:00")).group.key).toBe("session:c2@2026-12-20");
+  });
+});
+
+describe("a weekday short form at the start of a name that nothing holds", () => {
+  const T = at("2026-12-10");
+  // Fortitude Valley play on Sun 13 Dec; there's no Sun Valley club or ground.
+  const doc = () => TEAM([
+    { id: "fv", dateISO: "2026-12-13", time: "14:00", opponent: "Fortitude Valley", venue: "Perry Park" },
+    { id: "x", dateISO: "2026-12-20", time: "14:00", opponent: "Lions", venue: "Perry Park" }
+  ]);
+  it("asks, offering the game that Sunday, rather than take it", () => {
+    // Each once took Fortitude Valley's game: "Sun" read as Sunday, "Valley" fitting it.
+    for (const kinds of [null, ["game"]]) {
+      for (const event of ["vs Sun Valley", "against Sun Valley", "the game against Sun Valley"]) {
+        const r = findEvent(doc(), { event }, { ...T, kinds });
+        expect(r.group, event).toBeUndefined();
+        expect(r.error, event).toBe("There's no game against Sun Valley on the team's schedule. Do you mean vs Fortitude Valley, Sun 13 Dec 2pm (ref game:fv)?");
+        expect(refsOf(r), event).toEqual(["game:fv"]);
+      }
+      for (const event of ["the Sun Valley game", "Sun Valley"]) {
+        const r = findEvent(doc(), { event }, { ...T, kinds });
+        expect(r.error, event).toMatch(/^There's no (game|event) matching "sun valley" on the team's schedule\. Do you mean vs Fortitude Valley, Sun 13 Dec 2pm \(ref game:fv\)\?$/);
+      }
+    }
+  });
+  it("a weekday said apart from the name, or after it, is the day", () => {
+    for (const event of ["Sun vs Valley", "vs Valley Sunday", "Sunday vs Valley", "vs Valley Sun"]) {
+      expect(findEvent(doc(), { event }, T).group?.key, event).toBe("game:fv");
+    }
+  });
+});
+
+describe("a weekday short form beside a name, with the assistant's date for that weekday", () => {
+  const T = at("2026-12-10");
+  // A game at Sun Valley Oval on Sun 13 Dec; Sun Valley the club on Sat 23 Jan.
+  const doc = () => TEAM([
+    { id: "fw", dateISO: "2026-12-13", time: "14:00", opponent: "Wynnum", venue: "Sun Valley Oval" },
+    { id: "f6", round: 13, dateISO: "2027-01-23", time: "08:00", opponent: "Sun Valley", venue: "Perry Park" }
+  ]);
+  it("still asks which, as it does with no date", () => {
+    // Each once took the game at Sun Valley Oval, dropping the club's.
+    const both = "That could be 2 things: vs Wynnum, Sun 13 Dec 2pm (ref game:fw); Round 13 vs Sun Valley, Sat 23 Jan 2027 8am (ref game:f6). Which one?";
+    for (const date of ["Sunday", "2026-12-13", undefined]) {
+      for (const kinds of [null, ["game"]]) {
+        const r = findEvent(doc(), { event: "Sun Valley", date }, { ...T, kinds });
+        expect(r.group, date).toBeUndefined();
+        expect(r.error, date).toBe(both);
+      }
+    }
+  });
+  it("a day the person wrote themselves in the event is that day", () => {
+    for (const event of ["Sun Valley Sunday", "13/12 Sun Valley"]) {
+      expect(findEvent(doc(), { event }, T).group?.key, event).toBe("game:fw");
+    }
+  });
+});
+
+describe("an event whose own title says \"vs\"", () => {
+  const T = at("2026-12-10");
+  const doc = () => TEAM([{ id: "f1", round: 9, dateISO: "2026-12-12", time: "08:30", opponent: "Rovers", venue: "Perry Park" }], [
+    { id: "ev", title: "Parents vs Kids", kind: "event", recur: "once", dateISO: "2026-12-18", time: "17:00", location: "Perry Park" },
+    { id: "e2", title: "Mums v Dads", kind: "event", recur: "once", dateISO: "2026-12-11", time: "18:00", location: "Perry Park" },
+    { id: "e3", title: "Friendly vs Wynnum", kind: "event", recur: "once", dateISO: "2026-12-15", time: "17:00", location: "Wynnum Park" },
+    { id: "s1", title: "Training", kind: "training", recur: "weekly", weekday: 4, time: "17:30", endTime: "18:30", location: "Oxley Common", startISO: "2026-11-01", untilISO: "2027-01-31" }
+  ]);
+  it("is that event, by its name or the name the tools print", async () => {
+    // Each once asked "There's no game against Kids on the team's schedule".
+    for (const [event, key] of [
+      ["Parents vs Kids", "session:ev@2026-12-18"], ["Parents vs Kids, Fri 18 Dec 5pm", "session:ev@2026-12-18"], ["the Parents vs Kids event", "session:ev@2026-12-18"],
+      ["Mums v Dads", "session:e2@2026-12-11"], ["Mums v Dads, Fri 11 Dec 6pm", "session:e2@2026-12-11"],
+      ["the friendly vs Wynnum", "session:e3@2026-12-15"], ["Friendly vs Wynnum, Tue 15 Dec 5pm", "session:e3@2026-12-15"]
+    ]) {
+      expect(findEvent(doc(), { event }, T).group?.key, event).toBe(key);
+    }
+    const { posts, reply } = replyAs(doc());
+    await reply([{ player: "Sam S.", event: "Parents vs Kids", status: "in" }]);
+    expect(posts.map((p) => `${p.kind}:${p.id}`)).toEqual(["session:ev"]);
+  });
+  it("where a session is held is still never who a game is against", () => {
+    expect(findEvent(doc(), { event: "vs Oxley" }, T).error).toBe("There's no game against Oxley on the team's schedule. Do you mean Training, Thu 10 Dec 5:30pm (ref session:s1@2026-12-10)?");
+  });
+});
+
+describe("a ground said straight after who a game is against", () => {
+  const T = at("2026-12-10");
+  const doc = () => TEAM([
+    { id: "f1", round: 9, dateISO: "2026-12-12", time: "08:30", opponent: "Rovers", venue: "Perry Park – Field 9" },
+    { id: "f2", round: 10, dateISO: "2026-12-19", time: "08:30", opponent: "Lions", venue: "Oxley – Field 1" },
+    { id: "w1", round: 11, dateISO: "2026-12-26", time: "08:30", opponent: "Wolves", venue: "Perry Park – Field 1" }
+  ], [{ id: "s1", title: "Training", kind: "training", recur: "weekly", weekday: 4, time: "17:30", endTime: "18:30", location: "Oxley Common", startISO: "2026-11-01", untilISO: "2027-01-31" }]);
+  it("ends the club's name, and the game there is theirs", () => {
+    // Each once asked "There's no game against Rovers Perry Park".
+    for (const [event, key] of [["vs Rovers Perry Park", "game:f1"], ["vs Rovers Field 9", "game:f1"], ["vs Lions Oxley", "game:f2"], ["vs Wolves Field 1", "game:w1"], ["vs Rovers at Perry Park", "game:f1"]]) {
+      for (const kinds of [null, ["game"]]) expect(findEvent(doc(), { event }, { ...T, kinds }).group?.key, event).toBe(key);
+    }
+  });
+  it("the first word is always the club's, and a ground that isn't theirs still asks", () => {
+    expect(findEvent(doc(), { event: "vs Perry Park" }, T).error).toBe("There's no game against Perry Park on the team's schedule. Do you mean Round 9 vs Rovers, Sat 12 Dec 8:30am (ref game:f1)?");
+    expect(findEvent(doc(), { event: "vs Oxley" }, { ...T, kinds: ["game"] }).error).toBe("There's no game against Oxley on the team's schedule. Do you mean Round 10 vs Lions, Sat 19 Dec 8:30am (ref game:f2)?");
+    expect(findEvent(doc(), { event: "vs Rovers Field 1" }, T).group).toBeUndefined();
+  });
+});
+
+describe("a club's game with no date yet, beside their next dated game", () => {
+  const T = at("2026-12-10");
+  const doc = () => TEAM([
+    { id: "f1", round: 9, dateISO: "2026-12-12", time: "08:30", opponent: "Rovers" },
+    { id: "u3", round: 14, dateISO: "", time: "", opponent: "Rovers" }
+  ]);
+  it("\"vs Rovers\" is Saturday's game, as \"the Rovers game\" is", async () => {
+    // Each once asked between Saturday's game and Round 14's.
+    for (const event of ["vs Rovers", "against Rovers", "next game vs Rovers", "the game against Rovers", "the Rovers game"]) {
+      for (const kinds of [null, ["game"]]) expect(findEvent(doc(), { event }, { ...T, kinds }).group?.key, event).toBe("game:f1");
+    }
+    expect(findEvent(doc(), { event: "Round 14 vs Rovers" }, T).group.key).toBe("game:u3");
+    const { posts, reply } = replyAs(doc());
+    await reply([{ player: "Sam S.", event: "vs Rovers", status: "out", reason: "Away" }]);
+    expect(posts.map((p) => `${p.kind}:${p.id}`)).toEqual(["game:f1"]);
+  });
+  it("once their dated games are past, the one with no date yet is offered too", () => {
+    expect(refsOf(findEvent(doc(), { event: "vs Rovers" }, at("2026-12-13")))).toEqual(["game:f1", "game:u3"]);
+    // "Last" with none begun offers those to come.
+    expect(refsOf(findEvent(doc(), { event: "last game vs Rovers" }, T))).toEqual(["game:f1", "game:u3"]);
+  });
+});
+
+describe("a weekday that starts an event's own title, held on another weekday", () => {
+  const T = at("2026-12-10");
+  const doc = () => TEAM([], [
+    { id: "c1", title: "Saturday Carnival", kind: "carnival", recur: "once", dateISO: "2026-12-13", time: "08:00", endTime: "13:00", location: "Perry Park" },
+    { id: "e1", title: "Friday Night Futsal", kind: "event", recur: "once", dateISO: "2026-12-17", time: "18:00", location: "Perry Park" }
+  ]);
+  it("reads back with its date, and its printed name", () => {
+    // Each once asked "13 December 2026 is a Sunday, not a Saturday".
+    for (const [event, date, key] of [
+      ["Saturday Carnival", "2026-12-13", "session:c1@2026-12-13"], ["Saturday Carnival", "Sunday", "session:c1@2026-12-13"], ["Saturday Carnival, Sun 13 Dec 8am", undefined, "session:c1@2026-12-13"],
+      ["Friday Night Futsal", "2026-12-17", "session:e1@2026-12-17"], ["Friday Night Futsal, Thu 17 Dec 6pm", undefined, "session:e1@2026-12-17"]
+    ]) {
+      expect(findEvent(doc(), { event, date }, T).group?.key, `${event} ${date}`).toBe(key);
+    }
+  });
+  it("still asks when nothing on that day holds the words", () => {
+    expect(findEvent(doc(), { event: "Saturday Carnival", date: "2026-12-17" }, T).error).toBe("17 December 2026 is a Thursday, not a Saturday. Which day is it?");
+    expect(findEvent(doc(), { event: "Sat 19 Dec Sun game" }, T).error).toBe("19 December 2026 is a Saturday, not a Sunday. Which day is it?");
+  });
+});
+
+describe("their games offered, when what was said fits none of them", () => {
+  const T = at("2026-12-10");
+  // Rovers were played in March, April and August; again on Sat 12 Dec.
+  // Round 19 on Sat 19 Dec is against Lions at Rovers Park.
+  const doc = () => TEAM([
+    { id: "r1", round: 2, dateISO: "2026-03-07", time: "08:30", opponent: "Rovers", status: "played" },
+    { id: "r2", round: 6, dateISO: "2026-04-11", time: "08:30", opponent: "Rovers", status: "played" },
+    { id: "r3", round: 12, dateISO: "2026-08-15", time: "08:30", opponent: "Rovers", status: "played" },
+    { id: "r4", round: 18, dateISO: "2026-12-12", time: "08:30", opponent: "Rovers" },
+    { id: "r5", round: 19, dateISO: "2026-12-19", time: "08:30", opponent: "Lions", venue: "Rovers Park" }
+  ]);
+  it("are only the one the words would take, not those played months ago", () => {
+    // Each once listed all five games against Rovers.
+    for (const event of ["Sat 19 Dec vs Rovers", "Round 19 vs Rovers"]) {
+      expect(refsOf(findEvent(doc(), { event }, T)), event).toEqual(["game:r5", "game:r4"]);
+    }
+    expect(findEvent(doc(), { event: "vs Rovers Sunday" }, T).error).toBe("There's no game against Rovers on Sun 13 Dec on the team's schedule. Do you mean Round 18 vs Rovers, Sat 12 Dec 8:30am (ref game:r4)?");
+  });
+});
+
+describe("a time said with who a game is against, when their game has no date yet", () => {
+  const T = at("2026-12-10");
+  // Round 12 has no date: McKay play Oxley, McKain play Eagles.
+  const doc = () => TEAM([
+    { id: "f1", round: 9, dateISO: "2026-12-12", time: "08:30", opponent: "Rovers", venue: "Perry Park" },
+    { id: "u1", round: 12, side: "McKay", dateISO: "", time: "", opponent: "Oxley" },
+    { id: "u2", round: 12, side: "McKain", dateISO: "", time: "", opponent: "Eagles" }
+  ]);
+  it("offers only the game against them, for a duty too", () => {
+    // For a duty this once offered McKain vs Eagles as well.
+    for (const event of ["the 8:30 game vs Oxley", "the 10am game vs Oxley"]) {
+      for (const kinds of [null, ["game"]]) {
+        const r = findEvent(doc(), { event }, { ...T, kinds });
+        expect(r.error, event).toMatch(/^There's no game against Oxley at .+ on the team's schedule\. Do you mean Round 12, McKay vs Oxley, date to be confirmed \(ref game:u1\)\?$/);
+        expect(refsOf(r), event).toEqual(["game:u1"]);
+      }
+    }
+  });
+});
+
+describe("today's only event is cancelled", () => {
+  const ONE = () => TEAM([
+    { id: "a", round: 9, dateISO: "2026-12-12", time: "08:30", opponent: "Rovers", status: "cancelled" },
+    { id: "b", round: 10, dateISO: "2026-12-19", time: "08:30", opponent: "Lions" }
+  ]);
+  const BOTH = () => TEAM([
+    { id: "g1", round: 11, side: "McKay", dateISO: "2026-12-12", time: "08:30", opponent: "Bulls", status: "cancelled" },
+    { id: "g2", round: 11, side: "McKain", dateISO: "2026-12-12", time: "09:30", opponent: "Hawks", status: "cancelled" },
+    { id: "g4", round: 12, side: "McKay", dateISO: "2026-12-19", time: "08:30", opponent: "Lions" },
+    { id: "g5", round: 12, side: "McKain", dateISO: "2026-12-19", time: "09:30", opponent: "Tigers" }
+  ]);
+  it("says so, never that it has started, and offers the next one", () => {
+    // These once said it "has already started today" as well as cancelled.
+    for (const event of ["Saturday", "Saturday's game"]) {
+      for (const kinds of [null, ["game"]]) {
+        const r = findEvent(ONE(), { event }, { todayISO: "2026-12-12", nowHHMM: "09:00", kinds });
+        expect(r.error, event).toBe("Today's game, Round 9 vs Rovers at 8:30am, is cancelled. Do you mean the next one: Round 10 vs Lions, Sat 19 Dec 8:30am (ref game:b)?");
+        expect(refsOf(r), event).toEqual(["game:b"]);
+      }
+    }
+    // For a duty, "today's" was once offered with no ref to send back.
+    const pair = findEvent(BOTH(), { event: "Saturday" }, { todayISO: "2026-12-12", nowHHMM: "10:00", kinds: ["game"] });
+    expect(pair.error).toBe("Today's games, Round 11: McKay vs Bulls at 8:30am and McKain vs Hawks at 9:30am, are cancelled. Do you mean the next one: Round 12, McKay vs Lions, Sat 19 Dec 8:30am (ref game:g4); Round 12, McKain vs Tigers, Sat 19 Dec 9:30am (ref game:g5)?");
+    expect(pair.error).not.toContain("started");
+    expect(refsOf(pair)).toEqual(["game:g4", "game:g5"]);
+  });
+});
+
+describe("a title that only holds a club's name is not a game against them", () => {
+  const T = at("2026-12-10");
+  const R9 = { id: "f1", round: 9, dateISO: "2026-12-12", time: "08:30", opponent: "Rovers", venue: "Perry Park" };
+  const R10 = { id: "f2", round: 10, dateISO: "2026-12-19", time: "08:30", opponent: "Lions", venue: "Oxley" };
+  const R14 = { id: "fw", round: 14, dateISO: "2027-01-30", time: "08:00", opponent: "Wynnum", venue: "Wynnum Park" };
+  const once = (id, title, kind, dateISO, time, location = "Perry Park") => ({ id, title, kind, recur: "once", dateISO, time, location });
+  it("asks, or takes the game, and never writes to the session", async () => {
+    // Each once took the session before the game with no question.
+    const joint = () => TEAM([R9], [once("j1", "Joint training with Rovers", "training", "2026-12-11", "17:00")]);
+    for (const event of ["vs Rovers", "against Rovers", "playing Rovers"]) {
+      const r = findEvent(joint(), { event }, T);
+      expect(r.group, event).toBeUndefined();
+      expect(refsOf(r), event).toEqual(["session:j1@2026-12-11", "game:f1"]);
+      expect(findEvent(joint(), { event }, { ...T, kinds: ["game"] }).group?.key, event).toBe("game:f1");
+    }
+    const { posts, reply } = replyAs(joint());
+    await expect(reply([{ player: "Sam S.", event: "vs Rovers", status: "out", reason: "Away" }])).rejects.toThrow("That could be 2 things: Joint training with Rovers, Fri 11 Dec 5pm (ref session:j1@2026-12-11); Round 9 vs Rovers, Sat 12 Dec 8:30am (ref game:f1).");
+    expect(posts).toEqual([]);
+    const bbq = () => TEAM([R10], [once("bbq", "Lions Club Christmas BBQ", "event", "2026-12-18", "18:00")]);
+    for (const event of ["vs Lions", "against Lions"]) {
+      expect(refsOf(findEvent(bbq(), { event }, T)), event).toEqual(["session:bbq@2026-12-18", "game:f2"]);
+    }
+    // A carnival with no games yet, named after the club.
+    const cup = () => TEAM([R14], [once("wc", "Wynnum Cup", "carnival", "2026-12-20", "08:00", "Wynnum Park")]);
+    for (const [event, clock] of [["vs Wynnum", T], ["against Wynnum", T], ["against Wynnum", at("2026-12-20", "07:30")]]) {
+      const r = findEvent(cup(), { event }, clock);
+      expect(r.group, event).toBeUndefined();
+      expect(refsOf(r), event).toEqual(["session:wc@2026-12-20", "game:fw"]);
+    }
+  });
+  it("a day said is the game against them that day, beside an event named after them", () => {
+    // These once asked "Sat 12 Dec has 2 things on", the Rovers family BBQ too.
+    const doc = () => TEAM([R9], [once("so", "Rovers family BBQ", "event", "2026-12-12", "11:00")]);
+    for (const event of ["Saturday vs Rovers", "vs Rovers on Saturday"]) expect(findEvent(doc(), { event }, T).group?.key, event).toBe("game:f1");
+    // At 10:45 on the day, with the game played and the BBQ at 11, it asks
+    // (it once took the BBQ).
+    expect(refsOf(findEvent(doc(), { event: "vs Rovers" }, at("2026-12-12", "10:45")))).toEqual(["session:so@2026-12-12", "game:f1"]);
+  });
+  it("a title that says who after \"vs\" is still against them", () => {
+    const doc = TEAM([R9], [once("ev", "Parents vs Kids", "event", "2026-12-18", "17:00"), once("e2", "Mums v Dads", "event", "2026-12-11", "18:00"), once("e3", "Friendly vs Wynnum", "event", "2026-12-15", "17:00")]);
+    for (const [event, key] of [["vs Kids", "session:ev@2026-12-18"], ["vs Dads", "session:e2@2026-12-11"], ["vs Wynnum", "session:e3@2026-12-15"]]) {
+      expect(findEvent(doc, { event }, T).group?.key, event).toBe(key);
+    }
+  });
+});
+
+describe("a carnival named after a club, whose game is against another", () => {
+  const T = at("2026-12-10");
+  // The Wynnum Cup on Sun 20 Dec, its one game against Bayside; Round 14
+  // against Wynnum on Sat 30 Jan.
+  const doc = () => TEAM([
+    { id: "w1", dateISO: "2026-12-20", time: "09:00", opponent: "Bayside", carnivalId: "wc" },
+    { id: "fw", round: 14, dateISO: "2027-01-30", time: "08:00", opponent: "Wynnum", venue: "Wynnum Park" }
+  ], [{ id: "wc", title: "Wynnum Cup", kind: "carnival", recur: "once", dateISO: "2026-12-20", time: "08:00", endTime: "13:00", location: "Wynnum Park" }]);
+  it("asks, for a reply or a duty, and never takes the carnival's game", async () => {
+    // Each once took the Wynnum Cup, and a duty its game against Bayside.
+    for (const event of ["vs Wynnum", "against Wynnum", "the game vs Wynnum", "playing Wynnum"]) {
+      for (const kinds of [null, ["game"]]) {
+        const r = findEvent(doc(), { event }, { ...T, kinds });
+        expect(r.group, event).toBeUndefined();
+        expect(refsOf(r), event).toEqual(["session:wc@2026-12-20", "game:fw"]);
+      }
+    }
+    const { posts, reply } = replyAs(doc());
+    await expect(reply([{ player: "Sam S.", event: "vs Wynnum", status: "out", reason: "Away" }])).rejects.toThrow("Round 14 vs Wynnum, Sat 30 Jan 2027 8am (ref game:fw)");
+    expect(posts).toEqual([]);
+    // Named by its own name, it's the carnival.
+    expect(findEvent(doc(), { event: "the Wynnum Cup" }, T).group.key).toBe("session:wc@2026-12-20");
+  });
+});
+
+describe("a club's game put off with no date yet, from an earlier round than their next dated one", () => {
+  const T = at("2026-12-10");
+  // Round 12 against Rovers waits for a new date; Round 20 against them is in March.
+  const doc = (round = 12, comp = "") => TEAM([
+    { id: "r12", round, dateISO: "", time: "", opponent: "Rovers", ...(comp ? { comp, compName: "Winterfest" } : {}) },
+    { id: "r13", round: 13, dateISO: "2026-12-12", time: "08:30", opponent: "Lions" },
+    { id: "r20", round: 20, dateISO: "2027-03-06", time: "08:30", opponent: "Rovers" }
+  ]);
+  it("asks which, rather than take the game in March", async () => {
+    // Each once took Round 20 with no question.
+    for (const event of ["vs Rovers", "against Rovers", "the game vs Rovers", "next game vs Rovers"]) {
+      for (const kinds of [null, ["game"]]) {
+        const r = findEvent(doc(), { event }, { ...T, kinds });
+        expect(r.group, event).toBeUndefined();
+        expect(r.error, event).toBe("That could be 2 things: Round 20 vs Rovers, Sat 6 Mar 2027 8:30am (ref game:r20); Round 12 vs Rovers, date to be confirmed (ref game:r12). Which one?");
+      }
+    }
+    const { posts, reply } = replyAs(doc());
+    await expect(reply([{ player: "Sam S.", event: "vs Rovers", status: "out", reason: "Away" }])).rejects.toThrow("That could be 2 things");
+    expect(posts).toEqual([]);
+    // Another draw's round says nothing about which comes first.
+    expect(refsOf(findEvent(doc(22, "wf"), { event: "vs Rovers" }, T))).toEqual(["game:r20", "game:r12"]);
+  });
+  it("a later round of the same draw with no date yet is left out", () => {
+    expect(findEvent(doc(22), { event: "vs Rovers" }, T).group.key).toBe("game:r20");
+    // Its round or the date said, it's that game.
+    expect(findEvent(doc(), { event: "Round 12 vs Rovers" }, T).group.key).toBe("game:r12");
+    expect(findEvent(doc(), { event: "vs Rovers", date: "2027-03-06" }, T).group.key).toBe("game:r20");
+  });
+});
+
+describe("a short weekday form before a word that starts one of the event's names", () => {
+  const T = at("2026-12-10");
+  // Round 9 against Rovers on Sat 12 Dec at Perry Park; the Summer Cup on
+  // Sun 13 Dec; the Junior Cup game against Redlands on Wed 16 Dec; McKay
+  // against Lions on Sat 19 Dec; Sunnybank at 2pm on Sun 13 Dec too.
+  const doc = () => TEAM([
+    { id: "f1", round: 9, dateISO: "2026-12-12", time: "08:30", opponent: "Rovers", venue: "Perry Park – Field 9" },
+    { id: "k1", dateISO: "2026-12-13", time: "09:00", opponent: "Ipswich", carnivalId: "c1" },
+    { id: "k2", dateISO: "2026-12-13", time: "10:30", opponent: "Logan", carnivalId: "c1" },
+    { id: "fc", dateISO: "2026-12-16", time: "18:00", opponent: "Redlands", venue: "Perry Park", comp: "jc", compName: "Junior Cup" },
+    { id: "f2", round: 10, side: "McKay", dateISO: "2026-12-19", time: "08:30", opponent: "Lions", venue: "Oxley – Field 1" },
+    { id: "sb", dateISO: "2026-12-13", time: "14:00", opponent: "Sunnybank", venue: "Perry Park" }
+  ], [{ id: "c1", title: "Summer Cup", kind: "carnival", recur: "once", dateISO: "2026-12-13", time: "08:00", endTime: "13:00", location: "Perry Park" }]);
+  it("is that event, as the weekday names its day", async () => {
+    // Each once asked "There's no game matching \"sat rovers\"", offering the one game meant.
+    for (const [event, date, key] of [
+      ["Sat Rovers game"], ["the Sat Rovers game"], ["Sat Rovers"], ["Sat Rovers game", "2026-12-12"], ["Sat Rovers game", "Saturday"], ["Sat Rovers game 8:30"], ["Sat Perry Park game"],
+      ["the Wed cup game", undefined, "game:fc"], ["Wed Junior Cup game", undefined, "game:fc"], ["Wed Redlands", undefined, "game:fc"],
+      ["Sun Summer Cup", undefined, "session:c1@2026-12-13"], ["Sun Ipswich game", undefined, "session:c1@2026-12-13"],
+      ["Sat McKay game", "2026-12-19", "game:f2"], ["Sun Sunnybank game", undefined, "game:sb"]
+    ]) {
+      for (const kinds of [null, ["game"]]) expect(findEvent(doc(), { event, date }, { ...T, kinds }).group?.key, `${event} ${date}`).toBe(key || "game:f1");
+    }
+    expect(findEvent(doc(), { event: "Sun Ipswich game" }, { ...T, kinds: ["game"] }).game.id).toBe("k1");
+    expect(findEvent(doc(), { event: "Sat Lions" }, at("2026-12-13", "19:30")).group.key).toBe("game:f2");
+    const { posts, reply } = replyAs(doc());
+    await reply([{ player: "Sam S.", event: "Sat Rovers game", status: "out", reason: "Away" }]);
+    expect(posts.map((p) => `${p.kind}:${p.id}`)).toEqual(["game:f1"]);
+  });
+  it("still asks when the rest is inside another club's or ground's name", () => {
+    // Fortitude Valley that Sunday, or a game at Fortitude Valley Oval.
+    const valley = (opponent, venue) => TEAM([{ id: "fv", dateISO: "2026-12-13", time: "14:00", opponent, venue }]);
+    for (const d of [valley("Fortitude Valley", "Perry Park"), valley("Wynnum", "Fortitude Valley Oval")]) {
+      for (const event of ["vs Sun Valley", "the Sun Valley game", "Sun Valley"]) {
+        const r = findEvent(d, { event }, T);
+        expect(r.group, event).toBeUndefined();
+        expect(refsOf(r), event).toEqual(["game:fv"]);
+      }
+    }
+    // And inside another event's title: the Gold Coast Cup for "the Sun Coast Cup".
+    const gold = TEAM([], [{ id: "gc", title: "Gold Coast Cup", kind: "carnival", recur: "once", dateISO: "2026-12-13", time: "08:00", location: "Perry Park" }]);
+    expect(findEvent(gold, { event: "the Sun Coast Cup" }, T).error).toBe("There's no event matching \"sun coast\" on the team's schedule. Do you mean Gold Coast Cup, Sun 13 Dec 8am (ref session:gc@2026-12-13)?");
+    expect(findEvent(gold, { event: "the Sun cup" }, T).group.key).toBe("session:gc@2026-12-13");
   });
 });
