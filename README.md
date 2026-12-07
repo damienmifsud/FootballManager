@@ -1080,9 +1080,11 @@ The super admin sees the ID on the Team step. Changing a team's age group with E
 changes how it plays too, unless its coach has set a format of their own.
 
 Re-creating a team that was removed with its data kept brings that data back, and the
-page says so. A long name, or one whose ID is another name's with a number on the end
-(`U9 Blue 2` and a `U9 Blue` kept at `u9-blue-2`), brings it back only when the kept
-data has the same name; otherwise the new team takes a numbered ID, as above. The kept team takes the name, age group and season
+page says so. A team given a numbered ID comes back for the name it was set up under,
+whatever its coach has called it since, and never for the name its ID makes: `U9 Blue 2`
+doesn't bring back a `U9 Blue` kept at `u9-blue-2` (renamed `U9 Blue 2` in the setup, it
+becomes that name's). A long name brings back only kept data with the same name.
+Otherwise the new team takes a numbered ID, as above. The kept team takes the name, age group and season
 given on the Team step; the staff, players, training and extras entered in the other
 steps are not used, and the page says that too. Brought back by a club admin, Suggest is
 off until the site's owner turns it on again.
@@ -1364,8 +1366,7 @@ naming the fields it found, the link is still kept, and the super admin can past
 request by hand as below. A club admin is told only that the link will be kept when the
 team is saved, to try **Read link** again later or ask whoever runs the site, and that
 the team list shows **Draw not connected** until then; the link is kept with no request,
-so it does. A saved link read again while Dribl can't be reached keeps the draw it had,
-and says so. A Dribl or Majestri link pasted into the main
+so it does. A saved link that can't be read again keeps the draw it had, and says so. A Dribl or Majestri link pasted into the main
 league's row is moved to a competition row of its own and read there.
 
 #### A competition whose draw is on Dribl

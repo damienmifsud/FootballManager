@@ -254,16 +254,18 @@ export const DRIBL_IN_SEASON = `The main league's games come from Squadi. A draw
 export const MOVED_TO_COMPETITION = (site) => `That's a draw on ${site}, so it has been added under Other competitions. The main league's draw is read from Squadi.`;
 // A draw the club admin's link couldn't connect: said without the workings.
 export const DRIBL_KEPT = "The link will be kept when you save, so families can open the draw, but its games can't be read from it yet. Try Read link again later, or ask whoever runs this site to connect it: the team list shows Draw not connected until then.";
-// The same link read again when Dribl couldn't be reached: the draw saved stays.
-export const DRIBL_NOT_REREAD = "Dribl couldn't be reached just now, so the link wasn't read again. The draw already connected stays as it was, and its games still come in.";
+// The same link read again without success: the draw saved stays.
+export const DRIBL_NOT_REREAD = "The link couldn't be read again just now. The draw already connected stays as it was, and its games still come in.";
 // A link to a draw's page that nothing has been read from yet.
 export const LINK_UNREAD = "No games come in from this link until it is read. Press Read link.";
 // The main league's scores are the coaches' to enter (app/api/sync/route.js).
 export const LEAGUE_SCORES = "The main league's scores are entered by the team's coaches. Another competition can take its scores from its draw, under its More options.";
 // A draw connected by its IDs (entered by hand) with no link to show.
 export const HAND_CONNECTED = "Connected to its draw.";
-// The same, when a team has no Squadi link to read.
+// The same, when a team has no Squadi link to read: for the site's owner,
+// who can also enter its IDs, and for a club admin, who can't.
 export const TWO_TEAMS_NO_DRAW = "With two teams in the main league, each one needs its draw: its team's Squadi fixtures link, read, or its competition ID, division ID and team ID.";
+export const TWO_TEAMS_NO_LINK = "With two teams in the main league, each one needs its team's Squadi fixtures link, read: paste it into each, or remove one.";
 export const TWO_TEAMS_UNREAD = "With two teams in the main league, each one's link has to be read before saving: press Read link on each, or remove one.";
 // What driblCheck finds, as a club admin can act on it.
 export const SCORES_UNREAD = "Scores can't be read from this draw yet, so the coaches enter them by hand.";
@@ -843,7 +845,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
       const bad = labels.some((l) => !l) ? "Give each Squadi team a label, like McKay and McKain."
         : labels[0].toLowerCase() === labels[1].toLowerCase() ? "The two Squadi team labels must be different."
         // A pair is two draws: each needs its IDs, which reading its link fills in.
-        : !rows.every(leagueReady) ? (rows.filter((r) => !leagueReady(r)).every((r) => onSquadi(r.link)) ? TWO_TEAMS_UNREAD : TWO_TEAMS_NO_DRAW)
+        : !rows.every(leagueReady) ? (rows.filter((r) => !leagueReady(r)).every((r) => onSquadi(r.link)) ? TWO_TEAMS_UNREAD : superAdmin ? TWO_TEAMS_NO_DRAW : TWO_TEAMS_NO_LINK)
         : "";
       if (bad) { fail(bad, "fixtures"); return; }
     }

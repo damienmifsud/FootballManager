@@ -116,12 +116,13 @@ function moveAgeGroup(teamDoc, to, alsoWas = []) {
 // two names can come to the same one: when the team already set up there,
 // or the kept document, is another name's (one that differs only after the
 // cut, or a team renamed since), the new team takes the next free ID with a
-// number on the end ("-2"), and its document is marked so (`numberedId`). A
-// name short enough not to be cut brings back whatever was kept under its
-// ID, as it always has (its coach may have renamed it), unless that document
-// was put there with a number on another name's ID: "U9 Blue 2" never brings
-// back the "U9 Blue" kept at u9-blue-2. An ID the super admin chose
-// (`explicit`) is taken as it is, or refused.
+// number on the end ("-2"), and its document records the name's ID it was
+// placed for (`numberedFor`). A name short enough not to be cut brings back
+// whatever was kept under its ID, as it always has (its coach may have
+// renamed it), unless that document was placed there for another name:
+// "U9 Blue 2" never brings back the "U9 Blue" kept at u9-blue-2, while "U9
+// Blue" does, whatever its coach has called it since. An ID the super admin
+// chose (`explicit`) is taken as it is, or refused.
 const numberedBase = (slug) => (slug.length > 37 ? slug.slice(0, 37).replace(/-+$/, "") : slug);
 async function placeTeam(name, slug, explicit) {
   const whole = wholeSlug(name);
@@ -131,7 +132,8 @@ async function placeTeam(name, slug, explicit) {
     const taken = teams.find((t) => t.slug === id);
     if (taken) return explicit || sameName(taken.name) ? { taken } : null;
     const doc = await getData(id).catch(() => null);
-    const ours = first && whole === id && doc?.team?.numberedId !== true;
+    const placedFor = doc?.team?.numberedFor;
+    const ours = placedFor ? placedFor === whole : first && whole === id;
     if (!doc || explicit || ours || sameName(doc?.team?.name)) return { slug: id };
     return null;
   };
@@ -313,8 +315,8 @@ export async function POST(req) {
     await setData(slug, {
       team: {
         name: team.name, ageGroup: team.ageGroup || "",
-        // Its ID is another name's with a number on the end (placeTeam).
-        ...(!explicit && slug !== asked ? { numberedId: true } : {}),
+        // Its ID is another name's with a number on the end: placed for this one (placeTeam).
+        ...(!explicit && slug !== asked ? { numberedFor: wholeSlug(name) } : {}),
         division: String(body.division || "").trim().slice(0, 80),
         whatsapp: String(body.whatsapp || "").trim().slice(0, 200),
         season: sanitizeSeason(body.season),
@@ -397,7 +399,11 @@ export async function PATCH(req) {
       // showing (for an age group, the registry's, or the document's when the
       // registry has none, as GET shows it): saving something else never
       // undoes a coach's change. An age group left unset is not written.
-      if (body.name != null && next.name !== current.name) teamDoc.name = next.name;
+      if (body.name != null && next.name !== current.name) {
+        teamDoc.name = next.name;
+        // Renamed to the name its own ID makes, it is that name's from now on (placeTeam).
+        if (wholeSlug(next.name) === slug) delete teamDoc.numberedFor;
+      }
       const shownAge = current.ageGroup || teamDoc.ageGroup || "";
       if (body.ageGroup != null && next.ageGroup && next.ageGroup !== shownAge) moveAgeGroup(teamDoc, next.ageGroup, [current.ageGroup]);
       if (body.division != null) teamDoc.division = String(body.division).trim().slice(0, 80);

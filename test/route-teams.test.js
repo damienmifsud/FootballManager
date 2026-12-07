@@ -528,26 +528,27 @@ describe("POST — where a new team goes", () => {
     expect(res).toMatchObject({ restored: true, team: { slug: "u9-blue" } });
   });
 
-  it("a team put at another name's ID with a number on the end is marked so, and is never brought back for a name that makes that ID", async () => {
-    // "U9 Blue" is placed at u9-blue-2 (u9-blue being a renamed team's): its document says so.
+  it("a team put at another name's ID with a number on the end says whose it is: never brought back for a name that makes that ID, always for its own", async () => {
+    // "U9 Blue" is placed at u9-blue-2 (u9-blue being a renamed team's): its document says for whom.
     getStoredTeams.mockResolvedValue([{ slug: "u9-blue", name: "U9 Sharks", password: "code-s", calendarKey: "key-s" }]);
     const { POST: first } = await asAdmin();
     await first(fakeRequest({ body: { name: "U9 Blue" } }));
     expect(setData.mock.calls.at(-1)[0]).toBe("u9-blue-2");
-    expect(setData.mock.calls.at(-1)[1].team.numberedId).toBe(true);
+    expect(setData.mock.calls.at(-1)[1].team.numberedFor).toBe("u9-blue");
     setData.mockClear();
-    // Then removed with its data kept, and renamed by its coach before that, even.
+    // Then renamed by its coach, and removed with its data kept.
     getStoredTeams.mockResolvedValue([{ slug: "u9-blue", name: "U9 Sharks", password: "code-s", calendarKey: "key-s" }]);
-    getData.mockImplementation(async (slug) => (slug === "u9-blue-2" ? { team: { name: "U9 Blue", numberedId: true }, players: [{ id: "p1", parentEmails: ["mum@x.com"] }] } : null));
+    getData.mockImplementation(async (slug) => (slug === "u9-blue-2" ? { team: { name: "U9 Blue Sharks", numberedFor: "u9-blue" }, players: [{ id: "p1", parentEmails: ["mum@x.com"] }] } : null));
     const { POST } = await asAdmin();
     const other = await (await POST(fakeRequest({ body: { name: "U9 Blue 2" } }))).json();
     expect(other).not.toHaveProperty("restored");
     expect(other.team.slug).toBe("u9-blue-2-2");
     expect(setData.mock.calls.at(-1)[1].players).toEqual([]);
-    // Its own name brings it back.
+    // The name it was placed for brings it back, whatever its coach called it since.
     getStoredTeams.mockResolvedValue([{ slug: "u9-blue", name: "U9 Sharks", password: "code-s", calendarKey: "key-s" }]);
     const own = await (await POST(fakeRequest({ body: { name: "U9 Blue" } }))).json();
     expect(own).toMatchObject({ restored: true, team: { slug: "u9-blue-2" } });
+    expect(setData.mock.calls.at(-1)[1].players).toEqual([{ id: "p1", parentEmails: ["mum@x.com"] }]);
     // A team kept at its own name's ID is still that name's, whatever its coach renamed it.
     getStoredTeams.mockResolvedValue([]);
     getData.mockImplementation(async (slug) => (slug === "tigers-2025" ? { team: { name: "Tigers" }, players: [{ id: "p2" }] } : null));
@@ -558,7 +559,22 @@ describe("POST — where a new team goes", () => {
   it("a team at the ID its own name makes isn't marked", async () => {
     const { POST } = await asAdmin();
     await POST(fakeRequest({ body: { name: "U9 Blue" } }));
-    expect(setData.mock.calls.at(-1)[1].team).not.toHaveProperty("numberedId");
+    expect(setData.mock.calls.at(-1)[1].team).not.toHaveProperty("numberedFor");
+  });
+
+  it("a numbered team renamed in the setup to the name its ID makes is that name's from then on", async () => {
+    getStoredTeams.mockResolvedValue([{ slug: "u9-blue-2", name: "U9 Blue", password: "code-b", calendarKey: "key-b" }]);
+    getData.mockResolvedValue({ team: { name: "U9 Blue", numberedFor: "u9-blue" }, players: [] });
+    const { PATCH } = await asAdmin();
+    await PATCH(fakeRequest({ body: { slug: "u9-blue-2", name: "U9 Blue Rockets" } }));
+    expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "U9 Blue Rockets", numberedFor: "u9-blue" });
+    await PATCH(fakeRequest({ body: { slug: "u9-blue-2", name: "U9 Blue 2" } }));
+    expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "U9 Blue 2" });
+    // Kept after a coach's rename, "U9 Blue 2" brings it back.
+    getStoredTeams.mockResolvedValue([]);
+    getData.mockImplementation(async (slug) => (slug === "u9-blue-2" ? { team: { name: "Blue Sharks" }, players: [{ id: "p1" }] } : null));
+    const { POST } = await asAdmin();
+    expect(await (await POST(fakeRequest({ body: { name: "U9 Blue 2" } }))).json()).toMatchObject({ restored: true, team: { slug: "u9-blue-2" } });
   });
 });
 
