@@ -68,7 +68,9 @@ describe("clientStorage get", () => {
     releaseSync();
     await vi.waitFor(() => expect(order).toEqual(["squadi asked", "squadi answered", "dribl"]));
     // The quiet sync: never forced, so the server's 15-minute throttle decides.
-    expect(syncDribl).toHaveBeenCalledWith();
+    // (It names the page the read was for, here none given.)
+    expect(syncDribl).toHaveBeenCalledTimes(1);
+    expect(syncDribl.mock.calls[0][0]).toEqual({ named: undefined });
   });
 
   it("a Squadi sync that cannot be reached does not stop the Dribl one, and nothing is thrown", async () => {
@@ -130,6 +132,18 @@ describe("clientStorage: the page's own team", () => {
     for (const c of calls) expect(named(c), c[0]).toMatchObject({ "X-Page-Team": "u9-white", "X-Page-Role": "coach" });
     const save = calls.find((c) => c[1]?.method === "POST");
     expect(named(save)["Content-Type"]).toBe("application/json");
+  });
+
+  it("headers a page gives for itself are named over the page view as it is by then: the read, its syncs and the save", async () => {
+    pageView.setPageView({ team: "a", role: "parent" }); // the page open by now: another team's, in another hat
+    const own = pageView.headersFor({ team: "b", role: "coach" }); // the hub's, for B, as it was opened
+    await storage.get("k", true, own);
+    await storage.set("k", "{}", true, own);
+    await tick();
+    const calls = global.fetch.mock.calls;
+    expect(calls.map((c) => c[0])).toEqual(expect.arrayContaining(["/api/data", "/api/sync?ifStale=1"]));
+    for (const c of calls) expect(named(c), c[0]).toMatchObject({ "X-Page-Team": "b", "X-Page-Role": "coach" });
+    expect(syncDribl).toHaveBeenCalledWith({ named: own });
   });
 
   it("names nothing on a page that set no view, as before", async () => {

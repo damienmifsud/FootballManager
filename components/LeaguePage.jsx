@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
 import { AdminPage } from "@/components/AdminShell";
 import { syncDribl } from "@/lib/driblSync";
-import { setPageView, clearPageView, apiFetch } from "@/lib/pageView";
+import { setPageView, clearPageView, apiFetch, headersFor } from "@/lib/pageView";
 
 // FQ Metro Region organisation key (from footballqueensland.com.au's own embeds).
 const FQ_METRO_ORG = "b0e92958-980b-4da0-9ec9-a9c2597b06f0";
@@ -71,12 +71,15 @@ function whereOf(d) {
 // in that hat, or are refused, whatever another tab has chosen since. It's
 // set as the page commits (lib/pageView.js), in a layout effect, so before
 // any of the page's own effects ask for anything; leaving clears it, but
-// never the view of the page that replaces this one.
+// never the view of the page that replaces this one. Its requests also name
+// it themselves (named), as one can go after it has been left (the sync's
+// Dribl half, which waits on the Squadi half, say).
 export default function LeaguePage({ view } = {}) {
   useLayoutEffect(() => {
     const mine = setPageView(view);
     return () => clearPageView(mine);
   }, [view]);
+  const [named] = useState(() => (view ? headersFor(view) : undefined));
   const [me, setMe] = useState(null); // /api/me: { mode, role, teamName, ... }
   const [meReady, setMeReady] = useState(false); // /api/me has answered, whatever it said
   const [cfg, setCfg] = useState(EMPTY_CFG);
@@ -107,12 +110,12 @@ export default function LeaguePage({ view } = {}) {
     setSyncMsg("Syncing…");
     let j = null, squadiError = "";
     try {
-      const res = await apiFetch("/api/sync", { cache: "no-store" });
+      const res = await apiFetch("/api/sync", { cache: "no-store" }, named);
       const body = await res.json();
       if (res.ok && body.ok) j = body; else squadiError = String(body.error || res.status);
     } catch (e) { squadiError = e.message; }
     let dribl;
-    try { dribl = await syncDribl({ force: true }); }
+    try { dribl = await syncDribl({ force: true, named }); }
     catch (e) { dribl = { changes: [], failed: [{ name: "Dribl", error: e.message }], synced: 0 }; }
     // With no draw on Dribl, a sync that failed reads as it always has.
     if (squadiError && dribl.skipped) { setSyncMsg("Sync failed: " + squadiError); return; }
@@ -141,7 +144,7 @@ export default function LeaguePage({ view } = {}) {
   useEffect(() => {
     let cancelled = false;
     // Who am I (mode, worn hat, team name) alongside the team's league set-up.
-    apiFetch("/api/me", { cache: "no-store" })
+    apiFetch("/api/me", { cache: "no-store" }, named)
       .then((r) => (r.ok ? r.json() : null))
       .then((m) => { if (!cancelled && m) setMe(m); })
       .catch(() => {})
@@ -149,7 +152,7 @@ export default function LeaguePage({ view } = {}) {
 
     // Only this team's set-up, through its own narrow route — never the whole
     // team document. squadi is null for a team that has saved nothing.
-    apiFetch("/api/league", { cache: "no-store" })
+    apiFetch("/api/league", { cache: "no-store" }, named)
       .then(async (r) => {
         if (cancelled) return;
         if (r.status === 401) {
@@ -199,7 +202,7 @@ export default function LeaguePage({ view } = {}) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ teamSlug, squadi: cfg })
-      });
+      }, named);
       if (res.status === 409) { location.href = "/"; return; }
       if (!res.ok) {
         setSaveError(await errorText(res, `Save failed (${res.status}).`));

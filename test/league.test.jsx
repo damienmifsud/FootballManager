@@ -12,7 +12,7 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...rest }) => <a href=
 import LeaguePage from "@/components/LeaguePage";
 import { politeness } from "@/lib/dribl";
 import { ADMIN_CSS } from "@/components/AdminShell";
-import { getPageView } from "@/lib/pageView";
+import { getPageView, setPageView, clearPageView } from "@/lib/pageView";
 
 // Dribl asked again after a wait (lib/dribl.js): instant here.
 const realWait = politeness.wait;
@@ -610,6 +610,32 @@ describe("League page opened for a team", () => {
     const theirs = named().filter(([call]) => call.includes("https://mc-api.dribl.com/"));
     expect(theirs.length).toBeGreaterThan(0);
     for (const [call, team, role] of theirs) expect([call, team, role]).toEqual([call, undefined, undefined]);
+  });
+
+  it("a sync whose Squadi half answers after the page is left still syncs Dribl for this page's team", async () => {
+    driblAsk = { sources: [{ comp: "cprem", name: "Premier Invitational", url: REQUEST, team: "" }], due: false };
+    const squadi = gate();
+    const inner = global.fetch.getMockImplementation();
+    global.fetch.mockImplementation(async (url, opts = {}) => {
+      if (String(url).startsWith("/api/sync")) await squadi;
+      return inner(url, opts);
+    });
+    render(<LeaguePage view={VIEW} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Set up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sync fixtures now" }));
+    await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => String(u).startsWith("/api/sync"))).toBe(true));
+    // Back to the hub, for another team in another hat, before Squadi answers:
+    // its host sets its own view (lib/pageView.js).
+    const hub = setPageView({ team: "u10-blue", role: "parent" });
+    try {
+      squadi.open();
+      await waitFor(() => expect(driblPosts).toHaveLength(1));
+      const sync = named().filter(([call]) => / \/api\/(sync|dribl)$/.test(call));
+      expect(sync.map(([call]) => call)).toEqual(["GET /api/sync", "GET /api/dribl", "POST /api/dribl"]);
+      for (const [call, team, role] of sync) expect([call, team, role]).toEqual([call, "u8-white", "coach"]);
+    } finally {
+      clearPageView(hub);
+    }
   });
 
   it("a page opened with no view names nothing, and its requests go by the cookies as before", async () => {
