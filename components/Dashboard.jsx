@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef, createContext, useContext } from "react";
 import {
   Home, CalendarDays, Users, Apple, ShieldCheck, Plus, Pencil,
   Trash2, X, Lock, Unlock, Trophy, MapPin, Clock, ChevronRight, Check,
@@ -19,6 +19,7 @@ import {
 } from "@/lib/dashboardData";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
 import { saveQueue } from "@/lib/saveQueue";
+import { apiFetch, answerTeam, headersFor } from "@/lib/pageView";
 import { parsePlayerImport, mergeImportedPlayers, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
 import { parseScheduleImport, onlyGroups, mergeSchedule, scheduleTemplate, stampImport, importBatches, removeImport } from "@/lib/scheduleImport";
 import { planResults, applyResults } from "@/lib/resultsImport";
@@ -50,6 +51,8 @@ import { signOut } from "next-auth/react";
    sees the same dashboard. Coach edits behind a light PIN.
 ============================================================ */
 const KEY = "fqdash_data_v1";
+// The load answered for a team other than the page's (see the load effect).
+const OTHER_TEAM = "This page was opened for another team. Reload the page.";
 const POSITIONS = ["GK", "DEF", "MID", "FWD"];
 
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -109,11 +112,14 @@ function sampleData() {
 // (window.identityGet/Set) persists this in a cookie; in the preview it's
 // session-only. We never store credentials — this scopes editing and stamps
 // responses, gated behind the team code parents already hold.
-function readIdentity() {
-  try { return (typeof window !== "undefined" && window.identityGet) ? window.identityGet() : null; } catch { return null; }
+// team: the team this page was opened for. It is read during the first
+// render, when the page view (lib/pageView.js) can still be the page being
+// left's, so the page says its own.
+function readIdentity(team) {
+  try { return (typeof window !== "undefined" && window.identityGet) ? window.identityGet(team) : null; } catch { return null; }
 }
-function saveIdentity(v) {
-  try { if (typeof window !== "undefined" && window.identitySet) window.identitySet(v); } catch {}
+function saveIdentity(v, team) {
+  try { if (typeof window !== "undefined" && window.identitySet) window.identitySet(v, team); } catch {}
 }
 const fmtWhen = (ts) => {
   if (!ts) return "";
@@ -1007,10 +1013,21 @@ button.sw{border:none;padding:0;cursor:pointer}
    Nothing here touches window.storage: every write goes through its own
    narrow JSON route (team-settings, player-coach, plan).
 ============================================================ */
+// The headers that name the team and hat the hub was opened with
+// (lib/pageView.js headersFor), for every request the hub and its parts make.
+// A request can go after the hub has been left: one that waits on a photo, a
+// fetch or an earlier save, say, then goes once Back has opened the league
+// page for another team. It still names the hub's own team, never the page
+// open by then, or the hub's whole document could be saved over that team's.
+// Undefined with no view (the preview, a page from before views): requests
+// then go by the page view as it is, as they always have.
+const PageNamed = createContext(undefined);
+
 // POST a JSON body; resolves to the parsed response and throws (with the
-// server's error message when it sent one) on a non-2xx status.
-async function fetchJson(url, body, { signal } = {}) {
-  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...(signal ? { signal } : {}) });
+// server's error message when it sent one) on a non-2xx status. `named`: the
+// page headers to send (lib/pageView.js apiFetch), the hub's own (PageNamed).
+async function fetchJson(url, body, { signal, named } = {}) {
+  const res = await apiFetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), ...(signal ? { signal } : {}) }, named);
   let json = null;
   try { json = await res.json(); } catch {}
   if (!res.ok) {
@@ -1035,6 +1052,15 @@ const planRefusal = (status) => ({
 // A refusal (403: read-only view-as, or not a coach) carries a message written
 // for the user; anything else is a transient failure worth retrying.
 const saveErrorText = (e) => (e?.status === 403 && e.message ? e.message : SAVE_ERROR);
+// The words of a refusal written for the person (read only while viewing as
+// someone, or a page for a team or hat they can't use now: reload), or "".
+// A bare "forbidden" isn't written for anyone.
+const toldWhy = (e) => (e?.status === 403 && typeof e.said === "string" && e.said && e.said !== "forbidden" ? e.said : "");
+// A 403's words, read from the answer (only a 403's: the rest aren't shown).
+const refusalOf = async (res) => {
+  if (res.status !== 403) return "";
+  try { const json = await res.json(); return typeof json?.error === "string" ? json.error : ""; } catch { return ""; }
+};
 const MAX_RULES = 20;
 
 function Switch({ on, label, onClick, disabled }) {
@@ -1119,9 +1145,16 @@ const dutiesKicker = (team) => {
   return s[0].toUpperCase() + s.slice(1);
 };
 
-export default function App() {
+// view: the team, hat and view-as this page was opened with (app/page.jsx).
+// Every request names it: the hub and its parts pass its headers themselves
+// (pageNamed, PageNamed), as a request can go after the hub has been left.
+// DashboardHost also sets it as the page view (lib/pageView.js).
+export default function App({ view } = {}) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  // A load that failed: null until one does, then the words to show (empty
+  // for the usual ones). Nothing is shown or saved in the document's place.
+  const [loadFailed, setLoadFailed] = useState(null);
   // Chrome navigation: `tab` is the active bottom-nav root; `stack` holds the
   // sub-screens pushed on top of it as { id, payload } (duties, stats,
   // settings, match, whosin), last on top.
@@ -1130,8 +1163,8 @@ export default function App() {
   // Coach mode. Account mode derives it from the server-resolved role (no
   // toggle); legacy team-code mode enters it from the Viewing-as sheet.
   const [isCoach, setIsCoach] = useState(false);
-  const [viewer, setViewerState] = useState(() => readIdentity() || { kind: "guest" });
-  const setViewer = (v) => { setViewerState(v); saveIdentity(v); };
+  const [viewer, setViewerState] = useState(() => readIdentity(view?.team) || { kind: "guest" });
+  const setViewer = (v) => { setViewerState(v); saveIdentity(v, view?.team); };
   const [modal, setModal] = useState(null); // {type, payload}
   // The month the Calendar tab shows ({ year, month }) within the team's
   // season window. Lives here so the root header's kicker can read it. Until
@@ -1184,23 +1217,44 @@ export default function App() {
   // stable callbacks, so they read it through a ref rather than a dep).
   const dataRef = useRef(null);
   dataRef.current = data;
+  // The team this page loaded: the one it was opened for, and the one the
+  // server named its document for (lib/clientStorage), or null when neither
+  // said.
+  const teamRef = useRef(view?.team || null);
+  // The headers naming this page's own team and hat, on every request it
+  // makes (PageNamed, above). Taken once, as the page was opened.
+  const [pageNamed] = useState(() => (view ? headersFor(view) : undefined));
 
   // load
   useEffect(() => {
     (async () => {
+      let r;
       try {
-        const r = await window.storage.get(KEY, true);
-        if (r && r.value) setData(JSON.parse(r.value));
-        else { const s = sampleData(); setData(s); await window.storage.set(KEY, JSON.stringify(s), true); }
-      } catch {
-        const s = sampleData();
-        setData(s);
-        try { await window.storage.set(KEY, JSON.stringify(s), true); } catch {}
+        r = await window.storage.get(KEY, true, pageNamed);
+      } catch (e) {
+        // Nothing was read, so nothing is written: the team's document may
+        // well be there, and a sample saved in its place would replace it.
+        setLoadFailed(e?.status === 403 && e.message ? e.message : "");
+        setLoading(false);
+        return;
+      }
+      // An answer for a team other than the page's own is never taken, and
+      // nothing is written in its place: the page names its team on every
+      // request, so this is only ever an answer that didn't.
+      if (view?.team && r?.team && r.team !== view.team) {
+        setLoadFailed(OTHER_TEAM);
+        setLoading(false);
+        return;
+      }
+      try {
+        if (r && r.value) { teamRef.current = r.team || teamRef.current; setData(JSON.parse(r.value)); }
+        // A team with no document yet starts from the sample.
+        else { const s = sampleData(); setData(s); try { await window.storage.set(KEY, JSON.stringify(s), true, pageNamed); } catch {} }
       } finally { setLoading(false); }
     })();
     // In account mode the server knows who we are; use the real role instead
     // of the client-side PIN toggle (which the server would refuse anyway).
-    fetch("/api/me", { cache: "no-store" })
+    apiFetch("/api/me", { cache: "no-store" }, pageNamed)
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => setMe(j?.mode === "account" ? j : null))
       .catch(() => setMe(null));
@@ -1215,20 +1269,24 @@ export default function App() {
   // refuses; a super admin viewing as someone else never writes at all.
   // Resolves true once saved, false when it was refused.
   const persist = useCallback(async (next) => {
-    if (me?.viewingAs) { setNotice(`Read only while viewing as ${me.viewingAs}.`); return false; }
+    if (me?.viewingAs || view?.viewingAs) { setNotice(`Read only while viewing as ${me?.viewingAs || "someone else"}.`); return false; }
     const prev = dataRef.current;
     setData(next);
-    try { await window.storage.set(KEY, JSON.stringify(next), true); return true; }
+    try { await window.storage.set(KEY, JSON.stringify(next), true, pageNamed); return true; }
     catch (e) { console.error(e); setData(prev); saveFailed(e); return false; }
-  }, [me]);
+  }, [me, view, pageNamed]);
 
   // Local-only patch: the narrow routes have already written the field, so
   // only React state needs to catch up (never a whole-document storage write).
   const patchLocal = useCallback((fn) => setData((d) => (d ? fn(d) : d)), []);
+  // A save that waits its turn (those queued below) can go after this page
+  // has been left (a client-side Back to the league page, say), when the
+  // page's view is another page's or none: each names this page's own team
+  // and hat (pageNamed), as every request from this page does.
   // The match format's saves are queued here rather than in its card, so they
   // outlive Team settings being left and opened again (formatSaveQueue).
   const formatSaves = useRef(null);
-  if (!formatSaves.current) formatSaves.current = formatSaveQueue(patchLocal);
+  if (!formatSaves.current) formatSaves.current = formatSaveQueue(patchLocal, pageNamed);
   // The other saves made on every tap (Parents can see, each player's ratings
   // and note, each game's plan) queue here too, one queue per thing saved
   // (lib/saveQueue.js), so a card or screen left and opened again joins the
@@ -1237,9 +1295,9 @@ export default function App() {
   if (!queues.current) queues.current = new Map();
   const queueFor = useCallback((key, send, options) => {
     let q = queues.current.get(key);
-    if (!q) { q = saveQueue(send, options); queues.current.set(key, q); }
+    if (!q) { q = saveQueue((value, signal) => send(value, signal, pageNamed), options); queues.current.set(key, q); }
     return q;
-  }, []);
+  }, [pageNamed]);
   // The game whose planner is open, if any: while it is, the planner says
   // itself when its game's save fails and tries again, and the page keeps
   // quiet. A failure for another game waits until the planner is closed, as
@@ -1263,32 +1321,43 @@ export default function App() {
   // Suggest (the AI lineup fill): the server checks the coach may use it,
   // calls the model and returns the filled plan; the planner applies it.
   const suggestLineup = useCallback(async (fixtureId, plan) => {
-    const res = await fetch("/api/suggest", {
+    const res = await apiFetch("/api/suggest", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fixtureId, plan })
-    });
+    }, pageNamed);
     const j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(j?.error || "Couldn't reach the assistant. Auto-fill still works.");
     return j;
-  }, []);
+  }, [pageNamed]);
   // A parent with a game's live lineup open follows it: the game's plan
   // (lineup, clock, live score) is re-fetched every 15 seconds and when they
-  // come back to the page, and only the plans are taken from it (lib/liveGame
-  // followPlans). Never for a coach: their planner is what everyone else
-  // follows. Fetched directly, not through window.storage, whose every read
-  // also kicks off a schedule sync.
+  // come back to the page, and only the plans, and who they can name, are
+  // taken from it (lib/liveGame followPlans). Never for a coach: their
+  // planner is what everyone else follows. Fetched directly, not through
+  // window.storage, whose every read also kicks off a schedule sync.
   const followingLive = modal?.type === "plan" && !isCoach && me !== undefined;
   useEffect(() => {
     if (!followingLive) return;
     let stopped = false;
+    // Requests can overlap on a weak signal: an answer older than one
+    // already taken is dropped, so the screen never steps back.
+    let asked = 0, taken = 0;
     const pull = async () => {
       if (document.visibilityState !== "visible") return;
+      const mine = ++asked;
       try {
-        const res = await fetch("/api/data", { cache: "no-store" });
+        const res = await apiFetch("/api/data", { cache: "no-store" }, pageNamed);
         if (!res.ok) return;
+        // The answer's team comes from cookies, which another tab can change
+        // (My teams, Viewing as). One for a team other than this page's is
+        // not taken, or that team's players and squads would join this one.
+        const team = answerTeam(res);
+        if (team && teamRef.current && team !== teamRef.current) return;
         const fresh = await res.json();
-        if (!stopped) setData((d) => followPlans(d, fresh));
+        if (stopped || mine < taken) return;
+        taken = mine;
+        setData((d) => followPlans(d, fresh));
       } catch {}
     };
     pull();
@@ -1309,11 +1378,11 @@ export default function App() {
   // sent again). Otherwise only that game's plan, and its keeper if the save
   // carried one, go back to what the server last kept, and the page says so.
   const savePlan = useCallback(async (fixtureId, plan, gk, { opening = false } = {}) => {
-    if (me?.viewingAs) { setNotice(`Read only while viewing as ${me.viewingAs}.`); return null; }
+    if (me?.viewingAs || view?.viewingAs) { setNotice(`Read only while viewing as ${me?.viewingAs || "someone else"}.`); return null; }
     const setGame = (fn) => setData((d) => d ? { ...d, fixtures: (d.fixtures || []).map((f) => (f.id === fixtureId ? fn(f) : f)) } : d);
-    const q = queueFor("plan:" + fixtureId, async (body, signal) => {
-      const res = await fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
-      if (!res.ok) throw Object.assign(new Error("plan save " + res.status), { status: res.status });
+    const q = queueFor("plan:" + fixtureId, async (body, signal, named) => {
+      const res = await apiFetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal }, named);
+      if (!res.ok) throw Object.assign(new Error("plan save " + res.status), { status: res.status, said: await refusalOf(res) });
       return true;
     }, { merge: (older, newer) => ({ ...newer, ...(newer.gk === undefined && older.gk !== undefined ? { gk: older.gk } : {}) }) });
     // What the server holds is read from the page once, before this game's
@@ -1336,7 +1405,8 @@ export default function App() {
     }
     if (r.newer) return false;
     console.error("Could not save game plan:", r.error);
-    const reason = planRefusal(r.error?.status);
+    const why = toldWhy(r.error);
+    const reason = why || planRefusal(r.error?.status);
     if (plannerOpenRef.current === fixtureId && !reason) return false;
     setGame((f) => {
       const back = { ...f, plan: q.kept?.plan };
@@ -1348,11 +1418,12 @@ export default function App() {
     // Only the plan as opened, never edited: put back without a word.
     if (!q.edited) return reason || false;
     if (plannerOpenRef.current !== fixtureId) {
-      const said = `Couldn't save the game plan${reason ? ` (${reason})` : ""} — it's back to the last one saved.`;
+      const said = why ? `Couldn't save the game plan — it's back to the last one saved. ${why}`
+        : `Couldn't save the game plan${reason ? ` (${reason})` : ""} — it's back to the last one saved.`;
       if (plannerOpenRef.current) heldNoticeRef.current = said; else setNotice(said);
     }
     return reason || false;
-  }, [me, queueFor]);
+  }, [me, view, queueFor]);
 
   const stats = useMemo(() => data ? computeStats(data) : null, [data]);
   // The next game is the soonest one, except for a family whose children are
@@ -1371,6 +1442,17 @@ export default function App() {
     if (top.id === "player" && !(data.players || []).some((p) => p.id === top.payload?.playerId)) back();
   }, [data, stack, back]);
 
+  if (loadFailed !== null) {
+    return (
+      <div className="fqd"><style>{CSS}</style>
+        <div className="empty" style={{ paddingTop: 120 }}>
+          <div className="disp">Couldn't load the team</div>
+          <div className="note">{loadFailed || "Check your connection, then try again."}</div>
+          <button type="button" className="btn" style={{ maxWidth: 240, marginTop: 16 }} onClick={() => window.location.reload()}>Try again</button>
+        </div>
+      </div>
+    );
+  }
   if (loading || !data) {
     return (
       <div className="fqd"><style>{CSS}</style>
@@ -1473,6 +1555,7 @@ export default function App() {
   };
 
   return (
+    <PageNamed.Provider value={pageNamed}>
     <div className={"fqd" + (me?.viewingAs ? " va" : "")} onFocus={onFocusIn} onBlur={onFocusOut}>
       <style>{CSS}</style>
 
@@ -1550,6 +1633,7 @@ export default function App() {
         <Modal {...{ modal, setModal, data, persist, patchLocal, isCoach, setIsCoach, viewer, setViewer, me, hatSheet, showToast, openMatch, openPlayer, onOpen: push }} />
       ) : null}
     </div>
+    </PageNamed.Provider>
   );
 }
 
@@ -1587,7 +1671,7 @@ const replyCounts = (players, av, iso) => players.filter(p => activeOn(p, iso)).
 // writes session.availability[occ] (D5). `quiet` skips the success toast (a
 // reason change on a reply that already exists). `self` says the reply is the
 // signed-in player's own, for the wording of the toast.
-async function sendReply({ kind = "game", fixture, session, occ, playerId, status, reason, by, first, self = false, patchLocal, showToast, quiet = false }) {
+async function sendReply({ kind = "game", fixture, session, occ, playerId, status, reason, by, first, self = false, patchLocal, showToast, quiet = false, named }) {
   const isSession = kind === "session";
   const prev = (isSession ? session.availability?.[occ] : fixture.availability) || {};
   const nextAv = { ...prev };
@@ -1623,16 +1707,16 @@ async function sendReply({ kind = "game", fixture, session, occ, playerId, statu
     const body = isSession
       ? { kind: "session", id: session.id, occ, playerId, status, reason: cleanReason }
       : { kind: "game", id: fixture.id, playerId, status, reason: cleanReason };
-    const res = await fetch("/api/rsvp", {
+    const res = await apiFetch("/api/rsvp", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
-    });
-    if (!res.ok) throw new Error("rsvp " + res.status);
+    }, named);
+    if (!res.ok) throw Object.assign(new Error("rsvp " + res.status), { status: res.status, said: await refusalOf(res) });
   } catch (e) {
     console.error("Could not save availability:", e);
     setAv(prev, true);
-    showToast(self ? "Couldn't save your reply. Try again." : `Couldn't save ${first}'s reply — try again.`);
+    showToast(toldWhy(e) || (self ? "Couldn't save your reply. Try again." : `Couldn't save ${first}'s reply — try again.`));
   }
 }
 
@@ -1904,7 +1988,7 @@ const roundText = (f) => roundLabel(f) || "this game";
 // Optimistic duty write through /api/duty. D4 on the client too: a newly set
 // keeper also fills the plan's block-1 GK slot when the plan has one, exactly
 // as the server does, so the planner opens on the same keeper.
-async function saveDuty({ fixture, duty, playerId, self = false, data, patchLocal, showToast }) {
+async function saveDuty({ fixture, duty, playerId, self = false, data, patchLocal, showToast, named }) {
   const prevVal = fixture[duty] ?? "";
   const prevPlan = fixture.plan;
   const apply = (val, plan) => patchLocal((d) => ({
@@ -1926,7 +2010,7 @@ async function saveDuty({ fixture, duty, playerId, self = false, data, patchLoca
   showToast(playerId && self ? `You're ${DUTY_DEFS[duty].on} for ${roundText(fixture)}`
     : playerId && who ? `${who} ${DUTY_DEFS[duty].on} for ${roundText(fixture)}` : `${DUTY_DEFS[duty].cleared} for ${roundText(fixture)}`);
   try {
-    await fetchJson("/api/duty", { fixtureId: fixture.id, duty, playerId });
+    await fetchJson("/api/duty", { fixtureId: fixture.id, duty, playerId }, { named });
   } catch (e) {
     console.error("Could not save duty:", e);
     apply(prevVal, planNext !== undefined ? prevPlan : undefined);
@@ -2157,6 +2241,7 @@ function HomeTab({ data, stats, next, setModal, onOpen, onTab, viewer, me, isCoa
 // playerId } is a game. `returnTo` is the modal to reopen on close (the
 // session sheet hands off to this one and wants itself back).
 function ReplySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast, close }) {
+  const named = useContext(PageNamed);
   const isSession = payload.kind === "session";
   const fixture = isSession ? null : ((data.fixtures || []).find(x => x.id === payload.fixture?.id) || payload.fixture);
   const session = isSession ? ((data.sessions || []).find(x => x.id === payload.session?.id) || payload.session) : null;
@@ -2174,7 +2259,7 @@ function ReplySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast,
   const self = !isCoach && selfIdsOf(me).includes(payload.playerId);
   const choose = (val) => {
     const status = cur === val ? null : val;
-    sendReply({ kind: isSession ? "session" : "game", fixture, session, occ, playerId: payload.playerId, status, reason: note.trim(), by, first, self, patchLocal, showToast });
+    sendReply({ kind: isSession ? "session" : "game", fixture, session, occ, playerId: payload.playerId, status, reason: note.trim(), by, first, self, patchLocal, showToast, named });
     close();
   };
   return (
@@ -2198,10 +2283,11 @@ function ReplySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast,
 // feed URL comes from /api/feedinfo; without it (e.g. the chat artifact) the
 // card keeps only the one-off download.
 function AddToCalendarCard({ data }) {
+  const named = useContext(PageNamed);
   const [feed, setFeed] = useState(null);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
-    fetch("/api/feedinfo", { cache: "no-store" })
+    apiFetch("/api/feedinfo", { cache: "no-store" }, named)
       .then(r => (r.ok ? r.json() : null))
       .then(j => { if (j?.feedUrl) setFeed(j.feedUrl); })
       .catch(() => {});
@@ -2587,6 +2673,7 @@ const dutiesIntro = (keys) => {
 // own family (never the keeper); coaches assign or clear anything; past rounds
 // fade and lose their controls. The server enforces the same rules (/api/duty).
 function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast }) {
+  const named = useContext(PageNamed);
   const keys = enabledDuties(data.team);
   if (!keys.length) {
     return (
@@ -2613,7 +2700,7 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
     } else if (!past && def.family && kids.length) {
       if (!cur) {
         act = kids.length === 1
-          ? () => saveDuty({ fixture: f, duty: key, playerId: kids[0].id, self: !!kids[0].isSelf, data, patchLocal, showToast })
+          ? () => saveDuty({ fixture: f, duty: key, playerId: kids[0].id, self: !!kids[0].isSelf, data, patchLocal, showToast, named })
           : () => openSheet(f, key);
         control = <button className="du-claim" onClick={(e) => { e.stopPropagation(); act(); }}>I'll do it</button>;
         hint = "Tap to volunteer";
@@ -2664,6 +2751,7 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
 // in as themselves does the same in their own name. Coach: pick a
 // family (fruit, jerseys) or a player (in goal); Clear when assigned (D6).
 function DutySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast, close }) {
+  const named = useContext(PageNamed);
   const f = (data.fixtures || []).find((x) => x.id === payload?.fixtureId);
   const key = payload?.duty;
   const def = DUTY_DEFS[key];
@@ -2678,7 +2766,7 @@ function DutySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast, 
   const staff = getStaff(data.team);
   const head = staff.find((s) => /head coach/i.test(s.role || "")) || staff[0];
   const coachFirst = head?.name ? firstName(head.name) : null;
-  const write = (playerId) => { saveDuty({ fixture: f, duty: key, playerId, self: !isCoach && !!kids.find((p) => p.id === playerId)?.isSelf, data, patchLocal, showToast }); close(); };
+  const write = (playerId) => { saveDuty({ fixture: f, duty: key, playerId, self: !isCoach && !!kids.find((p) => p.id === playerId)?.isSelf, data, patchLocal, showToast, named }); close(); };
   const title = `${def.label} · ${roundLabel(f) || "this game"}`;
   const brief = <GameBrief data={data} f={f} />;
   const sorted = coachFirst ? `We'll let Coach ${coachFirst} know it's sorted.` : "We'll let the coach know it's sorted.";
@@ -2827,6 +2915,7 @@ function StatsTab({ data, stats, openMatch, openPlayer }) {
 
 /* ---------------- SETTINGS ---------------- */
 function KnowledgeEditor({ data, persist, isCoach }) {
+  const named = useContext(PageNamed);
   const docs = data.knowledge || [];
   const [busy, setBusy] = useState("");
   const [pasteOpen, setPasteOpen] = useState(false);
@@ -2839,7 +2928,7 @@ function KnowledgeEditor({ data, persist, isCoach }) {
     if (!url.trim()) return;
     setBusy("Fetching page…");
     try {
-      const res = await fetch("/api/fetchdoc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: url.trim() }) });
+      const res = await apiFetch("/api/fetchdoc", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: url.trim() }) }, named);
       const j = await res.json();
       if (!res.ok) { setBusy(j.error || "Couldn't fetch that page."); return; }
       saveDocs([...docs, { id: uid(), name: j.name, text: j.text, chars: j.text.length, sourceUrl: url.trim(), addedAt: Date.now() }]);
@@ -2907,6 +2996,7 @@ function KnowledgeEditor({ data, persist, isCoach }) {
 }
 
 function AskTab({ data, viewer, isCoach, account }) {
+  const named = useContext(PageNamed);
   // Account mode: the server already knows who is asking. Legacy mode still
   // needs the device identity or coach mode.
   const allowed = account ? true : (isCoach || viewer?.kind === "parent");
@@ -2940,16 +3030,16 @@ function AskTab({ data, viewer, isCoach, account }) {
     if (canned) {
       // Answered here from the team's own schedule, and kept with who asked,
       // as /api/ask keeps every question it answers. Never in the way.
-      Promise.resolve().then(() => fetch("/api/ask-log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) })).catch(() => {});
+      Promise.resolve().then(() => apiFetch("/api/ask-log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) }, named)).catch(() => {});
       setTimeout(() => push(canned.text, canned.src), 650);
       return;
     }
     const fallback = askFallback(data.team);
     try {
-      const res = await fetch("/api/ask", {
+      const res = await apiFetch("/api/ask", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question, history })
-      });
+      }, named);
       let j = null;
       try { j = await res.json(); } catch { j = null; }
       const answer = String(j?.answer || "").trim();
@@ -3205,6 +3295,7 @@ function GameKitField({ team, f, setF }) {
 // through /api/team-settings like the cards below; a game can still be
 // switched to the other kit on its Edit sheet.
 function KitCard({ team, patchLocal }) {
+  const named = useContext(PageNamed);
   const cur = sanitizeStrip(team?.strip);
   const [err, setErr] = useState("");
   const pick = async (strip) => {
@@ -3213,7 +3304,7 @@ function KitCard({ team, patchLocal }) {
     setErr("");
     teamPatch(patchLocal, { strip });
     try {
-      const res = await fetchJson("/api/team-settings", { strip });
+      const res = await fetchJson("/api/team-settings", { strip }, { named });
       if (res?.team && "strip" in res.team) teamPatch(patchLocal, { strip: res.team.strip });
     } catch (e) {
       teamPatch(patchLocal, { strip: prev });
@@ -3240,6 +3331,7 @@ function KitCard({ team, patchLocal }) {
 // writes the logo, its size and the website it came from through
 // /api/team-settings; Undo changes goes back to what is saved.
 function ClubLogoCard({ team, patchLocal, sites }) {
+  const named = useContext(PageNamed);
   const saved = { logo: team?.logo || "", fill: ourLogoFill(team), site: team?.logoSite || "" };
   const [draft, setDraft] = useState(saved);
   const [busy, setBusy] = useState(false);
@@ -3249,7 +3341,7 @@ function ClubLogoCard({ team, patchLocal, sites }) {
   const save = async () => {
     setErr(""); setSaid(""); setBusy(true);
     try {
-      const res = await fetchJson("/api/team-settings", { logo: draft.logo, logoFill: cleanFill(draft.fill), logoSite: draft.site || "" });
+      const res = await fetchJson("/api/team-settings", { logo: draft.logo, logoFill: cleanFill(draft.fill), logoSite: draft.site || "" }, { named });
       if (res?.team) teamPatch(patchLocal, res.team);
       setDraft({ logo: res?.team?.logo ?? draft.logo, fill: cleanFill(res?.team?.logoFill ?? draft.fill), site: res?.team?.logoSite ?? draft.site });
       setSaid(draft.logo ? "Saved. Everyone sees the new logo next time they open the team." : "Saved. The team shows the club's crest again.");
@@ -3261,7 +3353,7 @@ function ClubLogoCard({ team, patchLocal, sites }) {
   return (
     <div className="card">
       <div className="label" style={{ marginBottom: 12 }}>Club logo</div>
-      <LogoPicker value={draft} onChange={(v) => { setDraft(v); setSaid(""); setErr(""); }} ui="dash" name={team?.name} sites={sites} disabled={busy} />
+      <LogoPicker value={draft} onChange={(v) => { setDraft(v); setSaid(""); setErr(""); }} ui="dash" name={team?.name} sites={sites} disabled={busy} named={named} />
       {err && <div className="note" role="alert" style={{ color: "var(--red)", marginTop: 8 }}>{err}</div>}
       {said && <div className="note" role="status" style={{ marginTop: 8 }}>{said}</div>}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
@@ -3300,6 +3392,7 @@ function scheduleSpan(items) {
 // are set (or both cleared); a half-filled pair waits. Optimistic, reverted on
 // failure. Blank follows the current calendar year.
 function SeasonCard({ team, patchLocal }) {
+  const named = useContext(PageNamed);
   const stored = sanitizeSeason(team.season);
   const [draft, setDraft] = useState({ startISO: stored?.startISO || "", endISO: stored?.endISO || "" });
   const [err, setErr] = useState("");
@@ -3319,7 +3412,7 @@ function SeasonCard({ team, patchLocal }) {
     const prev = team.season;
     teamPatch(patchLocal, { season });
     try {
-      const res = await fetchJson("/api/team-settings", { season });
+      const res = await fetchJson("/api/team-settings", { season }, { named });
       if (res?.team && "season" in res.team) teamPatch(patchLocal, { season: res.team.season });
     } catch (e) {
       teamPatch(patchLocal, { season: prev });
@@ -3369,12 +3462,13 @@ function SeasonCard({ team, patchLocal }) {
 // where the coach is looking, however long the list is; a tap on Everyone, or
 // one that puts the rows away, has it under the Everyone row.
 function CompetitionSquadsCard({ data, patchLocal }) {
+  const named = useContext(PageNamed);
   const [comps, setComps] = useState(null); // [{ id, name }] once loaded
   const [said, setSaid] = useState({}); // competition id -> { text, error, reload, at } about its last save; at: the player whose row was tapped
   const writes = useRef({}); // competition id -> { busy, waiting, want, stored, at }
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/competition-squad", { cache: "no-store" })
+    apiFetch("/api/competition-squad", { cache: "no-store" }, named)
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => { if (!cancelled) setComps(Array.isArray(j?.competitions) ? j.competitions.map(({ id, name }) => ({ id, name })) : []); })
       .catch(() => { if (!cancelled) setComps([]); });
@@ -3401,7 +3495,7 @@ function CompetitionSquadsCard({ data, patchLocal }) {
       w.waiting = false;
       const asked = w.want;
       try {
-        const res = await fetchJson("/api/competition-squad", { comp, playerIds: asked });
+        const res = await fetchJson("/api/competition-squad", { comp, playerIds: asked }, { named });
         w.stored = res && "playerIds" in res ? res.playerIds : asked;
         // With a newer pick waiting, its own answer is the one to show and to explain.
         if (!w.waiting) {
@@ -3488,7 +3582,7 @@ function CompetitionSquadsCard({ data, patchLocal }) {
 // shown; a failure puts back what the server last kept and says so.
 function ParentsSeeCard({ team, patchLocal, queueFor }) {
   const cur = teamParentsSee(team);
-  const q = queueFor("parentsSee", (next, signal) => fetchJson("/api/team-settings", { parentsSee: next }, { signal }));
+  const q = queueFor("parentsSee", (next, signal, named) => fetchJson("/api/team-settings", { parentsSee: next }, { signal, named }));
   // The words of a failure live on the queue, so the card on screen says them
   // even if it is not the one the switch was flipped on.
   const [err, setErr] = useState(() => q.error || "");
@@ -3563,7 +3657,7 @@ function FormatNumber({ value, min, max, onCommit }) {
 // under the coach's thumb and "Saved" is never said over a change still to be
 // sent. A failure puts back the last format the server kept. Leaving Team
 // settings inside the half second after a change sends it at once.
-function formatSaveQueue(patchLocal) {
+function formatSaveQueue(patchLocal, named) {
   const q = {
     busy: false,   // a save is out
     pending: null, // the newest format not yet sent
@@ -3580,7 +3674,7 @@ function formatSaveQueue(patchLocal) {
       const next = q.pending;
       q.pending = null;
       try {
-        const res = await fetchJson("/api/team-settings", { matchFormat: next });
+        const res = await fetchJson("/api/team-settings", { matchFormat: next }, { named });
         const mf = res?.team?.matchFormat || next;
         q.kept = mf;
         teamPatch(patchLocal, { matchFormat: mf });
@@ -3700,6 +3794,7 @@ function MatchFormatCards({ team, saves: q }) {
 // can be switched off but not deleted; custom rules can be dragged to re-rank.
 // Rule 1 reads in the team's halves, thirds or quarters (ruleLabel).
 function LineupRulesCard({ team, patchLocal }) {
+  const named = useContext(PageNamed);
   const rules = teamRules(team);
   const fmt = team.matchFormat || defaultFormatForAgeGroup(team.ageGroup);
   const [err, setErr] = useState("");
@@ -3712,7 +3807,7 @@ function LineupRulesCard({ team, patchLocal }) {
     setErr("");
     teamPatch(patchLocal, { rules: next });
     try {
-      const res = await fetchJson("/api/team-settings", { rules: next });
+      const res = await fetchJson("/api/team-settings", { rules: next }, { named });
       if (Array.isArray(res?.team?.rules)) teamPatch(patchLocal, { rules: res.team.rules });
     } catch (e) {
       teamPatch(patchLocal, { rules: prev });
@@ -4406,6 +4501,7 @@ function MatchScreen({ data, f, persist, patchLocal, isCoach, viewer, me, setMod
 // D1 1b); a parent only their own children (the reply sheet, D1 1a); viewers
 // nobody. Past events are read-only.
 function WhosInScreen({ data, events, setShow, isCoach, viewer, me, setModal, patchLocal, showToast }) {
+  const named = useContext(PageNamed);
   const { game, session, show } = events;
   const isSession = show === "session";
   const f = game, s = session?.s, occ = session?.occ;
@@ -4430,7 +4526,7 @@ function WhosInScreen({ data, events, setShow, isCoach, viewer, me, setModal, pa
   const noReply = rows.filter(p => !avail[p.id]?.status);
 
   const target = isSession ? { kind: "session", session: s, occ } : { kind: "game", fixture: f };
-  const mark = (p, status, reason, quiet) => sendReply({ ...target, playerId: p.id, status, reason, by: "Coach", first: firstName(p.name), patchLocal, showToast, quiet });
+  const mark = (p, status, reason, quiet) => sendReply({ ...target, playerId: p.id, status, reason, by: "Coach", first: firstName(p.name), patchLocal, showToast, quiet, named });
   const openSheet = (p) => setModal({ type: "reply", payload: { ...target, playerId: p.id } });
 
   // D7: nothing is sent from here. The reminder is copied and WhatsApp opened
@@ -4662,7 +4758,7 @@ const RATING_LINES = ["GK", "DEF", "MID", "FWD"];
 function RatingsCard({ player, patchLocal, queueFor }) {
   const coach = player.coach || {};
   const ratings = { GK: null, DEF: null, MID: null, FWD: null, ...(coach.ratings || {}) };
-  const q = queueFor("coach:" + player.id, (body, signal) => fetchJson("/api/player-coach", { playerId: player.id, ...body }, { signal }), { merge: (older, newer) => ({ ...older, ...newer }) });
+  const q = queueFor("coach:" + player.id, (body, signal, named) => fetchJson("/api/player-coach", { playerId: player.id, ...body }, { signal, named }), { merge: (older, newer) => ({ ...older, ...newer }) });
   // A note that was not kept lives on the queue (q.note), like the words of a
   // failure (see ParentsSeeCard), so the player's screen opened again still
   // has it in the box.
@@ -5066,6 +5162,7 @@ function ResultsImportSheet({ data, persist, showToast, close }) {
 // added, and listed under "Earlier imports" so a wrong file can be taken back
 // in one go rather than a session at a time.
 function ScheduleImportSheet({ data, persist, patchLocal, payload, showToast, close }) {
+  const named = useContext(PageNamed);
   const [mode, setMode] = useState(payload?.mode === "games" ? "games" : "training");
   const [txt, setTxt] = useState("");
   const [fileName, setFileName] = useState("");
@@ -5124,7 +5221,7 @@ function ScheduleImportSheet({ data, persist, patchLocal, payload, showToast, cl
       const prev = data.team.season;
       teamPatch(patchLocal, { season: wider });
       try {
-        const res = await fetchJson("/api/team-settings", { season: wider });
+        const res = await fetchJson("/api/team-settings", { season: wider }, { named });
         if (res?.team && "season" in res.team) teamPatch(patchLocal, { season: res.team.season });
       } catch (e) {
         teamPatch(patchLocal, { season: prev });

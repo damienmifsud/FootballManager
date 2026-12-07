@@ -6,17 +6,17 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // directory and the store are stand-ins; lib/registerInterest is real, and
 // the email it sends goes to a stand-in for Resend. Every name and address is
 // made up.
-const { auth, isAdminEmail, addInterest, getInterest, countHit } = vi.hoisted(() => ({
-  auth: vi.fn(), isAdminEmail: vi.fn(), addInterest: vi.fn(), getInterest: vi.fn(), countHit: vi.fn()
+const { auth, isAdminEmail, addInterest, getInterest, countHit, takeTurn, giveBackTurn } = vi.hoisted(() => ({
+  auth: vi.fn(), isAdminEmail: vi.fn(), addInterest: vi.fn(), getInterest: vi.fn(), countHit: vi.fn(), takeTurn: vi.fn(), giveBackTurn: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/directory", () => ({ isAdminEmail }));
-vi.mock("@/lib/store", () => ({ addInterest, getInterest, countHit }));
+vi.mock("@/lib/store", () => ({ addInterest, getInterest, countHit, takeTurn, giveBackTurn }));
 
 const FORM = { name: "Sam Walker", email: "sam@example.com", club: "Southbank United", role: "Coach", teams: "1", page: "overview" };
 const KEYS = ["AUTH_SECRET", "RESEND_API_KEY", "REGISTER_INTEREST_EMAILS", "NOTIFY_FROM", "APP_ENV", "REGISTER_INTEREST_FROM", "REGISTER_INTEREST_REPLY_TO",
   "M365_TENANT_ID", "M365_CLIENT_ID", "M365_CLIENT_SECRET", "M365_MAILBOX"];
-let saved, counts, resend;
+let saved, counts, turns, resend, info, warn;
 beforeEach(() => {
   vi.clearAllMocks();
   saved = {};
@@ -26,6 +26,14 @@ beforeEach(() => {
   process.env.REGISTER_INTEREST_EMAILS = "owner@example.com";
   counts = new Map();
   countHit.mockImplementation(async (key) => { counts.set(key, (counts.get(key) || 0) + 1); return counts.get(key); });
+  // Turns as lib/store keeps them: each a number of its own, given back only
+  // while the key still holds it.
+  turns = new Map();
+  let numbered = 1000;
+  takeTurn.mockImplementation(async (key) => { if (turns.has(key)) return null; turns.set(key, ++numbered); return numbered; });
+  giveBackTurn.mockImplementation(async (key, turn) => { if (turns.get(key) === turn) turns.delete(key); });
+  info = vi.spyOn(console, "info").mockImplementation(() => {});
+  warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   addInterest.mockResolvedValue(undefined);
   getInterest.mockResolvedValue([]);
   auth.mockResolvedValue({ user: { email: "owner@example.com" } });
@@ -132,10 +140,10 @@ describe("POST /api/register-interest: the confirmation to the person who regist
     expect(sentTo().filter((t) => t === "owner@example.com")).toHaveLength(2); // a copy of each entry still comes to you
     await post({ ...FORM, email: "kim@example.com" });
     expect(confirmations().map((m) => m.to[0])).toEqual(["sam@example.com", "kim@example.com"]);
-    const keys = [...counts.keys()].filter((k) => k.startsWith("interest:confirmed:"));
+    const keys = [...turns.keys()];
     expect(keys).toHaveLength(2);
     for (const k of keys) expect(k).toMatch(/^interest:confirmed:[0-9a-f]{24}$/);
-    expect(countHit).toHaveBeenCalledWith(keys[0], 86400);
+    expect(takeTurn).toHaveBeenCalledWith(keys[0], 86400);
   });
 
   it("isn't sent for an entry that didn't go through, so no one is told they're on the list when they aren't", async () => {
@@ -155,7 +163,7 @@ describe("POST /api/register-interest: the confirmation to the person who regist
     resend.mockImplementation(async (url, init) => (JSON.parse(init.body).to.includes("sam@example.com") ? { ok: false, status: 403 } : { ok: true, status: 200 }));
     expect(await answer(await post(FORM))).toEqual([200, { ok: true }]);
     resend.mockClear();
-    countHit.mockImplementation(async (key) => { if (key.startsWith("interest:confirmed:")) throw new Error("store down"); return 1; });
+    takeTurn.mockRejectedValue(new Error("store down"));
     expect((await post({ ...FORM, email: "kim@example.com" })).status).toBe(200);
     expect(sentTo()).toEqual(["owner@example.com"]);
   });
@@ -171,6 +179,94 @@ describe("POST /api/register-interest: the confirmation to the person who regist
     delete process.env.REGISTER_INTEREST_FROM;
     expect((await post(FORM)).status).toBe(200);
     expect(sentTo()).toEqual(["owner@example.com"]);
+  });
+
+  it("gives the address its turn back when it isn't sent, so registering again brings it", async () => {
+    resend.mockImplementation(async (url, init) => (JSON.parse(init.body).to.includes("sam@example.com") ? { ok: false, status: 503 } : { ok: true, status: 200 }));
+    expect((await post(FORM)).status).toBe(200);
+    const key = takeTurn.mock.calls[0][0];
+    expect(giveBackTurn).toHaveBeenCalledWith(key, await takeTurn.mock.results[0].value);
+    expect(turns.size).toBe(0);
+    resend.mockImplementation(async () => ({ ok: true, status: 200 }));
+    expect((await post(FORM)).status).toBe(200);
+    expect(confirmations()).toHaveLength(2); // the one that failed, then this one
+    expect(giveBackTurn).toHaveBeenCalledTimes(1); // sent, so the turn is used
+    await post(FORM);
+    expect(confirmations()).toHaveLength(2); // and once it's used, the day's done
+    expect(giveBackTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the turn back too when one can't be sent at all: past the day's cap, with no sender, or failing on the way", async () => {
+    countHit.mockImplementation(async (key) => (key.startsWith("interest:confirmations:") ? 101 : 1));
+    await post(FORM);
+    delete process.env.REGISTER_INTEREST_FROM;
+    countHit.mockImplementation(async () => 1);
+    await post(FORM);
+    process.env.REGISTER_INTEREST_FROM = "FootballMGR <hello@example.com>";
+    resend.mockImplementation(async (url, init) => { if (JSON.parse(init.body).to.includes("sam@example.com")) throw new TypeError("network"); return { ok: true, status: 200 }; });
+    await post(FORM);
+    expect(giveBackTurn).toHaveBeenCalledTimes(3);
+    expect(giveBackTurn.mock.calls.every(([k]) => /^interest:confirmed:[0-9a-f]{24}$/.test(k))).toBe(true);
+    expect(turns.size).toBe(0);
+  });
+
+  it("leaves the turn alone when it isn't this entry's, or it can't be read, and the day's cap too", async () => {
+    takeTurn.mockResolvedValue(null);
+    await post(FORM);
+    takeTurn.mockRejectedValue(new Error("store down"));
+    await post(FORM);
+    expect(giveBackTurn).not.toHaveBeenCalled();
+    expect(confirmations()).toHaveLength(0);
+    expect(countHit.mock.calls.filter(([k]) => k.startsWith("interest:confirmations:"))).toEqual([]);
+  });
+});
+
+describe("POST /api/register-interest: the line it leaves in the server's log", () => {
+  beforeEach(() => { process.env.REGISTER_INTEREST_FROM = "FootballMGR <hello@example.com>"; });
+  const logged = () => [...info.mock.calls, ...warn.mock.calls].map((c) => c.join(" ")).filter((l) => l.startsWith("[register-interest]"));
+
+  it("is one line for each entry, a quiet one when both emails went", async () => {
+    await post(FORM);
+    await post(FORM, { ...JSON_TYPE, "x-forwarded-for": "198.51.100.4" });
+    expect(info.mock.calls.map((c) => c[0])).toEqual([
+      "[register-interest] kept; copy: emailed; confirmation: confirmed",
+      "[register-interest] kept; copy: emailed; confirmation: already confirmed today"
+    ]);
+    expect(logged()).toHaveLength(2);
+  });
+
+  it("is a warning naming what didn't go, and why", async () => {
+    resend.mockImplementation(async (url, init) => (JSON.parse(init.body).to.includes("sam@example.com") ? { ok: false, status: 403 } : { ok: true, status: 200 }));
+    await post(FORM);
+    expect(warn).toHaveBeenLastCalledWith("[register-interest] kept; copy: emailed; confirmation: confirmation failed (403)");
+    resend.mockImplementation(async () => { throw Object.assign(new TypeError("fetch failed to reach sam@example.com"), { cause: { code: "ECONNRESET" } }); });
+    await post({ ...FORM, email: "kim@example.com" });
+    expect(warn).toHaveBeenLastCalledWith("[register-interest] kept; copy: email failed (TypeError ECONNRESET); confirmation: confirmation failed (TypeError ECONNRESET)");
+    delete process.env.REGISTER_INTEREST_EMAILS;
+    delete process.env.REGISTER_INTEREST_FROM;
+    resend.mockImplementation(async () => ({ ok: true, status: 200 }));
+    await post({ ...FORM, email: "lee@example.com" });
+    expect(warn).toHaveBeenLastCalledWith("[register-interest] kept; copy: email not configured; confirmation: confirmation not configured");
+  });
+
+  it("says when the entry couldn't be kept, and when nothing got it through", async () => {
+    addInterest.mockRejectedValue(new Error("store down"));
+    resend.mockImplementation(async () => ({ ok: false, status: 500 }));
+    expect((await post(FORM)).status).toBe(503);
+    expect(warn).toHaveBeenLastCalledWith("[register-interest] not kept (Error); copy: email failed (500); no confirmation");
+    resend.mockImplementation(async () => ({ ok: true, status: 200 }));
+    expect((await post(FORM)).status).toBe(200);
+    expect(warn).toHaveBeenLastCalledWith("[register-interest] not kept (Error); copy: emailed; confirmation: confirmed");
+  });
+
+  it("never holds a name or an address", async () => {
+    resend.mockImplementation(async () => { throw Object.assign(new TypeError("fetch failed: sam@example.com"), { cause: { code: "sam@example.com" } }); });
+    await post(FORM);
+    takeTurn.mockRejectedValue(new Error("no sam@example.com"));
+    await post(FORM);
+    const all = JSON.stringify([...info.mock.calls, ...warn.mock.calls]);
+    expect(logged().length).toBeGreaterThanOrEqual(2);
+    for (const s of ["sam@example.com", "Sam Walker", "Southbank", "example.com", "owner@"]) expect(all).not.toContain(s);
   });
 });
 

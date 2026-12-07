@@ -21,7 +21,9 @@ import { signInSite } from "@/lib/signInSite";
 // state its "screen" setting and its taps reach, and the page is brought to the
 // same state the way a person would. Their markup, classes and words must
 // match, with the canvas's links mapped as scripts/public-site/convert.mjs maps
-// them, and its crest as lib/clubs.js's (the same crest, larger).
+// them, and its crest as lib/clubs.js's (the same crest, larger). The canvas's
+// side is what its runtime draws, not only its template: the words it fills in
+// each sit in a span, which its stylesheet styles on the club's row.
 afterEach(cleanup);
 
 const DESIGN = path.resolve(__dirname, "../design/public-site-2026-12");
@@ -72,7 +74,18 @@ function canvasValues(file, { screen: shown, club = "none", state = {} }) {
 }
 const lookup = (vals, ref) => ref.split(".").reduce((o, k) => (o == null ? undefined : o[k]), vals);
 const tpl = (s) => s.match(/^\{\{\s*([\w.]+)\s*\}\}$/)[1];
+// An attribute's {{ }}: the value, written in.
 const fill = (s, vals) => s.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, ref) => String(lookup(vals, ref) ?? ""));
+// Text's {{ }}, as the canvas's runtime draws it (_runtime/support.js): each
+// value in a <span> of its own, which the canvas's stylesheet can style (its
+// class, "sc-interp", is the runtime's own and styled only in its editor).
+// No value draws nothing, and an empty one an empty span, which shows nothing,
+// so the page leaves it out.
+const fillText = (s, vals) => s.split(/\{\{\s*([\w.]+)\s*\}\}/g).flatMap((part, i) => {
+  if (i % 2 === 0) return [part];
+  const v = lookup(vals, part);
+  return v == null || typeof v === "boolean" || v === "" ? [] : [node("span", {}, [String(v)])];
+});
 
 // One shape for both: an element is { tag, attrs, children }, text a string.
 function node(tag, attrs, children) {
@@ -97,7 +110,7 @@ function node(tag, attrs, children) {
 function fromCanvas(el, vals, map) {
   const out = [];
   for (const n of el.childNodes) {
-    if (n.nodeType === 3) { out.push(fill(n.nodeValue, vals)); continue; }
+    if (n.nodeType === 3) { out.push(...fillText(n.nodeValue, vals)); continue; }
     if (n.nodeType !== 1) continue;
     if (n.localName === "sc-if") {
       if (lookup(vals, tpl(n.getAttribute("value")))) out.push(...fromCanvas(n, vals, map));

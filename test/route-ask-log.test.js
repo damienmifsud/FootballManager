@@ -66,6 +66,28 @@ describe("POST /api/ask-log: a quick answer, kept with who asked", () => {
     expect(addAskLog.mock.calls[0].slice(0, 2)).toEqual(["u9", expect.objectContaining({ who: { label: "Someone with the team code" } })]);
   });
 
+  // A page names the team it was opened for (lib/viewer.js): the answer is
+  // kept for that team, or refused, whatever another tab has chosen since.
+  it("keeps it for the asking page's own team, not the cookie's", async () => {
+    auth.mockResolvedValue({ user: { email: "jane@example.com" } });
+    membershipsForEmail.mockResolvedValue({ memberships: [
+      { teamSlug: "u10", teamName: "Under 10s", role: "parent", playerId: "p1", playerName: "Sam Lee" },
+      { teamSlug: "u9", teamName: "Under 9s", role: "parent", playerId: "p2", playerName: "Leo Lee" }
+    ] });
+    teamBySlug.mockImplementation(async (slug) => TEAMS.find((t) => t.slug === slug) || null);
+    const res = await (await route()).POST(fakeRequest({ url: "http://localhost/api/ask-log", body: { question: "Next game?" }, headers: { "X-Page-Team": "u9" }, cookies: { team_slug: "u10" } }));
+    expect(res.status).toBe(200);
+    expect(addAskLog.mock.calls.map(([slug]) => slug)).toEqual(["u9"]);
+  });
+
+  it("in team-code mode, a page opened with another team's code keeps nothing", async () => {
+    delete process.env.AUTH_SECRET;
+    teamFromCookieHeader.mockReturnValue({ slug: "u9", name: "Under 9s" });
+    const res = await (await route()).POST(fakeRequest({ url: "http://localhost/api/ask-log", body: { question: "Next game?" }, headers: { "X-Page-Team": "u10" } }));
+    expect(res.status).toBe(403);
+    expect(addAskLog).not.toHaveBeenCalled();
+  });
+
   it("keeps nothing without a question or a team, and says when it couldn't be kept", async () => {
     expect((await post({ question: "  " })).status).toBe(400);
     expect((await (await route()).POST(fakeRequest({ url: "http://localhost/api/ask-log" }))).status).toBe(400);

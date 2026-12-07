@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, act, within } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 // next/font only works inside a Next build: the page needs only its class names.
 vi.mock("@/components/site/fonts", () => ({ FONT_VARIABLES: "fonts" }));
@@ -93,8 +94,13 @@ describe("/login", () => {
 
   it("loads the site's stylesheet and fonts, on the canvas's .fm-root with its gold highlight", async () => {
     providersReply = ALL;
+    // Each version's own markup, as the server sends it: React moves the <link>
+    // into <head> and keeps it there across tests, so the document can't tell
+    // which version put it there.
+    for (const host of [WWW, CLUB]) {
+      expect(renderToStaticMarkup(<SignInPage host={host} env={PROD} />), host).toContain(`<link rel="stylesheet" href="${SITE_CSS}"`);
+    }
     const { container } = show();
-    expect(document.querySelector(`link[rel="stylesheet"][href="${SITE_CSS}"]`)).toBeTruthy();
     const root = container.querySelector(".fm-root");
     expect(root.id).toBe("top");
     expect(root.className).toBe("fm-root pricing-off fonts");
@@ -508,6 +514,14 @@ describe("what the old sign-in page did, kept", () => {
     expect(signIn).toHaveBeenCalledWith("microsoft-entra-id", { callbackUrl: "/" });
     const buttons = [...document.querySelectorAll(".fm-si-sso button")].map((b) => b.textContent);
     expect(buttons).toEqual(["Continue with Google", "Continue with Microsoft"]);
+  });
+
+  it("Microsoft without Google shows only the Microsoft button", async () => {
+    providersReply = { ...MICROSOFT, ...RESEND };
+    show();
+    await screen.findByRole("button", { name: "Continue with Microsoft" });
+    expect([...document.querySelectorAll(".fm-si-sso button")].map((b) => b.textContent)).toEqual(["Continue with Microsoft"]);
+    expect(screen.queryByRole("button", { name: "Continue with Google" })).toBeNull();
   });
 
   it("email-link-only mode has no divider and no SSO buttons", async () => {

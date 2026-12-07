@@ -100,6 +100,27 @@ describe("account mode (AUTH_SECRET set)", () => {
       expect(teamBySlug).toHaveBeenCalledWith("b");
     });
 
+    it("names the team it answers for in X-Team-Slug, with a document or without one", async () => {
+      // The cookie can be changed by another tab, so a page tells by this
+      // header whether an answer is for the team it loaded.
+      auth.mockResolvedValue({ user: { email: "mum@x.com" } });
+      membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", role: "parent", playerId: "p1" }, { teamSlug: "b", role: "parent", playerId: "p2" }] });
+      teamBySlug.mockReturnValue({ slug: "b" });
+      getData.mockResolvedValue({ team: { name: "B" } });
+      const { GET } = await loadRoute({ authOn: true });
+      const res = await GET(fakeRequest({ cookies: { team_slug: "b" } }));
+      expect(res.headers.get("X-Team-Slug")).toBe("b");
+      expect(await res.json()).toEqual({ team: { name: "B" } }); // the document itself is unchanged
+      teamBySlug.mockReturnValue({ slug: "a" });
+      getData.mockResolvedValue(null);
+      const empty = await GET(fakeRequest({ cookies: { team_slug: "a" } }));
+      expect(await empty.json()).toBeNull();
+      expect(empty.headers.get("X-Team-Slug")).toBe("a");
+      // An error names no team.
+      auth.mockResolvedValue(null);
+      expect((await GET(fakeRequest())).headers.get("X-Team-Slug")).toBeNull();
+    });
+
     it("409s (pick a team) when the caller has several teams and no usable team_slug cookie", async () => {
       auth.mockResolvedValue({ user: { email: "mum@x.com" } });
       membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", role: "parent", playerId: "p1" }, { teamSlug: "b", role: "parent", playerId: "p2" }] });
@@ -271,6 +292,7 @@ describe("legacy team-code mode (no AUTH_SECRET)", () => {
     const res = await GET(fakeRequest({ headers: { cookie: "site_auth=team-code" } }));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ team: { name: "A" } });
+    expect(res.headers.get("X-Team-Slug")).toBe("a"); // the team the code opens
     expect(auth).not.toHaveBeenCalled(); // never touches the session machinery
   });
 
@@ -626,5 +648,96 @@ describe("legacy team-code mode — no roles, so no redaction", () => {
     const res = await GET(fakeRequest({ headers: { cookie: "site_auth=team-code" } }));
     expect(await res.json()).toEqual(stored);
     expect(membershipsForEmail).not.toHaveBeenCalled();
+  });
+});
+
+// The save bug: a coach with team A open in one tab opened team B in another
+// (My teams sets the team_slug cookie to B), then saved in the first tab, and
+// team A's players, games and training replaced team B's. A team's page now
+// names the team and hat it was opened with on every request (lib/pageView.js),
+// and the route saves to that team in that hat, or refuses.
+describe("account mode — a save from a page whose team another tab has since changed", () => {
+  const TWO_TEAMS = [
+    { teamSlug: "a", teamName: "Team A", role: "coach" },
+    { teamSlug: "a", teamName: "Team A", role: "parent", playerId: "p1", playerName: "Sam" },
+    { teamSlug: "b", teamName: "Team B", role: "coach" }
+  ];
+  const STORED = {
+    a: { team: { name: "Team A" }, players: [{ id: "pa", name: "Ana" }], fixtures: [], sessions: [] },
+    b: { team: { name: "Team B" }, players: [{ id: "pb", name: "Ben" }], fixtures: [], sessions: [] }
+  };
+  beforeEach(() => {
+    auth.mockResolvedValue({ user: { email: "coach@a.com" } });
+    membershipsForEmail.mockResolvedValue({ memberships: TWO_TEAMS });
+    teamBySlug.mockImplementation((slug) => ({ slug, name: "Team " + slug.toUpperCase() }));
+    getData.mockImplementation(async (slug) => structuredClone(STORED[slug] || null));
+    setData.mockResolvedValue();
+  });
+  const page = (team, role, extra = {}) => ({ "X-Page-Team": team, "X-Page-Role": role, ...extra });
+
+  it("goes to the page's team, and team B is left alone", async () => {
+    const { POST } = await loadRoute({ authOn: true });
+    const edited = { ...STORED.a, players: [...STORED.a.players, { id: "pn", name: "New" }] };
+    const res = await POST(fakeRequest({ body: edited, cookies: { team_slug: "b", act_as: "coach" }, headers: page("a", "coach") }));
+    expect(res.status).toBe(200);
+    expect(setData).toHaveBeenCalledTimes(1);
+    expect(setData.mock.calls[0][0]).toBe("a");
+    expect(setData.mock.calls[0][1].players.map((p) => p.id)).toEqual(["pa", "pn"]);
+  });
+
+  it("a page opened as the parent never saves its document as the coach, whatever act_as says now", async () => {
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: STORED.a, cookies: { team_slug: "a", act_as: "coach" }, headers: page("a", "parent") }));
+    expect(res.status).toBe(403);
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("a page opened as the coach while another tab now wears the parent hat still saves as the coach", async () => {
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: STORED.a, cookies: { team_slug: "a", act_as: "parent" }, headers: page("a", "coach") }));
+    expect(res.status).toBe(200);
+    expect(setData.mock.calls[0][0]).toBe("a");
+  });
+
+  it("a page for a team the login was taken off is refused, and says to reload", async () => {
+    membershipsForEmail.mockResolvedValue({ memberships: TWO_TEAMS.filter((m) => m.teamSlug !== "a") });
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: STORED.a, cookies: { team_slug: "b" }, headers: page("a", "coach") }));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/Reload the page/);
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("reads the page's team too, in the page's hat, and says which team it is", async () => {
+    const { GET } = await loadRoute({ authOn: true });
+    const res = await GET(fakeRequest({ cookies: { team_slug: "b", act_as: "coach" }, headers: page("a", "coach") }));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Team-Slug")).toBe("a");
+    expect((await res.json()).players.map((p) => p.id)).toEqual(["pa"]);
+  });
+
+  it("a save from a page opened viewing as someone is refused, though view-as has since ended", async () => {
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: STORED.a, cookies: { team_slug: "a" }, headers: page("a", "coach", { "X-Page-Viewing-As": "1" }) }));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe(READ_ONLY_MESSAGE);
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("a page opened before pages named their team saves where the cookies say, as it always did", async () => {
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: STORED.b, cookies: { team_slug: "b", act_as: "coach" } }));
+    expect(res.status).toBe(200);
+    expect(setData.mock.calls[0][0]).toBe("b");
+  });
+});
+
+describe("legacy team-code mode — a save from a page whose code another tab has since changed", () => {
+  it("is refused, not saved over the other code's team", async () => {
+    teamFromCookieHeader.mockReturnValue({ slug: "b" }); // the code entered since, in another tab
+    const { POST } = await loadRoute({ authOn: false });
+    const res = await POST(fakeRequest({ body: { team: { name: "A" } }, headers: { cookie: "site_auth=code-b", "X-Page-Team": "a" } }));
+    expect(res.status).toBe(403);
+    expect(setData).not.toHaveBeenCalled();
   });
 });

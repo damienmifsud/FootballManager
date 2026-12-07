@@ -24,17 +24,23 @@ export const dynamic = "force-dynamic";
 // redacted server-side by lib/visibility (no rules, no coach ratings or
 // notes, plan and match record only as far as the coach's "what parents see"
 // switches allow, with game day judged on Brisbane's calendar).
+//
+// The X-Team-Slug header names the team the answer is for (URI-encoded). The
+// team comes from cookies, which another tab can change (My teams, Viewing
+// as), so a page keeps the team it loaded (lib/clientStorage) and, following
+// a live game, drops an answer for any other (components/Dashboard.jsx).
 export async function GET(req) {
   const v = await resolveViewer(req);
   if (v.error) return viewerError(v);
+  const headers = { "X-Team-Slug": encodeURIComponent(v.team.slug) };
   const doc = await getData(v.team.slug);
-  if (doc == null) return NextResponse.json(null);
+  if (doc == null) return NextResponse.json(null, { headers });
   // Each game's crest from the club logo library rides along (opponentCrest,
   // lib/clubLogoStore.js), and the format each competition is played in from
   // the club's set-up (competitionFormats, lib/competitions.js): worked out on
   // every read, never stored.
   const shown = redactForViewer(doc, { role: v.hat.role, playerIds: v.hat.playerIds, todayISO: brisbaneTodayISO() });
-  return NextResponse.json(await withCrestsSafely(withCompetitionFormats(shown, v.team)));
+  return NextResponse.json(await withCrestsSafely(withCompetitionFormats(shown, v.team)), { headers });
 }
 
 // WRITE: the coach hat only in account mode — parents use the narrow

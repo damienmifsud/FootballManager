@@ -23,6 +23,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { FILL_MAX, OUR_CREST, cleanFill } from "@/lib/clubs";
 import { fitLogo, fileToDataUrl } from "@/lib/logoFit";
 import Crest from "@/components/Crest";
+import { apiFetch } from "@/lib/pageView";
 
 const UI = {
   dash: { input: "inp", button: "chip", note: "note", label: "lp-label" },
@@ -55,7 +56,9 @@ const CSS = `
 .lp-msg.err{color:var(--red);}
 `;
 
-export default function LogoPicker({ value, onChange, onBusy, ui = "dash", name = "", sites = true, disabled = false }) {
+// named: the headers of the page it's on (lib/pageView.js), given by a page
+// that knows its own (the dashboard's team settings), for its requests.
+export default function LogoPicker({ value, onChange, onBusy, ui = "dash", name = "", sites = true, disabled = false, named }) {
   const c = UI[ui] || UI.dash;
   const logo = value?.logo || "";
   const fill = cleanFill(value?.fill);
@@ -75,7 +78,7 @@ export default function LogoPicker({ value, onChange, onBusy, ui = "dash", name 
   const siteId = useId();
 
   const ask = async (body) => {
-    const r = await fetch("/api/logo-site", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const r = await apiFetch("/api/logo-site", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, named);
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || "The site couldn't be read.");
     return j;

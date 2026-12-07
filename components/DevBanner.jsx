@@ -9,7 +9,7 @@ export default function DevBanner({ env = process.env }) {
       background: "#1F3A5F", color: "#fff", font: "600 12px/1.35 system-ui, -apple-system, sans-serif",
       textAlign: "center", padding: "6px 12px", paddingTop: "max(6px, env(safe-area-inset-top))"
     }}>
-      Development site, for testing. Changes here don't touch the real site, and it sends no emails.
+      Development site, for testing. Changes here don't touch the real site, and it sends no emails about the schedule.
     </div>
   );
 }
