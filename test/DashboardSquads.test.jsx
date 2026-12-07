@@ -53,15 +53,17 @@ const COMPS = [{ id: "cwinter", name: "Winterfest", playerIds: null }, { id: "cp
 // switches put over them as the route puts them (applySquadChanges, refusing
 // switches that put in only players who have left), and the route's answer.
 // `stored`: the server's squads, by default the page's own; `team`: the
-// players on the team as the server has them, by default the page's own.
+// players on the team as the server has them (or a function giving them as
+// they are when a save lands), by default the page's own.
 // What it holds now is on `.squads`.
 function squadRoute(data, { stored = data.competitionSquads, team = data.players } = {}) {
   const squads = { ...(stored || {}) };
   const save = (body) => {
-    const { playerIds, emptied, stale } = applySquadChanges(squads[body.comp], body.changes, team);
+    const players = typeof team === "function" ? team() : team;
+    const { playerIds, emptied, stale } = applySquadChanges(squads[body.comp], body.changes, players);
     if (stale) return Promise.resolve({ ok: false, status: 409, json: async () => ({ error: SQUAD_OUT_OF_DATE }) });
     if (playerIds === null) delete squads[body.comp]; else squads[body.comp] = playerIds;
-    return Promise.resolve({ ok: true, json: async () => ({ ok: true, comp: body.comp, playerIds, onTeam: team.map((p) => p.id), ...(emptied ? { emptied: true } : {}) }) });
+    return Promise.resolve({ ok: true, json: async () => ({ ok: true, comp: body.comp, playerIds, onTeam: players.map((p) => p.id), ...(emptied ? { emptied: true } : {}) }) });
   };
   save.squads = squads;
   return save;
@@ -543,6 +545,65 @@ describe("Settings — competition squads", () => {
     expect(winterSwitches()).toEqual([true, true, true]);
     expect(savesSent()).toHaveLength(1);
     expect(route.squads).toEqual({ cwinter: ["p1", "p2", "p3"] });
+  });
+
+  it("a player added on this page while a save is out, then switched in on the card opened again, is no newcomer: nothing is said", async () => {
+    const gates = [];
+    const data = makeData({ competitionSquads: { cwinter: ["p1", "p2", "p3"] } });
+    // The team as the server has it: this page's players, as last saved.
+    const route = squadRoute(data, { team: () => { const last = storage.set.mock.calls.at(-1); return last ? JSON.parse(last[1]).players : data.players; } });
+    await coachSettings(data, { save: (body) => new Promise((r) => gates.push(r)).then(() => route(body)) });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(inSquadSw("Alex Smith", "Winterfest")));
+    await waitFor(() => expect(savesSent()).toHaveLength(1));
+    // Back, and Nina is added under Squad while that save is out.
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(screen.queryByText("Competition squads")).toBeNull());
+    nav("Squad");
+    fireEvent.click(await screen.findByText("Add player"));
+    await screen.findByText("Add player", { selector: ".sheet h2" });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Nina" } });
+    fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Ross" } });
+    fireEvent.click(screen.getByText("Save player"));
+    await waitFor(() => expect(storage.set).toHaveBeenCalled());
+    const nina = JSON.parse(storage.set.mock.calls.at(-1)[1]).players.find((p) => p.name === "Nina");
+    // Team settings again: Nina is switched in, which waits for the save that is out.
+    await openSettings();
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(inSquadSw("Nina Ross", "Winterfest")));
+    await act(async () => {});
+    expect(savesSent()).toHaveLength(1);
+    await act(async () => { gates[0](); });
+    await waitFor(() => expect(savesSent()).toHaveLength(2));
+    expect(savesSent()[1]).toEqual(switched(player(nina.id, true)));
+    await act(async () => { gates[1](); });
+    await waitFor(() => expect(route.squads.cwinter).toEqual(["p1", "p3", nina.id]));
+    await waitFor(() => expect(meta("Winterfest")).toBe("3 of 4 players"));
+    await act(async () => {});
+    nothingSaid("Winterfest");
+  });
+
+  it("a save that never answers is given up on, as every save is: the squad goes back, the card says so, and the next switch goes", async () => {
+    const data = makeData({ competitionSquads: { cwinter: ["p1", "p2", "p3"] } });
+    const route = squadRoute(data);
+    let first = true;
+    await coachSettings(data, { save: (body) => { if (first) { first = false; return new Promise(() => {}); } return route(body); } });
+    await screen.findByText("Competition squads");
+    // The test's clock runs the time limit.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      fireEvent.click(sw(inSquadSw("Alex Smith", "Winterfest")));
+      await waitFor(() => expect(savesSent()).toHaveLength(1));
+      await act(async () => { vi.advanceTimersByTime(15_000); });
+      await waitFor(() => expect(saidAs("alert", "Winterfest")).toBe("Couldn't save — try again."));
+      expect(winterSwitches()).toEqual([true, true, true]);
+      fireEvent.click(sw(inSquadSw("Milo Park", "Winterfest")));
+      await waitFor(() => expect(savesSent()).toHaveLength(2));
+      expect(savesSent()[1]).toEqual(switched(player("p3", false)));
+      await waitFor(() => expect(route.squads).toEqual({ cwinter: ["p1", "p2"] }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("with nobody picked, a save that fails puts the squad back and says so in place of the calm line", async () => {
