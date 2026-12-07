@@ -412,7 +412,7 @@ describe("websiteLinksError — why a save's links cannot be stored", () => {
   });
 
   it("names the row whose link is not one", () => {
-    expect(websiteLinksError({ squadi: { competitionId: "1", link: "fq.com.au/draw" } })).toBe("Season: " + NOT_A_WEBSITE_LINK);
+    expect(websiteLinksError({ squadi: { competitionId: "1", link: "fq.com.au/draw" } })).toBe("Main league: " + NOT_A_WEBSITE_LINK);
     expect(websiteLinksError({ squadi: [{ label: "McKay", link: FQ }, { label: " McKain ", link: "http://x.example/y" }] })).toBe("McKain: " + NOT_A_WEBSITE_LINK);
     expect(websiteLinksError({ competitions: [{ name: "Winterfest", link: FQ }, { name: " Premier Invitational ", link: "premierinvitational.dribl.com" }] }))
       .toBe("Premier Invitational: " + NOT_A_WEBSITE_LINK);
@@ -421,7 +421,7 @@ describe("websiteLinksError — why a save's links cannot be stored", () => {
   });
 
   it("the season is checked before the competitions, and the first problem is the one reported", () => {
-    expect(websiteLinksError({ squadi: { link: "nope" }, competitions: [{ name: "Cup", link: "nope" }] })).toBe("Season: " + NOT_A_WEBSITE_LINK);
+    expect(websiteLinksError({ squadi: { link: "nope" }, competitions: [{ name: "Cup", link: "nope" }] })).toBe("Main league: " + NOT_A_WEBSITE_LINK);
   });
 });
 
