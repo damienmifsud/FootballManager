@@ -101,6 +101,20 @@ describe("saveQueue", () => {
     expect(s.calls.map((c) => c.value)).toEqual([{ ratings: 3 }, { ratings: 3, note: "Left foot" }]);
   });
 
+  it("folds a value not kept under the one waiting as asked: here, by leaving it out", async () => {
+    const s = server();
+    const q = saveQueue(s.send, { merge: (older, newer) => [...older, ...newer], fold: (failed, waiting) => waiting });
+    const first = q.save(["a"]);
+    q.save(["b"]);
+    q.save(["c"]);
+    await tick();
+    s.calls[0].fail();
+    expect(await first).toMatchObject({ ok: false, value: ["a"], newer: true });
+    await tick();
+    // What waited goes merged, as before; what failed doesn't go again.
+    expect(s.calls.map((c) => c.value)).toEqual([["a"], ["b", "c"]]);
+  });
+
   it("a save not answered in time counts as failed, its signal is aborted, and the next one goes", async () => {
     const s = server();
     let signal;

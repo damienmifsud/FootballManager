@@ -76,6 +76,19 @@ describe("applyRuleChanges", () => {
     expect(ids(applyRuleChanges(rules(), [{ move: "r_a", before: null }]))).toEqual(["bi-period", "r_b", "r_c", "r_a"]);
   });
 
+  it("puts a rule moved after another just after it, wherever that one is now, and leaves it be when that one has gone", () => {
+    // Another coach has since moved C to the top: B dropped after C still lands next to it.
+    const theirs = [rules()[0], rules()[3], rules()[1], rules()[2]];
+    expect(ids(applyRuleChanges(theirs, [{ move: "r_b", after: "r_c" }]))).toEqual(["bi-period", "r_c", "r_b", "r_a"]);
+    expect(ids(applyRuleChanges(rules(), [{ move: "r_a", after: "r_c" }]))).toEqual(["bi-period", "r_b", "r_c", "r_a"]);
+    const once = applyRuleChanges(rules(), [{ move: "r_a", after: "r_b" }]);
+    expect(ids(once)).toEqual(["bi-period", "r_b", "r_a", "r_c"]);
+    expect(applyRuleChanges(once.rules, [{ move: "r_a", after: "r_b" }]).rules).toEqual(once.rules);
+    // Next to a rule that has gone, or to itself: where it was.
+    expect(ids(applyRuleChanges(rules(), [{ move: "r_a", after: "r_zz" }]))).toEqual(["bi-period", "r_a", "r_b", "r_c"]);
+    expect(ids(applyRuleChanges(rules(), [{ move: "r_a", after: "r_a" }]))).toEqual(["bi-period", "r_a", "r_b", "r_c"]);
+  });
+
   it("adds once, never deletes a built-in, and leaves out changes to rules that have gone", () => {
     const add = { add: { id: "r_d", text: "D", createdAt: 5 } };
     const out = applyRuleChanges(rules(), [add, add, { remove: "bi-period" }, { remove: "r_a" }, { id: "r_zz", off: true }, { move: "r_c", before: "r_zz" }]);

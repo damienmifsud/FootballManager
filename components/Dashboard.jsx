@@ -3367,6 +3367,11 @@ function ClubLogoCard({ team, patchLocal, sites }) {
    Each card writes one team.* field through /api/team-settings and patches
    local state with what the server echoes back. */
 const teamPatch = (patchLocal, patch) => patchLocal((d) => ({ ...d, team: { ...d.team, ...patch } }));
+// Two lists of lineup rules in the same order, each switched the same way.
+const sameRules = (a, b) => {
+  const x = teamRules({ rules: a }), y = teamRules({ rules: b });
+  return x.length === y.length && x.every((r, i) => r?.id === y[i]?.id && !r?.off === !y[i]?.off);
+};
 
 // "1 Feb – 30 Nov 2027" / "1 Oct 2026 – 31 Mar 2027" for the Season card.
 const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -3821,6 +3826,7 @@ function MatchFormatCards({ team, saves: q }) {
 function LineupRulesCard({ team, patchLocal, queueFor }) {
   const rules = teamRules(team);
   const fmt = team.matchFormat || defaultFormatForAgeGroup(team.ageGroup);
+  const named = useContext(PageNamed);
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
   const [dragId, setDragId] = useState(null);
@@ -3828,25 +3834,92 @@ function LineupRulesCard({ team, patchLocal, queueFor }) {
   // applyRuleChanges): the server makes it to the rules as stored, so a rule
   // another coach has added, removed, switched or moved since this page loaded
   // stays as they left it. Changes made while a save is out go together in the
-  // next, in order; the answer is the rules as stored, whole.
+  // next, in order; the answer is the rules as stored, whole. A save that
+  // fails is not sent again: it may have been kept although no answer came,
+  // and made again later it could undo what another coach has done since.
   const q = queueFor("rules", (changes, signal, named) => fetchJson("/api/team-settings", { ruleChanges: changes }, { signal, named }),
-    { merge: (older, newer) => [...older, ...newer] });
+    { merge: (older, newer) => [...older, ...newer], fold: (failed, waiting) => waiting });
   // The words of a failure live on the queue, so the card on screen says them
   // even if it is not the one the change was made on.
   const [err, setErr] = useState(() => q.error || "");
   useEffect(() => { q.show = setErr; return () => { if (q.show === setErr) q.show = null; }; }, [q]);
 
+  // From the first change made with nothing out to the answer that is the
+  // last word, the queue keeps: kept, the rules as last stored; shown, the
+  // rules as the coach last left them; missed, how many changes went in saves
+  // that failed; unsure, whether one of those may have been kept all the same
+  // (no answer came, or the server erred); left, the rules added that there
+  // was no room for.
   const commit = async (next, change) => {
     q.error = null; setErr("");
-    if (!q.pending()) q.kept = team.rules; // nothing out: what is shown is what is stored
+    q.made = (q.made || 0) + 1;
+    if (!q.pending() && !q.reading) { q.kept = team.rules; q.missed = 0; q.unsure = false; q.left = []; }
+    q.shown = next;
     teamPatch(patchLocal, { rules: next });
     const r = await q.save([change]);
-    // A rule added with no room for it (another coach's took the last place) is
-    // left out of the answer, and the full list then says why.
-    if (r.ok && Array.isArray(r.answer?.team?.rules)) q.kept = r.answer.team.rules;
+    // Every change in a save hears the same answer: it is taken once.
+    if (r.taken) return;
+    r.taken = true;
+    if (r.ok) {
+      const stored = r.answer?.team?.rules;
+      if (Array.isArray(stored)) {
+        q.kept = stored;
+        // A rule added with no room for it (another coach's took the last
+        // place) is left out of the answer, and rulesFull says why.
+        if (r.answer.rulesFull) {
+          const have = new Set(stored.map((x) => x?.id));
+          for (const c of r.value) {
+            if (c.add && !have.has(c.add.id) && !r.value.some((d) => d.remove === c.add.id)) q.left.push(c.add.text);
+          }
+        }
+      }
+    } else {
+      q.missed += r.value.length;
+      if (!(r.error?.status >= 400 && r.error?.status < 500)) q.unsure = true;
+    }
     if (r.newer) return;
-    teamPatch(patchLocal, { rules: q.kept });
-    if (!r.ok) { q.error = saveErrorText(r.error); q.show?.(q.error); }
+    const notAdded = !q.left.length ? ""
+      : q.left.length === 1 ? `“${q.left[0]}” wasn't added: there was no room for it. A team can have up to ${MAX_RULES} rules.`
+      : `${q.left.length} rules weren't added: there was no room for them. A team can have up to ${MAX_RULES} rules.`;
+    const say = (words) => {
+      const all = [words, notAdded].filter(Boolean).join(" ");
+      q.error = all || null;
+      q.show?.(all);
+    };
+    // The rules as stored are shown. When a change went in a save that failed
+    // and they aren't as the coach left them, the card says so.
+    const lost = (stored) => q.missed > 0 && !sameRules(stored, q.shown);
+    if (r.ok) {
+      teamPatch(patchLocal, { rules: q.kept });
+      say(lost(q.kept) ? (q.missed === 1 ? "One of your changes" : "Some of your changes") + " may not have been saved: the rules below are as the team has them now." : "");
+      return;
+    }
+    if (!q.unsure) {
+      teamPatch(patchLocal, { rules: q.kept });
+      say(saveErrorText(r.error));
+      return;
+    }
+    // A save that may have been kept: the rules are read again, as stored.
+    const made = q.made;
+    q.reading = (q.reading || 0) + 1;
+    let stored;
+    try {
+      const res = await apiFetch("/api/data", { cache: "no-store" }, named);
+      const doc = res.ok ? await res.json() : null;
+      if (doc?.team && typeof doc.team === "object") stored = doc.team.rules ?? null;
+    } catch {}
+    q.reading -= 1;
+    // A change made since has its own answer, which says how things stand.
+    if (q.made !== made || q.pending()) return;
+    const what = q.missed === 1 ? "That change" : "Some of your changes";
+    if (stored === undefined) {
+      teamPatch(patchLocal, { rules: q.kept });
+      say(what + " may not have been saved. Reload the page to see the rules as the team has them now.");
+      return;
+    }
+    q.kept = stored;
+    teamPatch(patchLocal, { rules: stored });
+    say(lost(stored) ? what + " may not have been saved: the rules below are as the team has them now." : "");
   };
   const toggleOff = (id) => {
     const was = rules.find((r) => r.id === id);
@@ -3873,8 +3946,10 @@ function LineupRulesCard({ team, patchLocal, queueFor }) {
     if (fi < 0 || ti < 0) return;
     const [it] = list.splice(fi, 1);
     list.splice(ti, 0, it);
-    // Sent as where it now is: just before the rule after it (last when none).
-    commit(list, { move: fromId, before: list[ti + 1]?.id ?? null });
+    // Sent as where it was dropped: before the rule dropped on when dragged
+    // up, after it when dragged down. Other rules may have moved since this
+    // page loaded; it still lands next to that one.
+    commit(list, fi > ti ? { move: fromId, before: toId } : { move: fromId, after: toId });
   };
 
   return (

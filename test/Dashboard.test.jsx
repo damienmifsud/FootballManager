@@ -1783,6 +1783,158 @@ describe("Settings — lineup rules", () => {
     expect(bodyOf("/api/team-settings")).toEqual({ ruleChanges: [{ move: "r_b", before: "bi-period" }] });
     await waitFor(() => expect([...document.querySelectorAll(".rule")].map((r) => r.querySelector("span:not(.n)")?.textContent)[0]).toBe("Rule B"));
   });
+
+  it("a rule dragged down onto another is sent as after it, and lands there though another coach has moved the rules since", async () => {
+    const rule = (k) => ({ id: "r_" + k, text: "Rule " + k.toUpperCase(), builtin: false });
+    const mine = { ...makeData().team, rules: [...DEFAULT_RULES, rule("a"), rule("b"), rule("c"), rule("d")] };
+    // Another coach has since moved D to the top of the custom rules.
+    stubNarrowRoutes({ ...mine, rules: [...DEFAULT_RULES, rule("d"), rule("a"), rule("b"), rule("c")] });
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team: mine })) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    const row = (text) => screen.getByText(text).closest(".rule");
+    await screen.findByText("Rule A");
+    fireEvent.dragStart(row("Rule A"));
+    fireEvent.drop(row("Rule C"));
+    await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy());
+    expect(bodyOf("/api/team-settings")).toEqual({ ruleChanges: [{ move: "r_a", after: "r_c" }] });
+    const custom = () => [...document.querySelectorAll(".rule")].map((r) => r.querySelector("span:not(.n)")?.textContent).filter((t) => /^Rule /.test(t));
+    await waitFor(() => expect(custom()).toEqual(["Rule D", "Rule B", "Rule C", "Rule A"]));
+  });
+});
+
+// A save that fails is not sent again, and when no word came back whether it
+// was kept, the rules are read again so the card shows them as stored.
+describe("Settings — lineup rules, a save that fails", () => {
+  // The stand-in server keeps the rules as the real route does (the changes
+  // sent, made to the rules it keeps). Each save waits until the test answers
+  // it, fails it, or loses it (keeps it, but the answer never comes back).
+  // /api/data answers with the team as kept, unless readFails.
+  let gates, stored, readFails, reads;
+  const holdSaves = (team) => {
+    gates = []; stored = JSON.parse(JSON.stringify(team)); readFails = false; reads = 0;
+    fetch.mockImplementation((url, init) => {
+      const u = String(url);
+      if (u.includes("/api/data")) {
+        if (readFails) return Promise.resolve({ ok: false, status: 500, json: async () => { reads += 1; return {}; } });
+        return Promise.resolve({ ok: true, status: 200, json: async () => { reads += 1; return { ...makeData(), team: stored }; } });
+      }
+      if (!u.includes("/api/team-settings")) return Promise.resolve({ ok: false, json: async () => ({}) });
+      const body = JSON.parse(init.body);
+      const keep = () => {
+        const applied = applyRuleChanges(teamRules(stored), body.ruleChanges);
+        stored = { ...stored, rules: sanitizeRules(applied.rules) };
+        return applied.full;
+      };
+      return new Promise((resolve, reject) => gates.push({
+        body,
+        answer: () => {
+          const full = keep();
+          const team = { rules: stored.rules };
+          resolve({ ok: true, status: 200, json: async () => ({ ok: true, team, ...(full ? { rulesFull: true } : {}) }) });
+        },
+        fail: (status = 500) => resolve({ ok: false, status, json: async () => ({}) }),
+        lose: () => { keep(); reject(new TypeError("Failed to fetch")); }
+      }));
+    });
+  };
+  const sent = () => gates.map((g) => g.body.ruleChanges);
+  const on = (name) => screen.getByRole("switch", { name }).getAttribute("aria-checked") === "true";
+  const KEEPER = "Keeper changes only at the break", ZERO = "Nobody plays a spot they're rated 0 in";
+  const open = async (team = makeData().team) => {
+    holdSaves(team);
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team })) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    await screen.findByText("Lineup rules");
+  };
+  // Waits until the rules have been read again n times, then lets the page draw.
+  const readAgain = async (n) => { await waitFor(() => expect(reads).toBe(n)); await act(async () => {}); };
+
+  it("a change whose save failed doesn't go again with the next, and the card says it may not have been saved", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("switch", { name: KEEPER }));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    fireEvent.click(screen.getByRole("switch", { name: ZERO }));
+    await act(async () => { gates[0].fail(); });
+    await waitFor(() => expect(gates).toHaveLength(2));
+    expect(sent()[1]).toEqual([{ id: "bi-rating-zero", off: true }]);
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText("One of your changes may not have been saved: the rules below are as the team has them now.")).toBeTruthy();
+    expect([on(KEEPER), on(ZERO)]).toEqual([true, false]);
+  });
+
+  it("a change kept although its answer never came shows as kept once the next is answered, with no note", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("switch", { name: KEEPER }));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    fireEvent.click(screen.getByRole("switch", { name: ZERO }));
+    await act(async () => { gates[0].lose(); });
+    await waitFor(() => expect(gates).toHaveLength(2));
+    expect(sent()[1]).toEqual([{ id: "bi-rating-zero", off: true }]);
+    await act(async () => { gates[1].answer(); });
+    await act(async () => {});
+    expect([on(KEEPER), on(ZERO)]).toEqual([false, false]);
+    expect(screen.queryByText(/may not have been saved|Couldn't save/)).toBeNull();
+  });
+
+  it("the last save failing with no word whether it was kept: the rules are read again, shown as stored, and the card says so", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("switch", { name: KEEPER }));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    await act(async () => { gates[0].fail(); });
+    expect(await screen.findByText("That change may not have been saved: the rules below are as the team has them now.")).toBeTruthy();
+    expect(reads).toBe(1);
+    expect(on(KEEPER)).toBe(true);
+    expect(screen.queryByText("Couldn't save — try again.")).toBeNull();
+  });
+
+  it("the last save kept although its answer never came: read again, it shows as kept, with no note", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("switch", { name: KEEPER }));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    await act(async () => { gates[0].lose(); });
+    await readAgain(1);
+    expect(on(KEEPER)).toBe(false);
+    expect(screen.queryByText(/may not have been saved|Couldn't save/)).toBeNull();
+  });
+
+  it("when the rules can't be read again either, it says to reload", async () => {
+    await open();
+    readFails = true;
+    fireEvent.click(screen.getByRole("switch", { name: KEEPER }));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    await act(async () => { gates[0].fail(); });
+    expect(await screen.findByText("That change may not have been saved. Reload the page to see the rules as the team has them now.")).toBeTruthy();
+    expect(on(KEEPER)).toBe(true);
+  });
+
+  it("a save refused (a 4xx) goes back and asks to try again, without reading the rules again", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("switch", { name: KEEPER }));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    await act(async () => { gates[0].fail(409); });
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    expect(on(KEEPER)).toBe(true);
+    expect(callTo("/api/data")).toBeUndefined();
+  });
+
+  it("a rule added after another coach took the last place is named as not added", async () => {
+    const nineteen = [...DEFAULT_RULES, ...Array.from({ length: 13 }, (_, i) => ({ id: "r_" + i, text: "Custom rule " + (i + 1), builtin: false }))];
+    await open({ ...makeData().team, rules: nineteen });
+    stored.rules = [...nineteen, { id: "r_theirs", text: "Their rule", builtin: false }];
+    fireEvent.click(screen.getByRole("button", { name: "Add a rule" }));
+    const inp = screen.getByPlaceholderText("e.g. Twins never on together");
+    fireEvent.change(inp, { target: { value: "Twins apart" } });
+    fireEvent.keyDown(inp, { key: "Enter" });
+    await waitFor(() => expect(gates).toHaveLength(1));
+    await act(async () => { gates[0].answer(); });
+    expect(await screen.findByText("“Twins apart” wasn't added: there was no room for it. A team can have up to 20 rules.")).toBeTruthy();
+    expect(screen.queryByText("Twins apart")).toBeNull();
+    expect(screen.getByText("Their rule")).toBeTruthy();
+  });
 });
 
 describe("Settings — lineup rules (cap and refusals)", () => {
@@ -1822,14 +1974,14 @@ describe("Settings — lineup rules (cap and refusals)", () => {
     await waitFor(() => expect(screen.getByRole("switch", { name: "Keeper changes only at the break" }).getAttribute("aria-checked")).toBe("true"));
   });
 
-  it("shows the generic retry message for any other failure", async () => {
+  it("a server error, with the rules unreadable too, says the change may not have been saved and to reload, not the server's words", async () => {
     fetch.mockImplementation(() => Promise.resolve({ ok: false, status: 500, json: async () => ({ error: "boom" }) }));
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
     await enterCoachMode();
     await openSettings();
     fireEvent.click(await screen.findByRole("switch", { name: "Keeper changes only at the break" }));
-    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    expect(await screen.findByText("That change may not have been saved. Reload the page to see the rules as the team has them now.")).toBeTruthy();
     expect(screen.queryByText("boom")).toBeNull();
   });
 });
