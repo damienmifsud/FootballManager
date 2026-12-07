@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { findDay, findOneDay, findRange, explicitRange, fmtDay, dayWords, addDaysISO } from "@/lib/mcp/when";
+import { findDay, findOneDay, findRange, explicitRange, fmtDay, dayWords, addDaysISO, awayFrom } from "@/lib/mcp/when";
 import { readEventRef } from "@/lib/mcp/refs";
 import { ToolError } from "@/lib/mcp/errors";
 
@@ -422,5 +422,21 @@ describe("round 3: a weekday then \"next\"", () => {
     expect(findDay("Saturday next", "2026-12-12")?.iso).toBe("2026-12-19");
     expect(findDay("Saturday next", "2026-12-10")?.iso).toBe(findDay("next Saturday", "2026-12-10")?.iso);
     expect(findDay("Saturday next game", "2026-12-12")?.iso).toBe("2026-12-12");
+  });
+});
+
+describe("refs-only: a day or a week some way off", () => {
+  it("reads \"in 3 days\" as that day, and \"in two weeks\" as the week it falls in", () => {
+    expect(awayFrom("in 3 days", today)).toMatchObject({ matched: "in 3 days", iso: "2026-12-13" });
+    expect(awayFrom("the game in two weeks", today)).toMatchObject({ matched: "in two weeks", week: { from: "2026-12-21", to: "2026-12-27" } });
+    expect(awayFrom("in a fortnight", today)).toMatchObject({ week: { from: "2026-12-21", to: "2026-12-27" } });
+    expect(awayFrom("in a week", today)).toMatchObject({ week: { from: "2026-12-14", to: "2026-12-20" } });
+    expect(awayFrom("in a week's time", today)).toMatchObject({ week: { from: "2026-12-14", to: "2026-12-20" } });
+    expect(awayFrom("two weeks from now", today)).toMatchObject({ week: { from: "2026-12-21", to: "2026-12-27" } });
+    expect(awayFrom("a week away", today)).toMatchObject({ week: { from: "2026-12-14", to: "2026-12-20" } });
+    expect(awayFrom("3 days from today", today)).toMatchObject({ iso: "2026-12-13" });
+  });
+  it("leaves alone a span or a day said another way", () => {
+    for (const text of ["the next two weeks", "next week", "Saturday", "every week", "in the morning", "a week", "two weeks"]) expect(awayFrom(text, today), text).toBeNull();
   });
 });

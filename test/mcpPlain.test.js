@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { plainEvent, plainFits, plainSide, plainSpan, spanInWords, joinedDays, edgeTime } from "@/lib/mcp/plain";
+import { plainEvent, plainSpan, spanInWords, joinedDays, edgeTime, saysNothing } from "@/lib/mcp/plain";
 
-// The gate's one test (lib/mcp/plain.js): which words name an event plainly
-// enough for a change to be saved at once. Anything else is read back with
-// its ref first. Thu 10 Dec 2026 in Brisbane.
+// What the change tools' read-back is told about the words (lib/mcp/plain.js):
+// a ref, which is all a change is saved by; or words, with the day and kind
+// they say and why they may mean another day, for the notes beside the
+// read-back. Words never save. Thu 10 Dec 2026 in Brisbane.
 const TODAY = "2026-12-10";
 const plain = (event, more = {}) => plainEvent({ event, ...more }, TODAY);
 
@@ -24,9 +25,9 @@ describe("plain words for an event", () => {
     ["Round 9", null, null], ["Rd 9", null, null], ["R9", null, null], ["the round 10 game", null, "game"]
   ])("%s is plain", (event, dayISO, kind) => {
     expect(plain(event)).toMatchObject({ plain: true, dayISO, kind });
-    // Nothing else: no `why`, so nothing to read back. "Tonight" is only
-    // what starts in the evening (`after`).
-    expect(Object.keys(plain(event)).sort()).toEqual([...(event === "tonight" ? ["after"] : []), "dayISO", "kind", "kindWords", "plain"]);
+    // Nothing else: no `why` to say beside the read-back, and no ref, so
+    // nothing to save by. ("Tonight" is the evening: the finder's part.)
+    expect(Object.keys(plain(event)).sort()).toEqual(["dayISO", "kind", "kindWords", "plain"]);
   });
 
   it.each([
@@ -62,40 +63,19 @@ describe("plain words for an event", () => {
   });
 });
 
-describe("whether what was found is what plain words said", () => {
-  const game = { kind: "game", dateISO: "2026-12-12", games: [{ id: "f1" }] };
-  const training = { kind: "session", what: "training", dateISO: "2026-12-10" };
-  const carnival = { kind: "session", what: "carnival", dateISO: "2026-12-13", games: [{ id: "k1" }] };
-  it("is on the day said, and of the kind said", () => {
-    expect(plainFits(plain("Saturday"), game)).toBe(true);
-    expect(plainFits(plain("Saturday's game"), game)).toBe(true);
-    expect(plainFits(plain("Sunday"), game)).toBe(false);
-    expect(plainFits(plain("Saturday training"), game)).toBe(false);
-    expect(plainFits(plain("training"), training)).toBe(true);
-    expect(plainFits(plain("the event"), training)).toBe(false);
-    // A carnival's games are games.
-    expect(plainFits(plain("Sunday's game"), carnival)).toBe(true);
-    expect(plainFits(plain("the carnival"), carnival)).toBe(true);
-  });
-  it("a ref fits what it names; words that aren't plain fit nothing", () => {
-    expect(plainFits(plain("game:f1"), game)).toBe(true);
-    expect(plainFits(plain("vs Rovers"), game)).toBe(false);
-    expect(plainFits(plain("Saturday"), null)).toBe(false);
+describe("only a ref is what a change saves by", () => {
+  it("a ref read is its kind and id; words read no ref, however plain", () => {
+    expect(plain("game:f1").ref).toMatchObject({ kind: "game", id: "f1" });
+    for (const event of ["Saturday", "next game", "training Thursday", "Round 9", "the 9am game", "vs Rovers"]) expect(plain(event).ref, event).toBeUndefined();
   });
 });
 
-describe("a plain side for a duty", () => {
-  const labels = ["McKay", "McKain"];
-  it.each(["", "McKay", "mckain", "the McKain side", "McKay's", "9:30", "at 8:30am", "the 9:30"])("%s is plain", (side) => {
-    expect(plainSide(side, labels)).toBe(true);
+describe("words that name nothing", () => {
+  it.each(["it", "this one", "the one", "her one", "the", "that", "his one", "them", "the same one", "this"])("%s says nothing", (event) => {
+    expect(saysNothing(event)).toBe(true);
   });
-  it.each(["Tigers", "Field 2", "McKay vs Lions", "the early one", "McK"])("%s is not plain", (side) => {
-    expect(plainSide(side, labels)).toBe(false);
-  });
-  it("a side label is plain only when the round has it, once", () => {
-    expect(plainSide("A", ["A", "B"])).toBe(true);
-    expect(plainSide("McKay", [])).toBe(false);
-    expect(plainSide("McKay", ["McKay", "McKay"])).toBe(true);
+  it.each(["", "Saturday", "the next one", "next one", "the game", "upcoming", "the one on Saturday", "game:f1", "星期六"])("%s says something, or isn't words", (event) => {
+    expect(saysNothing(event)).toBe(false);
   });
 });
 
@@ -149,15 +129,8 @@ describe("round 3: days that may mean another, and spans said in words", () => {
   it("letters of another script beside plain words, two refs, aren't plain", () => {
     for (const event of ["星期六 game", "next 土曜日", "Ｒｏｖｅｒｓ", "game:f1 game:f2", "game:f1 and session:s1@2026-12-10"]) expect(plain(event).plain, event).toBe(false);
   });
-  it("\"tonight\" is only what starts in the evening", () => {
-    const read = plain("tonight");
-    expect(read.after).toBe("16:00");
-    expect(plainFits(read, { kind: "game", dateISO: TODAY, games: [{ id: "f9", time: "11:00" }] })).toBe(false);
-    expect(plainFits(read, { kind: "session", what: "training", dateISO: TODAY, time: "17:30" })).toBe(true);
-  });
-  it("a kick-off time with ordinary words beside it is a plain side; a name beside it isn't", () => {
-    for (const side of ["the 9am game", "the 9:30 kick-off", "9:30 match"]) expect(plainSide(side, ["McKay", "McKain"]), side).toBe(true);
-    for (const side of ["the 9am Rovers game", "9:30 at Oxley"]) expect(plainSide(side, ["McKay", "McKain"]), side).toBe(false);
+  it("\"tonight\" is today (which of today's events is the finder's: the evening)", () => {
+    expect(plain("tonight")).toEqual({ plain: true, dayISO: TODAY, kind: null, kindWords: [] });
   });
   it("one event said beside a span is marked, so the tool can ask when the span holds more", () => {
     const fortnight = { from: "2026-12-12", to: "2026-12-20" };
@@ -173,6 +146,14 @@ describe("round 3: days that may mean another, and spans said in words", () => {
     expect(spanInWords({ event: "training next week" }, TODAY)).toEqual({ from: "2026-12-14", to: "2026-12-20", what: "training" });
     expect(spanInWords({ event: "this weekend", what: "game" }, TODAY)).toEqual({ from: "2026-12-12", to: "2026-12-13", what: "game" });
     for (const event of ["vs Rovers next week", "every week", "last week", "next Saturday", "the game"]) expect(spanInWords({ event }, TODAY), event).toBeNull();
+  });
+  it("a day or a week some way off is one event's, not a span", () => {
+    const away = ["in two weeks", "the game in two weeks", "in a week", "in a fortnight", "in 3 days", "two weeks from now", "a week away", "training in a week's time"];
+    for (const event of away) expect(spanInWords({ event }, TODAY), event).toBeNull();
+    // Beside from and to, they pick out one event, so they narrow the span.
+    for (const event of away) expect(plainSpan({ event, what: "game" }, { from: "2026-12-12", to: "2026-12-27" }, TODAY), event).toEqual({ narrow: true });
+    // "The next two weeks" is still every day up to then.
+    expect(spanInWords({ event: "the next two weeks" }, TODAY)).toEqual({ from: "2026-12-10", to: "2026-12-23", what: "" });
   });
   it("two days joined in one event are each named; an event's name and date aren't", () => {
     expect(joinedDays("Saturday and Sunday", TODAY)).toEqual(["2026-12-12", "2026-12-13"]);

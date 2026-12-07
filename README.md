@@ -621,14 +621,9 @@ duties (taking or handing back fruit and jersey washing; coaches also assign dut
 goalkeeper). Adding or changing games, training and players, lineups and match day, and
 club admin are still done on the site.
 
-A change named in plain words ("Saturday", "next game", "training Thursday", "Round 9")
-saves at once. One named any other way ("vs Rovers", a ground, an event's title), or
-"tomorrow" just after midnight, is checked first: the assistant reads back the game or
-event it found and saves it only once the person says that's the one. A span of days
-("away from 12 to 20 December") changes every event of one sort on those days, so it's
-used only when the person means all of them; words beside it that would pick out some
-of them, or a first or last day that may mean another day ("from Saturday arvo",
-"tomorrow" just after midnight), are asked about, with each event named.
+Nothing is changed straight from what you say: the assistant first says the change back
+to you (the child, and the game or event with its day and time) and saves it only once
+you say that's the one.
 
 **Switching it on.** It needs account sign-in (`AUTH_SECRET`); with only a team code it
 stays off, since a shared code says nothing about who is asking. Then:
@@ -784,14 +779,15 @@ Football MGR itself:
    `Authorization` = `"Bearer " & System.User.AccessToken`, `Content-Type` =
    `application/json`, `Accept` = `application/json, text/event-stream`, body like
    `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_schedule","arguments":{}}}`.
-   In "Mark my child in or out", an answer starting "Not saved yet" names the game or
-   event it found and its ref: ask the parent whether that's the one, and on yes send
-   the same request again with that ref as the `event`. A ref is one child's event: if
-   the answer names one ref for each child, send the request once per ref, with that
-   child's name as the `player`. An answer that says a child was "not saved" because
-   the ref is another team's event wants that child's own ref, sent the same way. Send
-   days as the parent said them ("tomorrow", not a date worked out), and use `from` and
-   `to` only when they mean every event on those days.
+   In "Mark my child in or out", a reply saves only when its `event` is a ref. Any
+   other words are answered "Not saved yet", naming the game or event found with its
+   ref: ask the parent whether that's the one, and on yes send the request again with
+   that ref as the `event` (and no `from` or `to`). If it names several, send one
+   reply per ref, each with the child it names as the `player`. A ref is one child's
+   event; an answer that says a ref is another team's names that child's own event and
+   its ref, to ask about the same way. Send days as the parent said them ("tomorrow",
+   not a date worked out), and use `from` and `to` only when they mean every event on
+   those days.
 3. **On the site.** Channels, Web app (or Custom website): copy the address in the
    embed code's `src`, and set `COPILOT_STUDIO_CHAT_URL` to it. Signed-in families then
    find the chat at `/assistant`, and `/connect` links to it. Only an https address at
