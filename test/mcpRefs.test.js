@@ -595,7 +595,7 @@ describe("a round whose two games have no date yet", () => {
     await expect(reply([{ player: "Sam S.", event: "vs Hawks", status: "out", reason: "Away" }, { player: "Sam S.", event: "vs Eagles", status: "in" }])).rejects.toThrow("can't be out for one and in for the other");
     expect(posts).toEqual([]);
     const ok = replyAs(UNDATED());
-    expect(await readBackThenSave(ok, { player: "Sam S.", event: "vs Eagles", status: "in" }, "game:u1")).toContain("This covers both the McKay and McKain games.");
+    expect(await readBackThenSave(ok, { player: "Sam S.", event: "vs Eagles", status: "in" }, "round:u1")).toContain("This covers both the McKay and McKain games.");
     expect(ok.posts).toEqual([{ kind: "game", id: "u1", playerId: "p1", status: "in", teamSlug: "u9" }]);
   });
 });
@@ -639,7 +639,7 @@ describe("every name the tools print reads back as that event", () => {
   ];
   it("covers each kind of event", () => {
     const keys = groups.map(groupRef);
-    for (const k of ["game:s9", "game:x10a", "game:x10b", "game:p11a", "game:y14a", "game:y14b", "game:t15", "game:w2", "session:carn@2026-12-13", "session:t@2026-12-10", "session:photo@2026-12-12", "game:u12", "game:u13a"]) expect(keys).toContain(k);
+    for (const k of ["game:s9", "game:x10a", "game:x10b", "round:p11a", "game:y14a", "game:y14b", "game:t15", "game:w2", "session:carn@2026-12-13", "session:t@2026-12-10", "session:photo@2026-12-12", "game:u12", "round:u13a"]) expect(keys).toContain(k);
   });
   it.each(groups.map((g) => [groupName(doc, g, T.todayISO), groupRef(g)]))("%s", (name, ref) => {
     const r = findEvent(doc, { event: name }, T);
@@ -760,7 +760,7 @@ describe("set_availability: one reply record, said once and said right", () => {
     doc.players = doc.players.map((p) => (p.id === "p3" ? { ...p, guest: true, fromISO: "2026-12-14" } : p));
     const { posts, reply } = replyAs(doc, { own: ["p1", "p3"] });
     await expect(reply([{ player: "my kids", event: "next game", status: "out" }])).rejects.toThrow(
-      "\"next game\" isn't the same event for each of them: for Sam it's Round 9, Sat 12 Dec: McKay vs Rovers 8:30am and McKain vs Lions 9:30am (ref game:a); for Mia it's Winterfest · Round 2 vs Bulls, Sun 20 Dec 8am (ref game:w). Which one? Name it (its ref will do), or reply for each player on their own."
+      "\"next game\" isn't the same event for each of them: for Sam it's Round 9, Sat 12 Dec: McKay vs Rovers 8:30am and McKain vs Lions 9:30am (ref round:a); for Mia it's Winterfest · Round 2 vs Bulls, Sun 20 Dec 8am (ref game:w). Which one? Name it (its ref will do), or reply for each player on their own."
     );
     expect(posts).toEqual([]);
     // Naming one: Mia isn't playing then, and that's said.
@@ -776,7 +776,7 @@ describe("set_availability: one reply record, said once and said right", () => {
       .rejects.toThrow("for Sam S. it's Winterfest · Round 2 vs Bulls, Sun 20 Dec 8am (ref game:w); for Sam T. it's Round 10 vs Hawks, Sat 26 Dec 8am (ref game:x).");
     // The same next game for both is one reply each, as before.
     const same = replyAs(DOC(), { own: ["p1", "p3"] });
-    await readBackThenSave(same, { player: "my kids", event: "next game", status: "in" }, "game:a");
+    await readBackThenSave(same, { player: "my kids", event: "next game", status: "in" }, "round:a");
     expect(same.posts.map((p) => [p.id, p.playerId])).toEqual([["a", "p1"], ["a", "p3"]]);
   });
 });
@@ -1073,8 +1073,8 @@ describe("today's group under way, for a span from today", () => {
     // It's left out of the read-back's refs, and said with its own ref.
     const h = replyAs(DOC(), { todayISO: "2026-12-12", nowHHMM: "08:45" });
     const said = await readBackOf(h, [{ player: "Sam S.", what: "game", from: "today", to: "2026-12-31", status: "out", reason: "Sick" }]);
-    expect(said).toContain("(ref game:a) is under way now: McKay vs Rovers at 8:30am has kicked off, and McKain vs Lions at 9:30am is still to come. The site keeps one reply for all of it, so it's left out for Sam Smith. If the person wants that reply changed too, add a reply with its ref.");
-    expect(said).not.toContain("with event \"game:a\"");
+    expect(said).toContain("(ref round:a) is under way now: McKay vs Rovers at 8:30am has kicked off, and McKain vs Lions at 9:30am is still to come. The site keeps one reply for all of it, so it's left out for Sam Smith. If the person wants that reply changed too, add a reply with its ref.");
+    expect(said).not.toContain("with event \"round:a\"");
     // The carnival at 9:30: Oxley's 9am game is under way, Souths' at 10 to come.
     const k = replyAs(DOC(), { todayISO: "2026-12-13", nowHHMM: "09:30" });
     const carn = await readBackOf(k, [{ player: "Sam S.", what: "everything", from: "today", to: "2026-12-20", status: "out" }]);
@@ -1270,8 +1270,9 @@ describe("a number that can only be one thing here, or that counts games", () =>
   });
   it("names the one thing it can be, or says nothing fits, never \"could be  or\"", () => {
     // These once read '"2" could be  or Field 2'.
-    expect(findEvent(NUMS(), { event: "Round 9 game 2 8:30am" }, T).error).toBe("There's no game matching \"2\" at 8:30am on the team's schedule.");
-    expect(findEvent(NUMS(), { event: "Round 9 game 19" }, T).error).toBe("There's no game matching \"19\" on the team's schedule.");
+    // With the round said, and its game offered by ref (round 2's P15).
+    expect(findEvent(NUMS(), { event: "Round 9 game 2 8:30am" }, T).error).toBe("There's no game in Round 9 matching \"2\" at 8:30am on the team's schedule. Do you mean Round 9 vs Rovers, Sat 12 Dec 8:30am (ref game:f1)?");
+    expect(findEvent(NUMS(), { event: "Round 9 game 19" }, T).error).toBe("There's no game in Round 9 matching \"19\" on the team's schedule. Do you mean Round 9 vs Rovers, Sat 12 Dec 8:30am (ref game:f1)?");
     const r = findEvent(NUMS(), { event: "Round 9 game 4 8:30am" }, T);
     expect(r.group).toBeUndefined();
     expect(r.error).toBe("\"4\" could only be Field 4 here: Round 9 vs Rovers, Sat 12 Dec 8:30am (ref game:f1). Is that the one you mean?");
@@ -1282,7 +1283,7 @@ describe("a number that can only be one thing here, or that counts games", () =>
     const duty = findEvent(NUMS(), { event: "game 11" }, { ...T, kinds: ["game"] });
     expect(duty.error).toBe("\"11\" could be Round 11, Field 11 or 11 o'clock. Round 11: Round 11, McKay vs Bulls, Sat 9 Jan 2027 8:30am (ref game:f4); Round 11, McKain vs Hawks, Sat 9 Jan 2027 9:30am (ref game:f5). A ground or name with 11 in it: nothing on the schedule. 11 o'clock: nothing on the schedule. Which one?");
     // For a reply, one reply covers both: the round is one choice.
-    expect(findEvent(NUMS(), { event: "game 11" }, T).choices.map((c) => c.ref)).toEqual(["game:f4"]);
+    expect(findEvent(NUMS(), { event: "game 11" }, T).choices.map((c) => c.ref)).toEqual(["round:f4"]);
   });
   it("a number before \"games\" counts them", () => {
     // "the 2 games on Sat 9 Jan" was asked about as Round 2, Field 2 or 2 o'clock.
@@ -1487,7 +1488,7 @@ describe("what has already started today, said of a pair", () => {
     }
     // For a reply, the round is one choice, as one reply covers both.
     const reply = findEvent(PAIR(), { event: "Saturday" }, at("2027-01-09", "09:00"));
-    expect(reply.error).toBe("Round 11, Sat 9 Jan: McKay vs Bulls 8:30am and McKain vs Hawks 9:30am (ref game:f4) is under way: McKay vs Bulls at 8:30am has kicked off, and McKain vs Hawks at 9:30am is still to come. Do you mean today's, or the next one: Round 13 vs Eagles, Sat 23 Jan 8am (ref game:f6)?");
+    expect(reply.error).toBe("Round 11, Sat 9 Jan: McKay vs Bulls 8:30am and McKain vs Hawks 9:30am (ref round:f4) is under way: McKay vs Bulls at 8:30am has kicked off, and McKain vs Hawks at 9:30am is still to come. Do you mean today's, or the next one: Round 13 vs Eagles, Sat 23 Jan 8am (ref game:f6)?");
   });
   it("a weekday offers both games, saying which has kicked off, and asks which", () => {
     const r = findEvent(PAIR(), { event: "Saturday" }, duty("2027-01-09", "09:00"));
@@ -1691,7 +1692,7 @@ describe("one game of today's pair named, still to come", () => {
   });
   it("still asks for a reply, for a later McKain game on a Saturday, or once it has kicked off", () => {
     // A reply covers the whole round, and McKay's game has kicked off.
-    expect(findEvent(PAIR(), { event: "McKain Saturday" }, at("2027-01-09", "09:00")).error).toBe("Round 11, Sat 9 Jan: McKay vs Bulls 8:30am and McKain vs Hawks 9:30am (ref game:f4) is under way: McKay vs Bulls at 8:30am has kicked off, and McKain vs Hawks at 9:30am is still to come. Is that the one you mean?");
+    expect(findEvent(PAIR(), { event: "McKain Saturday" }, at("2027-01-09", "09:00")).error).toBe("Round 11, Sat 9 Jan: McKay vs Bulls 8:30am and McKain vs Hawks 9:30am (ref round:f4) is under way: McKay vs Bulls at 8:30am has kicked off, and McKain vs Hawks at 9:30am is still to come. Is that the one you mean?");
     const later = PAIR([{ id: "f7", round: 14, side: "McKain", dateISO: "2027-01-30", time: "09:30", opponent: "Lions" }]);
     expect(refsOf(findEvent(later, { event: "McKain Saturday" }, duty("09:00")))).toEqual(["game:f5", "game:f7"]);
     expect(findEvent(PAIR(), { event: "McKain Saturday" }, duty("09:45")).error).toBe("Round 11, Sat 9 Jan: McKay vs Bulls 8:30am and McKain vs Hawks 9:30am has already started today: McKain vs Hawks at 9:30am (ref game:f5). Is that the one you mean?");
@@ -1718,14 +1719,14 @@ describe("a cancelled game is never what has started today", () => {
     const reply = findEvent(PAIR(), { event: "the 8:30 game" }, when("09:00", null));
     expect(reply.group).toBeUndefined();
     expect(reply.error).not.toContain("started");
-    expect(reply.error).toBe("McKay vs Bulls at 8:30am today is cancelled. Do you mean today's round (McKain vs Hawks at 9:30am, ref game:f4)?");
+    expect(reply.error).toBe("McKay vs Bulls at 8:30am today is cancelled. Do you mean today's round (McKain vs Hawks at 9:30am, ref round:f4)?");
     expect(findEvent(PAIR(), { event: "Saturday" }, when("09:00", ["game"])).group.key).toBe("game:f4");
   });
   it("is named as cancelled, and not offered, beside what has started", () => {
     const r = findEvent(PAIR(), { event: "Saturday" }, when("11:45", ["game"]));
     expect(r.error).toBe("Round 11, Sat 9 Jan: McKay vs Bulls 8:30am and McKain vs Hawks 9:30am has already started today: McKain vs Hawks at 9:30am (ref game:f5); McKay vs Bulls at 8:30am is cancelled. Do you mean today's, or the next one: Round 13 vs Eagles, Sat 23 Jan 8am (ref game:f6)?");
     expect(refsOf(r)).toEqual(["game:f5", "game:f6"]);
-    expect(findEvent(PAIR(), { event: "Saturday" }, when("11:45", null)).error).toBe("Round 11, Sat 9 Jan: McKay vs Bulls 8:30am and McKain vs Hawks 9:30am (ref game:f4) has already started today; McKay vs Bulls at 8:30am is cancelled. Do you mean today's, or the next one: Round 13 vs Eagles, Sat 23 Jan 8am (ref game:f6)?");
+    expect(findEvent(PAIR(), { event: "Saturday" }, when("11:45", null)).error).toBe("Round 11, Sat 9 Jan: McKay vs Bulls 8:30am and McKain vs Hawks 9:30am (ref round:f4) has already started today; McKay vs Bulls at 8:30am is cancelled. Do you mean today's, or the next one: Round 13 vs Eagles, Sat 23 Jan 8am (ref game:f6)?");
   });
 });
 
@@ -1761,8 +1762,8 @@ describe("today's game at the time said is cancelled, and that time has gone", (
     for (const now of ["09:00", "09:45"]) {
       const reply = findEvent(PAIR(), { event: "the 8:30 game" }, at("2027-01-09", now));
       expect(reply.group, now).toBeUndefined();
-      expect(reply.error, now).toBe("McKay vs Bulls at 8:30am today is cancelled. Do you mean today's round (McKain vs Hawks at 9:30am, ref game:f4), or the next one: Round 13 vs Sun Valley, Sat 23 Jan 8:30am (ref game:f6)?");
-      expect(refsOf(reply), now).toEqual(["game:f4", "game:f6"]);
+      expect(reply.error, now).toBe("McKay vs Bulls at 8:30am today is cancelled. Do you mean today's round (McKain vs Hawks at 9:30am, ref round:f4), or the next one: Round 13 vs Sun Valley, Sat 23 Jan 8:30am (ref game:f6)?");
+      expect(refsOf(reply), now).toEqual(["round:f4", "game:f6"]);
       // For a duty, today's choice is McKain's game, the one still on.
       const duty = findEvent(PAIR(), { event: "the 8:30 game" }, { todayISO: "2027-01-09", nowHHMM: now, kinds: ["game"] });
       expect(duty.error, now).toBe("McKay vs Bulls at 8:30am today is cancelled. Do you mean today's McKain vs Hawks at 9:30am (ref game:f5), or the next one: Round 13 vs Sun Valley, Sat 23 Jan 8:30am (ref game:f6)?");
@@ -2651,7 +2652,8 @@ describe("refs-only: a read-back too long for one call", () => {
     const h = replyAs(MANY(25));
     const said = await readBackOf(h, [span]);
     expect((said.match(/ with event "/g) || []).length).toBe(25);
-    expect(said).toContain("That's 25 replies: send them in calls of up to 20 replies each.");
+    // Counted as changes, each call's share named (round 2's P11).
+    expect(said).toContain("That's 25 changes (one for each player at each event), more than 20 in one call, so send the replies in 2 calls, in the order listed: the first 20, then the other 5.");
   });
 
   it("asks for a shorter span when there are too many to check with the person at once", async () => {
