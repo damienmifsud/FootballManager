@@ -109,21 +109,41 @@ async function setup({ email = "mum@example.com", scopes = ["read", "write"], do
   return { rpc, call, store, token, grant };
 }
 
-// Words that aren't plain (a club, a title, an opponent) are read back, not
-// saved: the first call writes nothing and names the event with its ref, and
-// sending that ref back writes exactly that event. Returns the second answer.
-async function readBackThenSave({ call, store }, tool, args, ref) {
+// The rule: a change saves only when its event is a ref. Anything else (a
+// day, "next game", a club, a span) is read back, not saved: the first call
+// writes nothing and names each event with its ref.
+async function readBackOf({ call, store }, tool, args) {
   const all = async () => JSON.stringify(await Promise.all(["u8", "u10", "u12_blue"].map((s) => store.getData(s))));
   const before = await all();
   const first = await call(tool, args);
   expect(first.isError, first.text).toBe(true);
-  expect(first.text).toMatch(/^Not saved yet\. I read /);
-  expect(first.text).toContain(`(ref ${ref}). Ask the person if that's the one. If they say yes, call ${tool} again with event "${ref}"`);
+  expect(first.text).toMatch(/^Not saved yet\. /);
   expect(await all()).toBe(before);
+  return first.text;
+}
+// One event read back; sending its ref back (with no date, from or to, as
+// the read-back says) writes exactly that event. Returns the second answer.
+async function readBackThenSave(h, tool, args, ref) {
+  const said = await readBackOf(h, tool, args);
+  expect(said).toMatch(/^Not saved yet\. I read /);
+  expect(said).toContain(`(ref ${ref}). Ask the person if that's the one. If they say yes, call ${tool} again with event "${ref}"`);
+  const plain = { date: undefined, from: undefined, to: undefined };
   const again = tool === "set_availability"
-    ? { ...args, replies: args.replies.map((r) => ({ ...r, event: ref, date: undefined })) }
+    ? { ...args, replies: args.replies.map((r) => ({ ...r, event: ref, ...plain })) }
     : { ...args, event: ref, date: undefined };
-  const second = await call(tool, again);
+  const second = await h.call(tool, again);
+  expect(second.isError, second.text).toBe(false);
+  return second;
+}
+// Several events read back (a span, several children, two teams): each with
+// its ref and whose it is; one reply per ref sent back, as the read-back
+// says, writes exactly those. `refs`: [player, ref]. Returns the second answer.
+async function readBackThenSaveAll(h, args, refs) {
+  const said = await readBackOf(h, "set_availability", args);
+  expect(said).toContain("Ask the person if those are the ones. If they say yes, call set_availability again with one reply per ref");
+  for (const [player, ref] of refs) expect(said).toContain(`player "${player}" with event "${ref}"`);
+  const [r] = args.replies;
+  const second = await h.call("set_availability", { ...args, replies: refs.map(([player, ref]) => ({ ...r, player, event: ref, date: undefined, from: undefined, to: undefined })) });
   expect(second.isError, second.text).toBe(false);
   return second;
 }
@@ -179,8 +199,7 @@ describe("the MCP endpoint", () => {
 
   it("marks a family's own child out, through the site's own route", async () => {
     const { call, store } = await setup();
-    const r = await call("set_availability", { replies: [{ player: "Sam", event: "Saturday", status: "out", reason: "Away at Nan's" }] });
-    expect(r.isError).toBe(false);
+    const r = await readBackThenSave({ call, store }, "set_availability", { replies: [{ player: "Sam", event: "Saturday", status: "out", reason: "Away at Nan's" }] }, "game:f1");
     expect(r.text).toContain("Sam: out (Away at Nan's) for Round 9 vs Rovers, Sat 12 Dec");
     const f1 = (await store.getData("u8")).fixtures.find((f) => f.id === "f1");
     expect(f1.availability.p1).toMatchObject({ status: "out", reason: "Away at Nan's", by: "Sam S." });
@@ -188,8 +207,7 @@ describe("the MCP endpoint", () => {
 
   it("answers once for both games of a paired round", async () => {
     const { call, store } = await setup();
-    const r = await call("set_availability", { replies: [{ player: "my kids", event: "19 Dec", status: "in" }] });
-    expect(r.isError).toBe(false);
+    const r = await readBackThenSave({ call, store }, "set_availability", { replies: [{ player: "my kids", event: "19 Dec", status: "in" }] }, "game:f2");
     expect(r.text).toContain("covers both the McKay and McKain games");
     const doc = await store.getData("u8");
     expect(doc.fixtures.find((f) => f.id === "f2").availability.p1.status).toBe("in");
@@ -209,11 +227,11 @@ describe("the MCP endpoint", () => {
     expect(split.text).toContain("can't be out for one and in for the other");
     let after = await store.getData("u8");
     expect(after.fixtures.find((f) => f.id === "f2").availability.p1).toBeUndefined();
-    const same = await call("set_availability", { replies: [
+    // The same answer for both is one reply, read back once with its ref.
+    const same = await readBackThenSave({ call, store }, "set_availability", { replies: [
       { player: "Sam", event: "Sat 19 Dec game", status: "out", reason: "Away" },
       { player: "Sam", event: "Sun 20 Dec game", status: "out", reason: "Away" }
-    ] });
-    expect(same.isError).toBe(false);
+    ] }, "game:f2");
     expect(same.text.match(/Sam: out/g)).toHaveLength(1);
     after = await store.getData("u8");
     expect(after.fixtures.find((f) => f.id === "f2").availability.p1.status).toBe("out");
@@ -222,8 +240,9 @@ describe("the MCP endpoint", () => {
 
   it("a kick-off time picks the game: the 9:30 one of a paired round takes the duty", async () => {
     const { call, store } = await setup({ email: "coach@example.com" });
-    const r = await call("set_duty", { event: "Saturday 19 Dec 9:30am game", duty: "fruit", action: "assign", player: "Mia" });
-    expect(r.isError).toBe(false);
+    const said = await readBackOf({ call, store }, "set_duty", { event: "Saturday 19 Dec 9:30am game", duty: "fruit", action: "assign", player: "Mia" });
+    expect(said).toContain("McKain vs Tigers");
+    await readBackThenSave({ call, store }, "set_duty", { event: "Saturday 19 Dec 9:30am game", duty: "fruit", action: "assign", player: "Mia" }, "game:f3");
     const doc = await store.getData("u8");
     expect(doc.fixtures.find((f) => f.id === "f3").fruit).toBe("p2");
     expect(doc.fixtures.find((f) => f.id === "f2").fruit).toBe("");
@@ -234,8 +253,7 @@ describe("the MCP endpoint", () => {
 
   it("replies to one week of a weekly training, by weekday", async () => {
     const { call, store } = await setup();
-    const r = await call("set_availability", { replies: [{ player: "Sam", event: "training thursday", status: "out", reason: "Sick" }] });
-    expect(r.isError).toBe(false);
+    const r = await readBackThenSave({ call, store }, "set_availability", { replies: [{ player: "Sam", event: "training thursday", status: "out", reason: "Sick" }] }, "session:s1@2026-12-10");
     expect(r.text).toContain("Thu 10 Dec");
     expect((await store.getData("u8")).sessions[0].availability["2026-12-10"].p1.status).toBe("out");
   });
@@ -256,9 +274,9 @@ describe("the MCP endpoint", () => {
   });
 
   it("lets a coach mark anyone, and see who's in with reasons and a reminder", async () => {
-    const { call } = await setup({ email: "coach@example.com" });
-    const w = await call("set_availability", { replies: [{ player: "Mia", event: "next game", status: "out", reason: "Sick" }] });
-    expect(w.isError).toBe(false);
+    const h = await setup({ email: "coach@example.com" });
+    const { call } = h;
+    await readBackThenSave(h, "set_availability", { replies: [{ player: "Mia", event: "next game", status: "out", reason: "Sick" }] }, "game:f1");
     const r = await call("get_event", { event: "Saturday" });
     // A family's reason reaches the coach as a quotation, never as our own words.
     expect(r.text).toContain('Out (1): Mia T. (reason: "Sick")');
@@ -268,12 +286,12 @@ describe("the MCP endpoint", () => {
 
   it("takes fruit for the family's child, and refuses the in-goal duty to a family", async () => {
     const { call, store } = await setup();
-    const fruit = await call("set_duty", { event: "Saturday", duty: "fruit", action: "take" });
-    expect(fruit.isError).toBe(false);
+    const fruit = await readBackThenSave({ call, store }, "set_duty", { event: "Saturday", duty: "fruit", action: "take" }, "game:f1");
     expect(fruit.text).toContain("is now Sam S.'s family");
     expect((await store.getData("u8")).fixtures.find((f) => f.id === "f1").fruit).toBe("p1");
-    const gk = await call("set_duty", { event: "Saturday", duty: "gk", action: "take" });
+    const gk = await call("set_duty", { event: "game:f1", duty: "gk", action: "take" });
     expect(gk.isError).toBe(true);
+    expect(gk.text).not.toContain("Not saved yet");
     expect((await store.getData("u8")).fixtures.find((f) => f.id === "f1").gk).toBe("");
   });
 

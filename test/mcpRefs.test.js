@@ -125,7 +125,18 @@ describe("which event", () => {
   });
   it("says plainly when nothing matches", () => {
     expect(findEvent(DOC(), { event: "vs Nobody" }, at("2026-12-10")).error).toContain('matching "nobody"');
-    expect(findEvent(DOC(), { event: "game:zzz" }, at("2026-12-10")).error).toContain("isn't on the team's schedule");
+    expect(findEvent(DOC(), { event: "game:zzz" }, at("2026-12-10")).error).toBe("There's no game with that ref on the team's schedule.");
+  });
+  it("a ref in another letter case is a near miss: asked about with the ref that is, never taken", () => {
+    // Ids are kept as written; "game:A" once said the game wasn't on the
+    // schedule any more.
+    const r = findEvent(DOC(), { event: "game:A" }, at("2026-12-10"));
+    expect(r.group).toBeUndefined();
+    expect(r.error).toBe("There's no game with that ref on the team's schedule. Did you mean Round 9, McKay vs Rovers, Sat 12 Dec 8:30am (ref game:a)?");
+    expect(r.choices.map((c) => c.ref)).toEqual(["game:a"]);
+    const t = findEvent(DOC(), { event: "session:T@2026-12-17" }, at("2026-12-10"));
+    expect(t.group).toBeUndefined();
+    expect(t.error).toContain("Did you mean Training, Thu 17 Dec 5:30pm (ref session:t@2026-12-17)?");
   });
   it("lists the season either side of today, across the new year", () => {
     const ev = eventsBetween(DOC(), "2026-12-28", "2027-01-03", "2026-12-20");
@@ -301,17 +312,32 @@ function replyAs(doc, { todayISO = "2026-12-10", nowHHMM = "10:00", own = ["p1"]
   return { posts, reply: (replies) => tool.run({ replies }, ctx) };
 }
 
-// The gate (lib/mcp/plain.js): a reply whose event was named by words that
-// aren't plain saves nothing; the answer says what they were read as, with
-// its ref, and asks to check with the person. That ref sent back saves
-// exactly that event. Returns the second answer.
-async function readBackThenSave({ posts, reply }, r, ref) {
+// The rule: a reply saves only when its event is a ref. Anything else (a
+// day, "next game", a span) saves nothing; the answer says what the words
+// were read as, with each event's ref, and asks to check with the person.
+// The read-back, with nothing written:
+async function readBackOf({ posts, reply }, replies) {
   let said = "";
-  await reply([r]).then(() => { throw new Error(`saved in one step: ${JSON.stringify(r)}`); }, (e) => { said = e.message; });
+  await reply(replies).then(() => { throw new Error(`saved in one step: ${JSON.stringify(replies)}`); }, (e) => { said = e.message; });
+  expect(said).toMatch(/^Not saved yet\. /);
+  expect(posts).toEqual([]);
+  return said;
+}
+// One event read back; its ref sent back (with no date, from or to, as the
+// read-back says) saves exactly that event. Returns the second answer.
+async function readBackThenSave(h, r, ref) {
+  const said = await readBackOf(h, [r]);
   expect(said).toMatch(/^Not saved yet\. I read /);
   expect(said).toContain(`(ref ${ref}). Ask the person if that's the one. If they say yes, call set_availability again with event "${ref}"`);
-  expect(posts).toEqual([]);
-  return reply([{ ...r, event: ref, date: undefined }]);
+  return h.reply([{ ...r, event: ref, date: undefined, from: undefined, to: undefined }]);
+}
+// Several events read back (a span): each named with its ref and whose it
+// is; one reply per ref sent back saves exactly those. `refs`: [player, ref].
+async function readBackThenSaveAll(h, r, refs) {
+  const said = await readBackOf(h, [r]);
+  expect(said).toContain("Ask the person if those are the ones. If they say yes, call set_availability again with one reply per ref");
+  for (const [player, ref] of refs) expect(said).toContain(`player "${player}" with event "${ref}"`);
+  return h.reply(refs.map(([player, ref]) => ({ ...r, player, event: ref, date: undefined, from: undefined, to: undefined })));
 }
 
 describe("set_availability, on dates", () => {
@@ -324,10 +350,12 @@ describe("set_availability, on dates", () => {
     const doc = DOC();
     doc.fixtures = doc.fixtures.filter((f) => !f.carnivalId).map((f) => (f.id === "b" ? { ...f, dateISO: "2026-12-13" } : f));
     doc.sessions = doc.sessions.filter((s) => s.id !== "carn");
-    const { posts, reply } = replyAs(doc);
-    const text = await reply([{ player: "Sam S.", what: "game", from: "Sat 12 Dec", to: "Sat 12 Dec", status: "out", reason: "Away" }]);
+    const h = replyAs(doc);
+    const r = { player: "Sam S.", what: "game", from: "Sat 12 Dec", to: "Sat 12 Dec", status: "out", reason: "Away" };
+    expect(await readBackOf(h, [r])).toContain("McKay vs Rovers, Sat 12 Dec 8:30am (one reply covers this and McKain vs Lions, Sun 13 Dec 9:30am) (ref game:a)");
+    const text = await readBackThenSave(h, r, "game:a");
     expect(text).toContain("McKay vs Rovers, Sat 12 Dec 8:30am (one reply covers this and McKain vs Lions, Sun 13 Dec 9:30am)");
-    expect(posts).toEqual([{ kind: "game", id: "a", playerId: "p1", status: "out", reason: "Away", teamSlug: "u9" }]);
+    expect(h.posts).toEqual([{ kind: "game", id: "a", playerId: "p1", status: "out", reason: "Away", teamSlug: "u9" }]);
   });
 });
 
@@ -672,10 +700,12 @@ describe("set_availability: one reply record, said once and said right", () => {
     // Sunday 7am: Saturday's game was yesterday. The reply goes to Sunday's
     // game, and the route copies it onto Saturday's: its line says so, and
     // no other line says Saturday's reply wasn't changed.
-    const { posts, reply } = replyAs(SPLIT(), { todayISO: "2026-12-13", nowHHMM: "07:00" });
-    const text = await reply([{ player: "Sam S.", what: "game", from: "Sat 12 Dec", to: "Sun 13 Dec", status: "out", reason: "Sick" }]);
+    const h = replyAs(SPLIT(), { todayISO: "2026-12-13", nowHHMM: "07:00" });
+    const r = { player: "Sam S.", what: "game", from: "Sat 12 Dec", to: "Sun 13 Dec", status: "out", reason: "Sick" };
+    expect(await readBackOf(h, [r])).not.toContain("wasn't changed");
+    const text = await readBackThenSave(h, r, "game:b");
     expect(text).toBe("Sam Smith: out (Sick) for Round 9, McKain vs Lions, Sun 13 Dec 9:30am (one reply covers this and McKay vs Rovers, Sat 12 Dec 8:30am, which has already kicked off, so the reply on that game changes too).");
-    expect(posts).toEqual([{ kind: "game", id: "b", playerId: "p1", status: "out", reason: "Sick", teamSlug: "u9" }]);
+    expect(h.posts).toEqual([{ kind: "game", id: "b", playerId: "p1", status: "out", reason: "Sick", teamSlug: "u9" }]);
     // Saturday's alone is still turned away, and said.
     const sat = replyAs(SPLIT(), { todayISO: "2026-12-13", nowHHMM: "07:00" });
     await expect(sat.reply([{ player: "Sam S.", what: "game", from: "Sat 12 Dec", to: "Sat 12 Dec", status: "out" }])).rejects.toThrow("has already happened, so Sam Smith's reply wasn't changed.");
@@ -684,18 +714,20 @@ describe("set_availability: one reply record, said once and said right", () => {
 
   it("a span says when the round's other game kicked off earlier today, as a reply by day does", async () => {
     // Saturday 10am: McKay kicked off at 8:30; the reply is for Sunday.
-    const { reply } = replyAs(SPLIT(), { todayISO: "2026-12-12", nowHHMM: "10:00" });
-    const text = await reply([{ player: "Sam S.", what: "game", from: "Sun 13 Dec", to: "Sun 13 Dec", status: "out" }]);
+    const h = replyAs(SPLIT(), { todayISO: "2026-12-12", nowHHMM: "10:00" });
+    const r = { player: "Sam S.", what: "game", from: "Sun 13 Dec", to: "Sun 13 Dec", status: "out" };
+    expect(await readBackOf(h, [r])).toContain("I read \"from Sun 13 Dec to Sun 13 Dec\" as Round 9, McKain vs Lions, Sun 13 Dec 9:30am (one reply covers this and McKay vs Rovers, Sat 12 Dec 8:30am, which has already kicked off, so the reply on that game changes too) (ref game:b).");
+    const text = await readBackThenSave(h, r, "game:b");
     expect(text).toBe("Sam Smith: out (Away) for Round 9, McKain vs Lions, Sun 13 Dec 9:30am (one reply covers this and McKay vs Rovers, Sat 12 Dec 8:30am, which has already kicked off, so the reply on that game changes too).");
   });
 
   it("doesn't ask which day's game of a split round, as both are one reply", async () => {
-    const { posts, reply } = replyAs(SPLIT());
-    expect(await reply([{ player: "Sam S.", event: "Round 9", status: "in" }])).toContain("Sam Smith: in for Round 9, McKay vs Rovers, Sat 12 Dec 8:30am (one reply covers this and McKain vs Lions, Sun 13 Dec 9:30am).");
-    expect(posts).toEqual([{ kind: "game", id: "a", playerId: "p1", status: "in", teamSlug: "u9" }]);
+    const h = replyAs(SPLIT());
+    expect(await readBackThenSave(h, { player: "Sam S.", event: "Round 9", status: "in" }, "game:a")).toContain("Sam Smith: in for Round 9, McKay vs Rovers, Sat 12 Dec 8:30am (one reply covers this and McKain vs Lions, Sun 13 Dec 9:30am).");
+    expect(h.posts).toEqual([{ kind: "game", id: "a", playerId: "p1", status: "in", teamSlug: "u9" }]);
     // On Sunday morning, the one still to come.
     const sun = replyAs(SPLIT(), { todayISO: "2026-12-13", nowHHMM: "07:00" });
-    expect(await sun.reply([{ player: "Sam S.", event: "Round 9", status: "in" }])).not.toContain("wasn't changed");
+    expect(await readBackThenSave(sun, { player: "Sam S.", event: "Round 9", status: "in" }, "game:b")).not.toContain("wasn't changed");
     expect(sun.posts.map((p) => p.id)).toEqual(["b"]);
     // Two different events are still a question.
     await expect(replyAs(DOC()).reply([{ player: "Sam S.", event: "Saturday", status: "in" }])).rejects.toThrow("Which one?");
@@ -705,11 +737,11 @@ describe("set_availability: one reply record, said once and said right", () => {
     const doc = SPLIT();
     doc.players = doc.players.map((p) => (p.id === "g1" ? { ...p, untilISO: "2026-12-12" } : p));
     const sat = replyAs(doc, { own: ["g1"] });
-    expect(await sat.reply([{ player: "Jack", event: "Sat 12 Dec game", status: "in" }]))
+    expect(await readBackThenSave(sat, { player: "Jack", event: "Sat 12 Dec game", status: "in" }, "game:a"))
       .toBe("Jack: in for Round 9, McKay vs Rovers, Sat 12 Dec 8:30am (one reply covers this and McKain vs Lions, Sun 13 Dec 9:30am). Jack G. isn't playing McKain vs Lions on Sun 13 Dec: it's outside their guest dates, though the site keeps this one reply on that game too.");
     // Over both days: one reply, said once, and Sunday's refusal isn't said too.
     const both = replyAs(doc, { own: ["g1"] });
-    const text = await both.reply([{ player: "Jack", what: "game", from: "Sat 12 Dec", to: "Sun 13 Dec", status: "in" }]);
+    const text = await readBackThenSave(both, { player: "Jack", what: "game", from: "Sat 12 Dec", to: "Sun 13 Dec", status: "in" }, "game:a");
     expect(text).toContain("Jack G. isn't playing McKain vs Lions on Sun 13 Dec");
     expect(text).not.toContain("isn't playing then");
     expect(both.posts.map((p) => p.id)).toEqual(["a"]);
@@ -740,7 +772,7 @@ describe("set_availability: one reply record, said once and said right", () => {
       .rejects.toThrow("for Sam S. it's Winterfest · Round 2 vs Bulls, Sun 20 Dec 8am (ref game:w); for Sam T. it's Round 10 vs Hawks, Sat 26 Dec 8am (ref game:x).");
     // The same next game for both is one reply each, as before.
     const same = replyAs(DOC(), { own: ["p1", "p3"] });
-    await same.reply([{ player: "my kids", event: "next game", status: "in" }]);
+    await readBackThenSave(same, { player: "my kids", event: "next game", status: "in" }, "game:a");
     expect(same.posts.map((p) => [p.id, p.playerId])).toEqual([["a", "p1"], ["a", "p3"]]);
   });
 });
@@ -871,17 +903,20 @@ describe("set_availability: what has already started, and what a reply changes",
     expect(posts).toEqual([]);
     // The same answer for both is sent once, on Sunday's game.
     const same = replyAs(SPLIT(), sun);
-    expect(await same.reply([{ player: "Sam S.", event: "Sat 12th game", status: "out", reason: "Sick" }, { player: "Sam S.", event: "Sun 13th game", status: "out", reason: "Sick" }]))
+    const both = [{ player: "Sam S.", event: "Sat 12th game", status: "out", reason: "Sick" }, { player: "Sam S.", event: "Sun 13th game", status: "out", reason: "Sick" }];
+    expect(await readBackOf(same, both)).toContain("(ref game:b). Ask the person if that's the one.");
+    expect(await same.reply(both.map((r) => ({ ...r, event: "game:b" }))))
       .toBe("Sam Smith: out (Sick) for Round 9, McKain vs Lions, Sun 13 Dec 9:30am (one reply covers this and McKay vs Rovers, Sat 12 Dec 8:30am, which has already kicked off, so the reply on that game changes too).");
     expect(same.posts).toEqual([{ kind: "game", id: "b", playerId: "p1", status: "out", reason: "Sick", teamSlug: "u9" }]);
   });
   it("a span from today leaves alone what has already finished today, and says so", async () => {
     // Thursday 7:30pm: training finished at 6:30. Once marked out of the
     // session he'd been at.
-    const { posts, reply } = replyAs(DOC(), { todayISO: "2026-12-10", nowHHMM: "19:30" });
-    const text = await reply([{ player: "Sam S.", what: "training", from: "today", to: "2026-12-17", status: "out", reason: "Broke his arm at training" }]);
-    expect(text).toContain("Training, Thu 10 Dec 5:30pm has already finished today, so Sam Smith's reply for it wasn't changed. To change it too, name it on its own (ref session:t@2026-12-10).");
-    expect(posts.map((p) => p.occ)).toEqual(["2026-12-17"]);
+    const h = replyAs(DOC(), { todayISO: "2026-12-10", nowHHMM: "19:30" });
+    const r = { player: "Sam S.", what: "training", from: "today", to: "2026-12-17", status: "out", reason: "Broke his arm at training" };
+    expect(await readBackOf(h, [r])).toContain("Training, Thu 10 Dec 5:30pm (ref session:t@2026-12-10) has already finished today, so it's left out for Sam Smith. If the person means it too, add a reply with its ref.");
+    await readBackThenSave(h, r, "session:t@2026-12-17");
+    expect(h.posts.map((p) => p.occ)).toEqual(["2026-12-17"]);
     // Named on its own, it's changed.
     const own = replyAs(DOC(), { todayISO: "2026-12-10", nowHHMM: "19:30" });
     await own.reply([{ player: "Sam S.", event: "session:t@2026-12-10", status: "out" }]);
@@ -890,20 +925,22 @@ describe("set_availability: what has already started, and what a reply changes",
   it("a span from today leaves alone a game under way", async () => {
     const doc = DOC();
     doc.fixtures = doc.fixtures.filter((f) => f.id !== "b");
-    const { posts, reply } = replyAs(doc, { todayISO: "2026-12-12", nowHHMM: "09:00" });
-    const text = await reply([{ player: "Sam S.", what: "game", from: "today", to: "2026-12-20", status: "out", reason: "Injured" }]);
-    expect(text).toContain("Round 9 vs Rovers, Sat 12 Dec 8:30am has already started today, so Sam Smith's reply for it wasn't changed. To change it too, name it on its own (ref game:a).");
-    expect(posts.map((p) => p.id)).not.toContain("a");
+    const h = replyAs(doc, { todayISO: "2026-12-12", nowHHMM: "09:00" });
+    const r = { player: "Sam S.", what: "game", from: "today", to: "2026-12-20", status: "out", reason: "Injured" };
+    const said = await readBackOf(h, [r]);
+    expect(said).toContain("Round 9 vs Rovers, Sat 12 Dec 8:30am (ref game:a) has already started today, so it's left out for Sam Smith. If the person means it too, add a reply with its ref.");
+    expect(said).not.toContain("with event \"game:a\"");
+    await readBackThenSaveAll(h, r, [["Sam Smith", "session:carn@2026-12-13"], ["Sam Smith", "game:w"]]);
+    expect(h.posts.map((p) => p.id)).toEqual(["carn", "w"]);
   });
   it("a reply for one day of a split round says when it changes the answer given for the other day", async () => {
     // Saturday's "in" was replaced by Sunday's "out" with nothing said.
     const doc = SPLIT();
     doc.fixtures = doc.fixtures.map((f) => (f.round === 9 ? { ...f, availability: { p1: { status: "in" } } } : f));
-    const { reply } = replyAs(doc);
-    expect(await reply([{ player: "Sam S.", event: "Sun 13th", status: "out", reason: "Party" }]))
+    expect(await readBackThenSave(replyAs(doc), { player: "Sam S.", event: "Sun 13th", status: "out", reason: "Party" }, "game:b"))
       .toBe("Sam Smith: out (Party) for Round 9, McKain vs Lions, Sun 13 Dec 9:30am (one reply covers this and McKay vs Rovers, Sat 12 Dec 8:30am). Sam Smith's reply was In; it's now Out (Party) for both games of Round 9.");
     // The same answer again has nothing more to say.
-    expect(await replyAs(doc).reply([{ player: "Sam S.", event: "Sun 13th", status: "in" }])).not.toContain("reply was");
+    expect(await readBackThenSave(replyAs(doc), { player: "Sam S.", event: "Sun 13th", status: "in" }, "game:b")).not.toContain("reply was");
   });
 });
 
@@ -1021,21 +1058,28 @@ describe("today's group under way, for a span from today", () => {
   });
   it("replies for a carnival none of whose games has kicked off", async () => {
     // At 8:30 on carnival day, "out from today" once left the carnival out.
-    const { posts, reply } = replyAs(DOC(), { todayISO: "2026-12-13", nowHHMM: "08:30" });
-    const text = await reply([{ player: "Sam S.", what: "everything", from: "today", to: "2026-12-20", status: "out", reason: "Sick" }]);
+    const h = replyAs(DOC(), { todayISO: "2026-12-13", nowHHMM: "08:30" });
+    const text = await readBackThenSaveAll(h, { player: "Sam S.", what: "everything", from: "today", to: "2026-12-20", status: "out", reason: "Sick" },
+      [["Sam Smith", "session:carn@2026-12-13"], ["Sam Smith", "session:t@2026-12-17"], ["Sam Smith", "game:w"]]);
     expect(text).toContain("Sam Smith: out (Sick) for Winter Carnival, Sun 13 Dec 8am.");
-    expect(posts.some((p) => p.id === "carn" && p.occ === "2026-12-13")).toBe(true);
+    expect(h.posts.some((p) => p.id === "carn" && p.occ === "2026-12-13")).toBe(true);
   });
   it("asks, writing nothing, when one reply covers a game played and one to come", async () => {
     // At 8:45, McKay's 8:30 game has kicked off and McKain's 9:30 is still to come.
-    const { posts, reply } = replyAs(DOC(), { todayISO: "2026-12-12", nowHHMM: "08:45" });
-    await expect(reply([{ player: "Sam S.", what: "game", from: "today", to: "2026-12-31", status: "out", reason: "Sick" }]))
-      .rejects.toThrow("is under way: McKay vs Rovers at 8:30am has kicked off, and McKain vs Lions at 9:30am is still to come. The site keeps one reply for all of it. Should Sam Smith's reply change for it too? Either way, start the span from tomorrow (Sun 13 Dec); to change this one as well, reply for it on its own (ref game:a).");
-    expect(posts).toEqual([]);
+    // It's left out of the read-back's refs, and said with its own ref.
+    const h = replyAs(DOC(), { todayISO: "2026-12-12", nowHHMM: "08:45" });
+    const said = await readBackOf(h, [{ player: "Sam S.", what: "game", from: "today", to: "2026-12-31", status: "out", reason: "Sick" }]);
+    expect(said).toContain("(ref game:a) is under way now: McKay vs Rovers at 8:30am has kicked off, and McKain vs Lions at 9:30am is still to come. The site keeps one reply for all of it, so it's left out for Sam Smith. If the person wants that reply changed too, add a reply with its ref.");
+    expect(said).not.toContain("with event \"game:a\"");
     // The carnival at 9:30: Oxley's 9am game is under way, Souths' at 10 to come.
     const k = replyAs(DOC(), { todayISO: "2026-12-13", nowHHMM: "09:30" });
-    await expect(k.reply([{ player: "Sam S.", what: "everything", from: "today", to: "2026-12-20", status: "out" }])).rejects.toThrow("Winter Carnival, Sun 13 Dec 8am is under way: vs Oxley at 9am has kicked off, and vs Souths at 10am is still to come.");
-    expect(k.posts).toEqual([]);
+    const carn = await readBackOf(k, [{ player: "Sam S.", what: "everything", from: "today", to: "2026-12-20", status: "out" }]);
+    expect(carn).toContain("Winter Carnival, Sun 13 Dec 8am (ref session:carn@2026-12-13) is under way now: vs Oxley at 9am has kicked off, and vs Souths at 10am is still to come.");
+    expect(carn).not.toContain("with event \"session:carn@2026-12-13\"");
+    // Sent on its own by its ref, it's changed.
+    const own = replyAs(DOC(), { todayISO: "2026-12-13", nowHHMM: "09:30" });
+    await own.reply([{ player: "Sam S.", event: "session:carn@2026-12-13", status: "out" }]);
+    expect(own.posts.map((p) => p.id)).toEqual(["carn"]);
   });
 });
 
@@ -1165,26 +1209,28 @@ describe("what has begun today, with games that have no time or are cancelled", 
   });
   it("a span from today leaves out a carnival that has finished, though its games have no times", async () => {
     // At 3pm, "out from today" once overwrote the reply for the carnival he'd played.
-    const { posts, reply } = replyAs(UNTIMED(), { todayISO: "2026-12-13", nowHHMM: "15:00" });
-    const text = await reply([{ player: "Sam S.", what: "everything", from: "today", to: "2026-12-20", status: "out", reason: "Sick" }]);
-    expect(text).toContain("Winter Carnival, Sun 13 Dec 8am has already finished today, so Sam Smith's reply for it wasn't changed.");
-    expect(posts.some((p) => p.id === "carn")).toBe(false);
-    expect(posts.map((p) => p.id)).toEqual(["t", "w"]);
+    const h = replyAs(UNTIMED(), { todayISO: "2026-12-13", nowHHMM: "15:00" });
+    const r = { player: "Sam S.", what: "everything", from: "today", to: "2026-12-20", status: "out", reason: "Sick" };
+    expect(await readBackOf(h, [r])).toContain("Winter Carnival, Sun 13 Dec 8am (ref session:carn@2026-12-13) has already finished today, so it's left out for Sam Smith.");
+    await readBackThenSaveAll(h, r, [["Sam Smith", "session:t@2026-12-17"], ["Sam Smith", "game:w"]]);
+    expect(h.posts.some((p) => p.id === "carn")).toBe(false);
+    expect(h.posts.map((p) => p.id)).toEqual(["t", "w"]);
   });
   it("a cancelled round is only a note, and a game with no time is never \"at \" nothing", async () => {
     // Sat 9am, Round 9's pair cancelled: the span was once refused as "under way".
     const off = DOC();
     off.fixtures = off.fixtures.map((f) => (f.round === 9 ? { ...f, status: "cancelled" } : f));
-    const { posts, reply } = replyAs(off, { todayISO: "2026-12-12", nowHHMM: "09:00" });
-    const text = await reply([{ player: "Sam S.", what: "game", from: "today", to: "2026-12-20", status: "out", reason: "Away" }]);
-    expect(text).toContain("Round 9, Sat 12 Dec: McKay vs Rovers 8:30am and McKain vs Lions 9:30am: That game is cancelled.");
-    expect(posts.map((p) => p.id)).toEqual(["w"]);
+    const h = replyAs(off, { todayISO: "2026-12-12", nowHHMM: "09:00" });
+    const r = { player: "Sam S.", what: "game", from: "today", to: "2026-12-20", status: "out", reason: "Away" };
+    expect(await readBackOf(h, [r])).toContain("Round 9, Sat 12 Dec: McKay vs Rovers 8:30am and McKain vs Lions 9:30am: That game is cancelled.");
+    await readBackThenSaveAll(h, r, [["Sam Smith", "session:carn@2026-12-13"], ["Sam Smith", "game:w"]]);
+    expect(h.posts.map((p) => p.id)).toEqual(["carn", "w"]);
     // A carnival with a game still to come and one with no time: asked, each named as it is.
     const doc = DOC();
     doc.fixtures.push({ id: "k3", dateISO: "2026-12-13", time: "", opponent: "Wests", carnivalId: "carn", status: "upcoming" });
     const k = replyAs(doc, { todayISO: "2026-12-13", nowHHMM: "09:30" });
-    const err = await k.reply([{ player: "Sam S.", what: "everything", from: "today", to: "2026-12-20", status: "out" }]).catch((e) => e.message);
-    expect(err).toContain("Winter Carnival, Sun 13 Dec 8am is under way: vs Oxley at 9am has kicked off, vs Wests has no kick-off time yet, and vs Souths at 10am is still to come.");
+    const err = await readBackOf(k, [{ player: "Sam S.", what: "everything", from: "today", to: "2026-12-20", status: "out" }]);
+    expect(err).toContain("Winter Carnival, Sun 13 Dec 8am (ref session:carn@2026-12-13) is under way now: vs Oxley at 9am has kicked off, vs Wests has no kick-off time yet, and vs Souths at 10am is still to come.");
     expect(err).not.toContain(" at  ");
     expect(k.posts).toEqual([]);
   });
@@ -2561,10 +2607,10 @@ describe("round 6: two kinds said together, a club's game earlier today or days 
     }
     const two = findEvent(doc("14:30"), { event: "Sunday arvo" }, T);
     expect(two.error).toBe("Sun 20 Dec has 2 things on in the afternoon: Charity match vs Wolves, Sun 20 Dec 2pm (ref session:cw@2026-12-20); Round 10 vs Tigers, Sun 20 Dec 2:30pm (ref game:f3). Which one?");
-    // A day and a part of it are plain words, so the one that fits saves at once.
-    const { posts, reply } = replyAs(doc(), T);
-    await reply([{ player: "Sam S.", event: "Sunday arvo", status: "in" }]);
-    expect(posts.map((p) => `${p.kind}:${p.id}@${p.occ}`)).toEqual(["session:cw@2026-12-20"]);
+    // The one that fits is read back with its ref, which saves it.
+    const h = replyAs(doc(), T);
+    await readBackThenSave(h, { player: "Sam S.", event: "Sunday arvo", status: "in" }, "session:cw@2026-12-20");
+    expect(h.posts.map((p) => `${p.kind}:${p.id}@${p.occ}`)).toEqual(["session:cw@2026-12-20"]);
   });
 });
 
