@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { brisbaneClock, findDay, findRange, fmtDay, speakTime, speakWindow, explicitRange } from "@/lib/mcp/when";
-import { findEvent, pickGame, findPlayers, eventsBetween, groupEvents, groupName, groupRef, notAskedWhy, replyTarget, readTimes, begunToday } from "@/lib/mcp/refs";
+import { findEvent, pickGame, findPlayers, eventsBetween, groupEvents, groupName, groupRef, notAskedWhy, replyTarget, readTimes, begunToday, refIn, refsIn } from "@/lib/mcp/refs";
 import { FAMILY_TOOLS } from "@/lib/mcp/tools/family";
 
 // What "Saturday", "last game" and "Sam" mean to an AI assistant's tools,
@@ -556,7 +556,7 @@ describe("a round whose two games have no date yet", () => {
     expect(byRef.group.games.map((f) => f.id)).toEqual(["u1", "u2"]);
     expect(byRef.game.id).toBe("u2");
     expect(pickGame(UNDATED(), hawks, "McKain", "2026-12-10").game.id).toBe("u2");
-    expect(pickGame(UNDATED(), hawks, "", "2026-12-10").error).toBe("Round 11 (date to be confirmed) has 2 games: McKay vs Hawks and McKain vs Eagles. Which one? Say the side or the kick-off time.");
+    expect(pickGame(UNDATED(), hawks, "", "2026-12-10").error).toBe("Round 11 (date to be confirmed) has 2 games: McKay vs Hawks (ref game:u1) and McKain vs Eagles (ref game:u2). Which one? Say the side, or send its ref.");
   });
   it("two different answers for its two games are a question, and nothing is sent", async () => {
     const { posts, reply } = replyAs(UNDATED());
@@ -1042,12 +1042,14 @@ describe("today's group under way, for a span from today", () => {
 describe("\"today\" alone, once today's has finished", () => {
   it("asks: today's, or the next one?", () => {
     // Sun 11:30pm, the carnival long over: "out today" was once written to it.
-    for (const event of ["today", "tonight"]) {
-      const r = findEvent(DOC(), { event }, at("2026-12-13", "23:30"));
-      expect(r.group, event).toBeUndefined();
-      expect(r.error, event).toBe("Winter Carnival, Sun 13 Dec 8am (ref session:carn@2026-12-13) has already finished today. Do you mean today's, or the next one: Training, Thu 17 Dec 5:30pm (ref session:t@2026-12-17)?");
-      expect(r.choices.map((c) => c.ref), event).toEqual(["session:carn@2026-12-13", "session:t@2026-12-17"]);
-    }
+    const r = findEvent(DOC(), { event: "today" }, at("2026-12-13", "23:30"));
+    expect(r.group).toBeUndefined();
+    expect(r.error).toBe("Winter Carnival, Sun 13 Dec 8am (ref session:carn@2026-12-13) has already finished today. Do you mean today's, or the next one: Training, Thu 17 Dec 5:30pm (ref session:t@2026-12-17)?");
+    expect(r.choices.map((c) => c.ref)).toEqual(["session:carn@2026-12-13", "session:t@2026-12-17"]);
+    // "Tonight" is today's evening, and the carnival was in the morning.
+    const night = findEvent(DOC(), { event: "tonight" }, at("2026-12-13", "23:30"));
+    expect(night.group).toBeUndefined();
+    expect(night.error).toBe("Nothing on Sun 13 Dec starts in the evening. Sun 13 Dec has Winter Carnival, Sun 13 Dec 8am (ref session:carn@2026-12-13). Is that the one you mean?");
     // Before its first game it's today's; "today's" is today's whenever.
     expect(findEvent(DOC(), { event: "today" }, at("2026-12-13", "08:30")).group.s.id).toBe("carn");
     expect(findEvent(DOC(), { event: "today's carnival" }, at("2026-12-13", "23:30")).group.s.id).toBe("carn");
@@ -2563,5 +2565,25 @@ describe("round 6: two kinds said together, a club's game earlier today or days 
     const { posts, reply } = replyAs(doc(), T);
     await reply([{ player: "Sam S.", event: "Sunday arvo", status: "in" }]);
     expect(posts.map((p) => `${p.kind}:${p.id}@${p.occ}`)).toEqual(["session:cw@2026-12-20"]);
+  });
+});
+
+describe("round 3: a part of the day with a kind said", () => {
+  it("says no event of that kind starts then, not that nothing does", () => {
+    const r = findEvent(DOC(), { event: "game tonight" }, at("2026-12-10"));
+    expect(r.error).toBe("No game on Thu 10 Dec starts in the evening. Thu 10 Dec has Training, Thu 10 Dec 5:30pm (ref session:t@2026-12-10). Is that the one you mean?");
+  });
+});
+
+describe("round 3: refs as assistants spell them", () => {
+  it("reads a ref in backticks, in capitals or with a space after the colon", () => {
+    for (const text of ["`game:f1`", "Game:f1", "GAME:f1", "game: f1", "(ref game:f1)"]) expect(refIn(text), text).toMatchObject({ kind: "game", id: "f1" });
+    expect(refIn("Session:s1@2026-12-10")).toMatchObject({ kind: "session", id: "s1", occ: "2026-12-10" });
+    // A word after "game: " isn't an id.
+    expect(refIn("game: Rovers")).toBeNull();
+  });
+  it("counts each ref once", () => {
+    expect(refsIn("game:f1 and game:f2")).toEqual(["game:f1", "game:f2"]);
+    expect(refsIn("game:f1 (ref Game:f1)")).toEqual(["game:f1"]);
   });
 });

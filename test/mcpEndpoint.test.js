@@ -281,7 +281,7 @@ describe("the MCP endpoint", () => {
     const { call } = await setup();
     const r = await call("set_duty", { event: "19 Dec", duty: "fruit", action: "take" });
     expect(r.isError).toBe(true);
-    expect(r.text).toContain("McKay vs Lions at 8:30am and McKain vs Tigers at 9:30am");
+    expect(r.text).toContain("McKay vs Lions at 8:30am (ref game:f2) and McKain vs Tigers at 9:30am (ref game:f3). Which one? Say the side or the kick-off time, or send its ref.");
   });
 
   it("gives the season record and a player's goals, counted as the site counts them", async () => {
@@ -987,7 +987,9 @@ describe("days, numbers and what has begun, as people say them", () => {
     // the duty on that game.
     const doc = MORE();
     doc.sessions.find((s) => s.id === "c1").title = "Ipswich Cup";
-    const ask = "Sun 13 Dec has 2 games: vs Ipswich at 9am and vs Logan at 10:30am. Which one? Say the opponent or the kick-off time.";
+    // The question asks for what saves in one step (a time, or the ref),
+    // never the opponent, whose name is only read back.
+    const ask = "Sun 13 Dec has 2 games: vs Ipswich at 9am (ref game:k1) and vs Logan at 10:30am (ref game:k2). Which one? Say the kick-off time, or send its ref.";
     const mum = await setup({ docs: { u8: doc } });
     expect((await mum.call("set_duty", { event: "the Ipswich Cup", duty: "fruit", action: "take", player: "Sam" })).text).toBe(ask);
     const coach = await setup({ email: "coach@example.com", docs: { u8: await mum.store.getData("u8") } });
@@ -1705,14 +1707,18 @@ describe("round 5: titles with a vs-word, both children's games that day, and a 
     const u10 = (g) => { const d = U10(); Object.assign(d.fixtures[0], g); return d; };
     for (const [g, words] of [[{ venue: "Perry Park – Field 2" }, "Sat Perry Park game"], [{ venue: "Perry Park – Field 2" }, "the Sat Perry Park game"], [{ opponent: "Rovers" }, "Sat Rovers game"]]) {
       const mum = await setup({ docs: { u8: U8(), u10: u10(g) } });
-      for (const args of [{ event: words, duty: "fruit", action: "take" }, { event: words, duty: "fruit", action: "take", player: "Ava" }]) {
-        const r = await mum.call("set_duty", args);
-        expect(r.isError, JSON.stringify(args)).toBe(true);
-        expect(r.text, words).toContain("That matches on more than one team: U8 White: ");
-        expect(r.text, words).toContain("(ref game:f1)");
-        expect(r.text, words).toContain("U10 Red: Round 3 vs ");
-        expect(r.text, words).toContain("(ref game:g1)");
-      }
+      const r = await mum.call("set_duty", { event: words, duty: "fruit", action: "take" });
+      expect(r.isError, words).toBe(true);
+      expect(r.text, words).toContain("That matches on more than one team: U8 White: ");
+      expect(r.text, words).toContain("(ref game:f1)");
+      expect(r.text, words).toContain("U10 Red: Round 3 vs ");
+      expect(r.text, words).toContain("(ref game:g1)");
+      // Ava named: she is only on U10 Red, so it's her game, read back with
+      // its ref (the words name a ground or a club), never Sam's.
+      const ava = await mum.call("set_duty", { event: words, duty: "fruit", action: "take", player: "Ava" });
+      expect(ava.isError, words).toBe(true);
+      expect(ava.text, words).toMatch(/^Not saved yet\. I read .* as Round 3, vs .* \(U10 Red\) \(ref game:g1\)\./);
+      expect(ava.text, words).not.toContain("game:f1");
       const read = await mum.call("get_event", { event: words });
       expect(read.isError, words).toBe(true);
       expect(read.text, words).toContain("(ref game:g1)");

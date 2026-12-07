@@ -286,7 +286,7 @@ describe("ordinary words around a day or a span are read, not asked about", () =
     }
     expect(findRange("the coming week", today)).toEqual({ from: "2026-12-10", to: "2026-12-16", label: "the next 7 days" });
     expect(() => findRange("fortnight", today)).toThrow('Which days are "fortnight"?');
-    expect(() => findRange("the next ten weeks", today)).toThrow('Which days are "the next ten weeks"?');
+    expect(() => findRange("the next twelve weeks", today)).toThrow('Which days are "the next twelve weeks"?');
   });
 });
 
@@ -414,5 +414,13 @@ describe("a weekday word after a written date, with a kind of event or part of t
     expect(readEventRef("the 8:30 game against Oxley", today)).toMatchObject({ against: ["oxley"], againstName: "Oxley" });
     expect(readEventRef("playing Oxley at Perry Park", today)).toMatchObject({ against: ["oxley"], againstName: "Oxley" });
     expect(readEventRef("Oxley", today).against).toEqual([]);
+  });
+});
+
+describe("round 3: a weekday then \"next\"", () => {
+  it("reads \"Saturday next\" as \"next Saturday\", but not \"Saturday next game\"", () => {
+    expect(findDay("Saturday next", "2026-12-12")?.iso).toBe("2026-12-19");
+    expect(findDay("Saturday next", "2026-12-10")?.iso).toBe(findDay("next Saturday", "2026-12-10")?.iso);
+    expect(findDay("Saturday next game", "2026-12-12")?.iso).toBe("2026-12-12");
   });
 });

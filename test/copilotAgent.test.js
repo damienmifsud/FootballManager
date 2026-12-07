@@ -49,6 +49,11 @@ describe("the Copilot agent package", () => {
     const agent = JSON.parse(files["declarativeAgent.json"]);
     expect(agent.name).toBe("FootballMGR Dev");
     expect(agent.instructions.length).toBeLessThanOrEqual(8000);
+    // A span of days is for every event on those days, never in place of
+    // the one the person named; days go as the person said them.
+    expect(agent.instructions).toContain("Use them only when the person means all of them; never drop words they said to make one fit.");
+    expect(agent.instructions).toContain("Give days as the person said them");
+    expect(plugin.description_for_model).toContain("Use from and to only when the person means every event on those days.");
     expect(files["color.png"].subarray(1, 4).toString()).toBe("PNG");
   });
 
