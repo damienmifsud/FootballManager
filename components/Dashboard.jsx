@@ -1286,6 +1286,10 @@ export default function App({ view } = {}) {
   // outlive Team settings being left and opened again (formatSaveQueue).
   const formatSaves = useRef(null);
   if (!formatSaves.current) formatSaves.current = formatSaveQueue(patchLocal, pageNamed);
+  // The competition squads' saves too, one per competition, with what was
+  // said about each one's last save (CompetitionSquadsCard).
+  const squadSaves = useRef(null);
+  if (!squadSaves.current) squadSaves.current = { writes: {}, said: {}, show: null };
   // The other saves made on every tap (Parents can see, each player's ratings
   // and note, each game's plan) queue here too, one queue per thing saved
   // (lib/saveQueue.js), so a card or screen left and opened again joins the
@@ -1602,7 +1606,7 @@ export default function App({ view } = {}) {
         {screen === "ask" && <AskTab {...{ data, viewer, isCoach, account }} />}
         {screen === "duties" && <DutiesTab {...{ data, isCoach, viewer, me, setModal, patchLocal, showToast }} />}
         {screen === "stats" && <StatsTab {...{ data, stats, openMatch, openPlayer }} />}
-        {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current, queueFor }} />}
+        {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current, squadSaves: squadSaves.current, queueFor }} />}
       </div>
 
       <nav className={"nav" + (typing ? " hide" : "")} aria-label="Main">
@@ -3159,7 +3163,7 @@ const teamDetails = (team) => {
   return d;
 };
 
-function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves, queueFor }) {
+function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves, squadSaves, queueFor }) {
   // Draft of the Team-details fields only (name, age group, division, staff,
   // WhatsApp, PIN). data.team also changes when a settings card writes
   // parentsSee/matchFormat/rules through its narrow route, so the draft only
@@ -3202,7 +3206,7 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
         <ParentsSeeCard team={data.team} patchLocal={patchLocal} queueFor={queueFor} />
         <MatchFormatCards team={data.team} saves={formatSaves} />
         <LineupRulesCard team={data.team} patchLocal={patchLocal} queueFor={queueFor} />
-        <CompetitionSquadsCard data={data} patchLocal={patchLocal} />
+        <CompetitionSquadsCard data={data} patchLocal={patchLocal} saves={squadSaves} />
       </>}
 
       <div className="card">
@@ -3453,7 +3457,10 @@ function SeasonCard({ team, patchLocal }) {
 // a time: switches flipped meanwhile wait and go together next, in the order
 // they were flipped. If a write fails, the list goes back to what is stored,
 // anything waiting is dropped with it, and the reason is said under that
-// competition.
+// competition. The writes and what was said about them are the page's
+// (`saves`), not the card's: Team settings left and opened again while a write
+// is out joins it rather than sending a second beside it, and the card on
+// screen says how it went.
 //
 // A team with no players has nobody to pick: the card says to add them first
 // rather than offer a switch that can only stay on.
@@ -3470,11 +3477,13 @@ function SeasonCard({ team, patchLocal }) {
 // under the row that was tapped, where the coach is looking, however long the
 // list is; a tap on Everyone, or one that puts the rows away, has it under the
 // Everyone row.
-function CompetitionSquadsCard({ data, patchLocal }) {
+function CompetitionSquadsCard({ data, patchLocal, saves }) {
   const named = useContext(PageNamed);
   const [comps, setComps] = useState(null); // [{ id, name }] once loaded
-  const [said, setSaid] = useState({}); // competition id -> { text, error, reload, at } about its last save; at: the player whose row was tapped
-  const writes = useRef({}); // competition id -> { busy, changes, want, stored, at }
+  // competition id -> { text, error, reload, at } about its last save; at: the player whose row was tapped
+  const [said, setSaid] = useState(() => saves.said);
+  useEffect(() => { saves.show = setSaid; return () => { if (saves.show === setSaid) saves.show = null; }; }, [saves]);
+  const writes = saves.writes; // competition id -> { busy, changes, want, stored, at }
   useEffect(() => {
     let cancelled = false;
     apiFetch("/api/competition-squad", { cache: "no-store" }, named)
@@ -3492,13 +3501,14 @@ function CompetitionSquadsCard({ data, patchLocal }) {
     if (ids === null) delete next[comp]; else next[comp] = ids;
     return { ...d, competitionSquads: next };
   });
-  const say = (comp, note) => setSaid((all) => {
-    const next = { ...all };
+  const say = (comp, note) => {
+    const next = { ...saves.said };
     if (note) next[comp] = note; else delete next[comp];
-    return next;
-  });
+    saves.said = next;
+    saves.show?.(next);
+  };
   const send = async (comp) => {
-    const w = writes.current[comp];
+    const w = writes[comp];
     w.busy = true;
     while (w.changes.length) {
       const changes = w.changes;
@@ -3528,7 +3538,7 @@ function CompetitionSquadsCard({ data, patchLocal }) {
   // change: the switch flipped, as the route takes it ({ everyone } or { player, in }).
   // shows: the squad's ids with it flipped, or null for everyone. at: the player whose switch was tapped (none for Everyone).
   const save = (comp, change, shows, at = null) => {
-    const w = writes.current[comp] || (writes.current[comp] = { busy: false, changes: [], want: null, stored: null, at: null });
+    const w = writes[comp] || (writes[comp] = { busy: false, changes: [], want: null, stored: null, at: null });
     if (!w.busy) w.stored = squadIn(comp);
     w.changes.push(change);
     w.want = shows;

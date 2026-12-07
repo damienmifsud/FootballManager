@@ -8,7 +8,7 @@ import {
   twinOf, sideOf, teamSides, sideName, inSideOrder,
   competitionOf, countsForSeason, roundLabel, hasSeveralDraws, byKickOff,
   competitionSquad, squadOf, inSquad, playersFor, nextFixtureFor, roundShort,
-  squadSaveNote, SQUAD_OUT_OF_DATE, SQUAD_NEEDS_SOMEONE, SQUAD_EVERYONE_NOW
+  squadSaveNote, SQUAD_OUT_OF_DATE, SQUAD_NEEDS_SOMEONE, SQUAD_EVERYONE_NOW, SQUAD_NEW_PLAYERS
 } from "@/lib/dashboardData";
 
 // Pin "now" for the helpers that read the clock (countdown, isPastGame,
@@ -868,6 +868,16 @@ describe("squadSaveNote", () => {
     it("a squad this page showed, put back to everyone elsewhere since: said calmly, never as a fault", () => {
       expect(squadSaveNote(["p1", "p2"], null, squad, { onTeam: team })).toEqual({ text: SQUAD_EVERYONE_NOW, error: false, reload: false });
       expect(SQUAD_EVERYONE_NOW).toBe("Everyone is in this squad: it was changed since this page was opened.");
+    });
+
+    it("players in the squad as stored who joined the team after this page was opened: it can't show them, so Reload", () => {
+      const joined = { onTeam: [...team, "p7"] };
+      const note = { text: SQUAD_NEW_PLAYERS, error: false, reload: true };
+      expect(squadSaveNote([], ["p7"], squad, joined)).toEqual(note);
+      expect(squadSaveNote(["p1"], ["p1", "p7"], squad, joined)).toEqual(note);
+      expect(SQUAD_NEW_PLAYERS).toBe("This squad has players in it who joined the team after this page was opened. Reload to see it as it is now.");
+      // One who joined but isn't in the squad changes nothing this page shows.
+      expect(squadSaveNote(["p1"], ["p1"], squad, joined)).toBeNull();
     });
   });
 });

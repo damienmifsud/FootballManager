@@ -508,6 +508,43 @@ describe("Settings — competition squads", () => {
     nothingSaid("Winterfest");
   });
 
+  it("a squad stored with players in it who joined the team after this page was opened is not shown as everyone without a word: Reload", async () => {
+    // Since this page was opened, Nina has joined the team and another coach has put her in.
+    const nina = { id: "p4", name: "Nina Ross", number: 10, position: "MID" };
+    const data = makeData({ competitionSquads: { cwinter: ["p1"] } });
+    const c = counting(squadRoute(data, { stored: { cwinter: ["p1", "p4"] }, team: [...kids, nina] }));
+    await coachSettings(data, { save: c.save });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(inSquadSw("Sam Smith", "Winterfest")));
+    await answered(c, 1);
+    expect(saidAs("status", "Winterfest")).toBe("This squad has players in it who joined the team after this page was opened. Reload to see it as it is now.");
+    expect(reload("Winterfest")).toBeTruthy();
+  });
+
+  it("Team settings left and opened again while a save is out: a switch flipped then waits for it, and the card on screen says how it went", async () => {
+    const gates = [];
+    const data = makeData({ competitionSquads: { cwinter: ["p1", "p2", "p3"] } });
+    const route = squadRoute(data);
+    await coachSettings(data, { save: (body) => new Promise((r) => gates.push(r)).then((fail) => (fail ? broken() : route(body))) });
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(inSquadSw("Alex Smith", "Winterfest")));
+    await waitFor(() => expect(savesSent()).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(screen.queryByText("Competition squads")).toBeNull());
+    await openSettings();
+    await screen.findByText("Competition squads");
+    fireEvent.click(sw(inSquadSw("Milo Park", "Winterfest")));
+    // Not sent beside the one that is out.
+    await act(async () => {});
+    expect(savesSent()).toHaveLength(1);
+    // The first fails: what is stored is shown, the switch waiting is dropped with it, and the card on screen says so.
+    await act(async () => { gates[0](true); });
+    await waitFor(() => expect(saidAs("alert", "Winterfest")).toBe("Couldn't save — try again."));
+    expect(winterSwitches()).toEqual([true, true, true]);
+    expect(savesSent()).toHaveLength(1);
+    expect(route.squads).toEqual({ cwinter: ["p1", "p2", "p3"] });
+  });
+
   it("with nobody picked, a save that fails puts the squad back and says so in place of the calm line", async () => {
     await coachSettings(makeData({ competitionSquads: { cwinter: ["p1"] } }), { save: broken });
     await screen.findByText("Competition squads");
