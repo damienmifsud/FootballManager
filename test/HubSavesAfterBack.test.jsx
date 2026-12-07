@@ -25,7 +25,7 @@ import { getPageView } from "@/lib/pageView";
 const iso = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const teamB = (more = {}) => ({
   team: { name: "Bravo FC", division: "Div", ageGroup: "U9", coachPin: "", headCoach: "C", assistantCoach: "D" },
-  players: [{ id: "pb1", name: "Bella Brown", number: 1, position: "MID" }],
+  players: [{ id: "pb1", name: "Bella Brown", number: 1, position: "MID" }, { id: "pb2", name: "Bo Black", number: 2, position: "DEF" }],
   fixtures: [{ id: "fb1", status: "upcoming", dateISO: iso(3), time: "09:00", opponent: "Wests", homeAway: "H", venue: "Park", availability: {} }],
   sessions: [], isSample: false, ...more
 });
@@ -113,10 +113,43 @@ describe("a save the hub sends after it has been left by Back", () => {
     const [save] = sent("POST", "/api/data");
     expect([save.team, save.role]).toEqual(["team-b", "coach"]);
     expect(save.body.isSample).toBe(true);
+    // The read's quiet sync goes once it has answered, so after Back too.
+    expect(sent("GET", "/api/sync?ifStale=1").map((c) => [c.team, c.role])).toEqual([["team-b", "coach"]]);
+  });
+
+  it("a competition squad pick waiting behind one still out goes to the hub's team when it is sent after Back", async () => {
+    // Asked by a part of the hub (the squads card in Team settings): each
+    // pick waits for the one before it to answer.
+    let first;
+    route = (url, method) => {
+      if (url === "/api/competition-squad" && method === "GET") return Promise.resolve(answer({ competitions: [{ id: "cprem", name: "Premier" }] }));
+      if (url === "/api/competition-squad" && method === "POST") {
+        const { playerIds } = calls.at(-1).body;
+        return sent("POST", url).length === 1
+          ? new Promise((r) => { first = () => r(answer({ ok: true, playerIds })); })
+          : Promise.resolve(answer({ ok: true, playerIds }));
+      }
+      return undefined;
+    };
+    const page = await hubFromLeague();
+    fireEvent.click(screen.getByRole("button", { name: "Viewing as" }));
+    fireEvent.click(await screen.findByText("Team settings"));
+    fireEvent.click(await screen.findByRole("switch", { name: "Everyone is in the Premier squad" }));
+    await waitFor(() => expect(first).toBeTypeOf("function"));
+    fireEvent.click(await screen.findByRole("switch", { name: "Bella Brown is in the Premier squad" }));
+    expect(sent("POST", "/api/competition-squad")).toHaveLength(1); // waits its turn
+    back(page);
+    first();
+    await waitFor(() => expect(sent("POST", "/api/competition-squad")).toHaveLength(2));
+    const [, pick] = sent("POST", "/api/competition-squad");
+    expect(pick.body.playerIds).toEqual(["pb2"]);
+    expect([pick.team, pick.role]).toEqual(["team-b", "coach"]);
   });
 
   it("an import's season, written once its sessions are saved, goes to the hub's team when that save answers after Back", async () => {
-    // Asked by a part of the hub (the import sheet), not the hub itself.
+    // Asked by a part of the hub (the import sheet), not the hub itself. The
+    // sessions are saved as Add is tapped, before Back can be pressed: only
+    // the season, written once that save has answered, can go after Back.
     const Y = new Date().getFullYear() + 1;
     let saved;
     route = (url, method) => {
@@ -131,14 +164,14 @@ describe("a save the hub sends after it has been left by Back", () => {
     fireEvent.change(await screen.findByLabelText("Training list"), { target: { value: `10/02/${Y}, 16:30, 17:30, Home Ground\n17/02/${Y}, 16:30, 17:30, Home Ground` } });
     expect(screen.getByRole("switch", { name: "Extend the season to fit" }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(document.querySelector(".sheet .btn"));
+    const [docSave] = sent("POST", "/api/data"); // sent as Add is tapped
+    expect(docSave.body.sessions.map((s) => s.dateISO)).toEqual([`${Y}-02-10`, `${Y}-02-17`]);
     await waitFor(() => expect(saved).toBeTypeOf("function"));
     back(page);
     saved();
     await waitFor(() => expect(sent("POST", "/api/team-settings")).toHaveLength(1));
-    const [docSave] = sent("POST", "/api/data");
+    expect(sent("POST", "/api/data")).toHaveLength(1);
     const [season] = sent("POST", "/api/team-settings");
-    expect([docSave.team, docSave.role]).toEqual(["team-b", "coach"]);
-    expect(docSave.body.sessions.map((s) => s.dateISO)).toEqual([`${Y}-02-10`, `${Y}-02-17`]);
     expect([season.team, season.role]).toEqual(["team-b", "coach"]);
     expect(season.body.season.endISO).toBe(`${Y}-02-17`);
   });

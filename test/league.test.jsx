@@ -620,12 +620,15 @@ describe("League page opened for a team", () => {
       if (String(url).startsWith("/api/sync")) await squadi;
       return inner(url, opts);
     });
-    render(<LeaguePage view={VIEW} />);
+    const page = render(<LeaguePage view={VIEW} />);
     fireEvent.click(await screen.findByRole("button", { name: "Set up" }));
     fireEvent.click(screen.getByRole("button", { name: "Sync fixtures now" }));
     await waitFor(() => expect(global.fetch.mock.calls.some(([u]) => String(u).startsWith("/api/sync"))).toBe(true));
     // Back to the hub, for another team in another hat, before Squadi answers:
-    // its host sets its own view (lib/pageView.js).
+    // the league page goes, letting go of its view, then the hub's host sets
+    // its own (lib/pageView.js).
+    page.unmount();
+    expect(getPageView()).toBeNull();
     const hub = setPageView({ team: "u10-blue", role: "parent" });
     try {
       squadi.open();
