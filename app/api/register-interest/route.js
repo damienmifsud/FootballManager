@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import { isAdminEmail } from "@/lib/directory";
 import { addInterest, getInterest, countHit, takeTurn, giveBackTurn } from "@/lib/store";
 import { brisbaneTodayISO } from "@/lib/visibility";
+import { addressGroup } from "@/lib/mcp/oauth";
 import {
   interestEntry, emailInterest, confirmInterest, interestCsv,
   INTEREST_MAX, PER_ADDRESS, PER_ADDRESS_SECONDS, EMAILS_PER_DAY, CONFIRM_EVERY_SECONDS
@@ -30,9 +31,11 @@ const hashOf = (s) => createHash("sha256").update(s).digest("hex").slice(0, 24);
 
 // Where an entry came from, only to count entries per address: never kept,
 // and counted under a one-way hash of it, not the address itself.
+// Azure App Service writes it with the connection's port ("203.0.113.7:51234"),
+// which addressGroup takes off, so each new connection isn't a new sender.
 function sender(req) {
   const fwd = req.headers.get("x-forwarded-for") || "";
-  return hashOf(fwd.split(",")[0].trim() || req.headers.get("x-real-ip") || "unknown");
+  return hashOf(addressGroup(fwd.split(",")[0].trim() || req.headers.get("x-real-ip") || "unknown"));
 }
 
 // What went wrong, for the log: the error's kind and code ("TypeError
