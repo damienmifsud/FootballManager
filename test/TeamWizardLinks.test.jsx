@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vites
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
 import TeamWizard, {
   DRIBL_IN_SEASON, MOVED_TO_COMPETITION, DRIBL_KEPT, HAND_CONNECTED, SCORES_UNREAD, LINK_BEING_READ, DRIBL_BY_HAND,
-  arrived, scoresFrom, SCORES_BY_HAND, driblFound, majestriFound, driblCheck, LINK_UNREAD, LEAGUE_SCORES, TWO_TEAMS_UNREAD
+  arrived, scoresFrom, SCORES_BY_HAND, driblFound, majestriFound, driblCheck, LINK_UNREAD, LEAGUE_SCORES, TWO_TEAMS_UNREAD, TWO_TEAMS_NO_DRAW
 } from "@/components/TeamWizard";
 import { SQUADI_NEEDS_TEAM, DRIBL_NEEDS_COMPETITION, feedProvider as feedProviderOf } from "@/lib/feedLinks";
 import { NO_MATCH_CENTRE, readDriblLink } from "@/lib/driblLink";
@@ -312,17 +312,17 @@ describe("the main league's link", () => {
     expect(body.competitions).toEqual([{ name: "Winter League", dribl: { url: REQUEST, team: "" }, scores: true, link: DR }]);
   });
 
-  it("with eight competitions already, a Dribl or Majestri link here stays on the main league's row with a warning, and nobody is asked anything", async () => {
+  it("with eight competitions already, a Dribl or Majestri link here is turned away with a warning, the main league is left as it was, and nobody is asked anything", async () => {
     await startCreate();
     for (let n = 0; n < 8; n++) fireEvent.click(step().getByRole("button", { name: "Add a competition" }));
     expect(step().queryByRole("button", { name: "Add a competition" })).toBeNull();
     paste("Squadi", DR);
     expect(noteOf("Squadi")).toEqual([DRIBL_IN_SEASON, "adm-msg warn", "status"]);
     expect(DRIBL_IN_SEASON).toBe("The main league's games come from Squadi. A draw on Dribl or Majestri goes in a competition of its own, and all 8 are in use: remove one below, or paste the link into one of them.");
-    expect(link("Squadi").value).toBe(DR);
+    expect(link("Squadi").value).toBe("");
     paste("Squadi", MJ_COMP);
     expect(noteOf("Squadi")).toEqual([DRIBL_IN_SEASON, "adm-msg warn", "status"]);
-    expect(link("Squadi").value).toBe(MJ_COMP);
+    expect(link("Squadi").value).toBe("");
     expect(step().getAllByLabelText(/^Competition \d+ name$/).map((el) => [el.value, noteUnder(`Competition ${el.getAttribute("aria-label").match(/\d+/)[0]}`)]))
       .toEqual(Array.from({ length: 8 }, () => ["", null]));
     expect([lookups, asked]).toEqual([[], []]);
@@ -1179,6 +1179,91 @@ describe("each row keeps what is its own", () => {
     expect(field("Squadi website link").value).toBe(SQ);
     expect(step().queryByLabelText("Squadi team label")).toBeNull();
     expect((await create()).squadi).toEqual({ competitionId: "777", divisionId: "20001", teamId: "300001", link: SQ });
+  });
+
+  it("with eight competitions, a club admin's Dribl link put over the main league's own leaves its link and draw as they were", async () => {
+    await startEdit(CLUB);
+    for (let n = 0; n < 7; n++) fireEvent.click(step().getByRole("button", { name: "Add a competition" }));
+    paste("Squadi", DR);
+    expect(noteOf("Squadi")).toEqual([DRIBL_IN_SEASON, "adm-msg warn", "status"]);
+    expect(link("Squadi").value).toBe(SQ);
+    const body = await saveEdit();
+    expect(body.squadi).toMatchObject({ competitionId: "777", divisionId: "20001", link: SQ });
+    expect(String(body.squadi.teamId)).toBe("300001");
+  });
+
+  it("a club admin's link to another site added to a main league connected by hand keeps its draw", async () => {
+    teams = [{ ...SAVED, squadi: { competitionId: "777", divisionId: "20001", teamId: 300001 } }];
+    await startEdit(CLUB);
+    expect(step().getByText(HAND_CONNECTED)).toBeTruthy();
+    type("Squadi", OTHER_SITE);
+    expect(step().queryByText(LINK_UNREAD)).toBeNull();
+    const body = await saveEdit();
+    expect(body.squadi).toMatchObject({ competitionId: "777", divisionId: "20001", link: OTHER_SITE });
+    expect(String(body.squadi.teamId)).toBe("300001");
+  });
+
+  it("a club admin's Squadi link put over a main league connected by hand is the draw from then on: unread, it says so", async () => {
+    teams = [{ ...SAVED, squadi: { competitionId: "777", divisionId: "20001", teamId: 300001, link: OTHER_SITE } }];
+    await startEdit(CLUB);
+    typeOut("Squadi", SQ.replace("divisionId=20001", "divisionId=20444"));
+    expect(step().getByText(LINK_UNREAD)).toBeTruthy();
+    expect((await saveEdit()).squadi).toMatchObject({ competitionId: "", divisionId: "", teamId: "" });
+  });
+
+  it("a club admin's new link typed into a competition takes its old draw away, so it says no games come in until it is read; the site's owner keeps theirs", async () => {
+    const DR2 = DR.replace("season=AbCdEf1234", "season=NeWsEaSoN9");
+    await startEdit(CLUB);
+    typeOut("Winter League", DR2);
+    expect(step().getByText(LINK_UNREAD)).toBeTruthy();
+    expect((await saveEdit()).competitions).toEqual([{ id: "cdribl001", name: "Winter League", link: DR2 }]);
+    cleanup(); saves = [];
+    await startEdit(SUPER);
+    typeOut("Winter League", DR2);
+    expect(step().queryByText(LINK_UNREAD)).toBeNull();
+    expect((await saveEdit()).competitions[0]).toMatchObject({ dribl: { url: REQUEST }, link: DR2 });
+  });
+
+  it("a club admin's Dribl draw whose games can't be read is kept as its link only, so it is flagged and nothing says games come in; the site's owner keeps the request", async () => {
+    // Our first game's date isn't one the app can read: Dribl's answer isn't what the app expects.
+    dribl.draw = { status: 200, json: { data: [game("g1", US, "Hilltop United U8", { date: "not a date" }), ...ONE_TEAM.slice(1)] } };
+    await startCreate(CLUB);
+    addCompetition("Cup");
+    paste("Cup", DR);
+    await waitFor(() => expect(noteOf("Cup")).toEqual([DRIBL_KEPT, "adm-msg warn", "status"]));
+    goTo("Check and create");
+    const fixtures = [...document.querySelectorAll(".adm-check-row")].find((r) => r.querySelector("dt").textContent === "Fixtures").querySelector("dd");
+    expect(fixtures.textContent).toBe("Main league not added yetAlso CupNo games come in from Cup until its draw is connected.");
+    expect((await create()).competitions).toEqual([{ name: "Cup", link: DR }]);
+    cleanup(); saves = [];
+    await startCreate(SUPER);
+    addCompetition("Cup");
+    paste("Cup", DR);
+    await waitFor(() => expect(noteOf("Cup")?.[1]).toBe("adm-msg err"));
+    expect((await create()).competitions[0]).toMatchObject({ dribl: { url: REQUEST }, link: DR });
+  });
+
+  it("two teams in the main league: the last step says when one isn't read yet, and one with only some IDs is asked for its draw", async () => {
+    await startCreate();
+    paste("Squadi", SQ);
+    await waitFor(() => expect(noteOf("Squadi")?.[0]).toBe(LEAGUE_READ_BACK));
+    moreFor("the main league");
+    fireEvent.click(step().getByRole("button", { name: "Add a second team" }));
+    fireEvent.change(field("Squadi team label"), { target: { value: "McKay" } });
+    fireEvent.change(field("Second Squadi team label"), { target: { value: "McKain" } });
+    typeOut("Second Squadi", SQ.replace("divisionId=20001", "divisionId=20444"));
+    goTo("Check and create");
+    const fixtures = () => [...document.querySelectorAll(".adm-check-row")].find((r) => r.querySelector("dt").textContent === "Fixtures").querySelector("dd").textContent;
+    expect(fixtures()).toBe("Main league: a team's link isn't read yet, so no games can be read from it");
+    goTo("Fixtures");
+    type("Second Squadi", "");
+    setId("Second Squadi", "competition ID", "777");
+    goTo("Check and create");
+    expect(fixtures()).toBe("Main league's draw IDs aren't all there, so no games can be read from it yet");
+    fireEvent.click(screen.getByRole("button", { name: "Create team" }));
+    expect(screen.getByRole("alert").textContent).toBe(TWO_TEAMS_NO_DRAW);
+    expect(TWO_TEAMS_NO_DRAW).toBe("With two teams in the main league, each one needs its draw: its link read, or its competition ID, division ID and team ID.");
+    expect(saves).toEqual([]);
   });
 
   it("a competition removed takes its own open folds with it: the one below keeps its own", async () => {

@@ -527,6 +527,26 @@ describe("POST — where a new team goes", () => {
     const res = await (await POST(fakeRequest({ body: { name: "U9 Blue" } }))).json();
     expect(res).toMatchObject({ restored: true, team: { slug: "u9-blue" } });
   });
+
+  it("an ID that is a number put on another name's never brings back that team's kept data for a name that makes it", async () => {
+    // "U9 Blue" was placed at u9-blue-2 (u9-blue being a renamed team's), then removed with its data kept.
+    getStoredTeams.mockResolvedValue([{ slug: "u9-blue", name: "U9 Sharks", password: "code-s", calendarKey: "key-s" }]);
+    getData.mockImplementation(async (slug) => (slug === "u9-blue-2" ? { team: { name: "U9 Blue" }, players: [{ id: "p1", parentEmails: ["mum@x.com"] }] } : null));
+    const { POST } = await asAdmin();
+    const other = await (await POST(fakeRequest({ body: { name: "U9 Blue 2" } }))).json();
+    expect(other).not.toHaveProperty("restored");
+    expect(other.team.slug).toBe("u9-blue-2-2");
+    expect(setData.mock.calls.at(-1)[1].players).toEqual([]);
+    // Its own name brings it back.
+    getStoredTeams.mockResolvedValue([{ slug: "u9-blue", name: "U9 Sharks", password: "code-s", calendarKey: "key-s" }]);
+    const own = await (await POST(fakeRequest({ body: { name: "U9 Blue" } }))).json();
+    expect(own).toMatchObject({ restored: true, team: { slug: "u9-blue-2" } });
+    // A team kept at its own name's ID that ends in a number is still that name's.
+    getStoredTeams.mockResolvedValue([]);
+    getData.mockImplementation(async (slug) => (slug === "u9-blue-2" ? { team: { name: "U9 Blue 2" }, players: [{ id: "p2" }] } : null));
+    const plain = await (await POST(fakeRequest({ body: { name: "U9 Blue 2" } }))).json();
+    expect(plain).toMatchObject({ restored: true, team: { slug: "u9-blue-2" } });
+  });
 });
 
 // A team set up again under a name whose data was kept comes back with that
@@ -666,14 +686,15 @@ describe("PATCH — the name and age group the team shows", () => {
     expect(setStoredTeams.mock.calls.at(-1)[0][0].ageGroup).toBe("U10");
   });
 
-  it("an age group left unset is not written; one chosen is, with its format", async () => {
-    getData.mockResolvedValue({ team: { name: "Env A", matchFormat: { ...U10 } }, players: [] });
+  it("an age group sent empty leaves the one the team has; one chosen is written, and a format of the coach's own is kept", async () => {
+    const own = { ...U10, gameLength: 44 };
+    getData.mockResolvedValue({ team: { name: "Env A", ageGroup: "U10", matchFormat: own }, players: [] });
     const { PATCH } = await asAdmin();
     await PATCH(fakeRequest({ body: { slug: "env-a", name: "Env A", ageGroup: "" } }));
-    expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "Env A", matchFormat: U10 });
+    expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "Env A", ageGroup: "U10", matchFormat: own });
     await PATCH(fakeRequest({ body: { slug: "env-a", name: "Env A", ageGroup: "U8" } }));
-    // A format no age group of its own gave it is the coach's: kept.
-    expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "Env A", ageGroup: "U8", matchFormat: U10 });
+    // Not the default of any age group the team was: the coach's, so kept.
+    expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "Env A", ageGroup: "U8", matchFormat: own });
   });
 
   it("a format still the default of the age group the setup knew moves too, when the coach had changed only the age group", async () => {

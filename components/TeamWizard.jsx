@@ -84,6 +84,8 @@ let rowKeys = 0;
 const rowKey = () => `row${++rowKeys}`;
 const squadiRow = (s = {}) => ({ key: rowKey(), label: s.label || "", competitionId: s.competitionId || "", divisionId: s.divisionId || "", teamId: s.teamId || "", link: s.link || "", note: null });
 const NO_IDS = { competitionId: "", divisionId: "", teamId: "" };
+// A link to a team's fixtures page on Squadi: what the main league's IDs are read from.
+const onSquadi = (link) => feedProvider(String(link || "").trim()) === "squadi";
 const seasonFeedsForEdit = (squadi) => (Array.isArray(squadi) && squadi.length ? squadi.slice(0, 2).map(squadiRow) : [squadiRow(squadi || {})]);
 const rowFilled = (r) => !!(String(r.competitionId).trim() || String(r.divisionId).trim() || String(r.teamId).trim() || String(r.link).trim());
 const SIDE_LABEL_MAX = 12;
@@ -258,6 +260,8 @@ export const LINK_UNREAD = "No games come in from this link until it is read. Pr
 export const LEAGUE_SCORES = "The main league's scores are entered by the team's coaches. Another competition can take its scores from its draw, under its More options.";
 // A draw connected by its IDs (entered by hand) with no link to show.
 export const HAND_CONNECTED = "Connected to its draw.";
+// The same, when a team has no link to read, only some of its IDs.
+export const TWO_TEAMS_NO_DRAW = "With two teams in the main league, each one needs its draw: its link read, or its competition ID, division ID and team ID.";
 export const TWO_TEAMS_UNREAD = "With two teams in the main league, each one's link has to be read before saving: press Read link on each, or remove one.";
 // What driblCheck finds, as a club admin can act on it.
 export const SCORES_UNREAD = "Scores can't be read from this draw yet, so the coaches enter them by hand.";
@@ -707,19 +711,24 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
     // pasted there becomes a competition of its own, read there, while there
     // is room for one.
     if (parsed.provider !== "squadi" && list === "squadi") {
-      const at = form?.competitions?.length ?? MAX_COMPETITIONS;
-      if (at >= MAX_COMPETITIONS) { patch((r) => ({ ...r, link: parsed.link, note: { kind: "warn", text: DRIBL_IN_SEASON } })); return; }
-      const site = parsed.provider === "dribl" ? "Dribl" : "Majestri";
       // The main league is left as it was before the link went in, its own
-      // link included, unless what it had was this draw's link.
+      // link and draw included, unless what it had was this draw's link.
       const kept = before && !["dribl", "majestri"].includes(feedProvider(before.link.trim()));
+      const asBefore = (r, note) => (kept
+        ? { ...r, link: before.link, competitionId: before.competitionId, divisionId: before.divisionId, teamId: before.teamId, note }
+        : { ...r, link: "", note });
+      const at = form?.competitions?.length ?? MAX_COMPETITIONS;
+      if (at >= MAX_COMPETITIONS) {
+        const note = { kind: "warn", text: DRIBL_IN_SEASON };
+        setForm((f) => (!f ? f : { ...f, squadi: f.squadi.map((r) => (r.key !== key ? r : asBefore(r, note))) }));
+        return;
+      }
+      const site = parsed.provider === "dribl" ? "Dribl" : "Majestri";
       const moved = { ...competitionRow(), link: parsed.link };
       const note = { kind: "ok", text: MOVED_TO_COMPETITION(site) };
       setForm((f) => (!f ? f : {
         ...f,
-        squadi: f.squadi.map((r) => (r.key !== key ? r : kept
-          ? { ...r, link: before.link, competitionId: before.competitionId, divisionId: before.divisionId, teamId: before.teamId, note }
-          : { ...r, link: "", note })),
+        squadi: f.squadi.map((r) => (r.key !== key ? r : asBefore(r, note))),
         competitions: [...f.competitions, moved]
       }));
       readLink("competitions", moved.key, parsed.link);
@@ -735,9 +744,13 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
       if (parsed.provider === "dribl") {
         // Dribl's club list is read too only for the super admin: it is for the club logo library.
         const got = await readDriblLink(parsed.link, { team: before?.dribl?.team || "", withClubs: superAdmin });
-        // One source to a row: the Dribl request takes the place of any Squadi ids.
+        // One source to a row: the Dribl request takes the place of any Squadi
+        // ids. A club admin's draw that can't be read is kept as its link only,
+        // so the team list flags it for the site's owner, as the note says.
+        const note = driblFound(got, { admin: superAdmin });
+        const url = note.text === DRIBL_KEPT ? "" : got.url;
         patch((r) => ({
-          ...r, squadi: squadiForEdit(), dribl: { url: got.url, team: r.dribl.team }, majestri: majestriForEdit(), teams: got.draw?.teams || [], note: driblFound(got, { admin: superAdmin }),
+          ...r, squadi: squadiForEdit(), dribl: { url, team: r.dribl.team }, majestri: majestriForEdit(), teams: got.draw?.teams || [], note,
           name: r.name.trim() ? r.name : String(got.draw?.competition || "").slice(0, 40)
         }), parsed.link);
         return;
@@ -826,7 +839,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
       const bad = labels.some((l) => !l) ? "Give each Squadi team a label, like McKay and McKain."
         : labels[0].toLowerCase() === labels[1].toLowerCase() ? "The two Squadi team labels must be different."
         // A pair is two draws: each needs its IDs, which reading its link fills in.
-        : !rows.every(leagueReady) ? TWO_TEAMS_UNREAD
+        : !rows.every(leagueReady) ? (rows.filter((r) => !leagueReady(r)).every((r) => r.link.trim()) ? TWO_TEAMS_UNREAD : TWO_TEAMS_NO_DRAW)
         : "";
       if (bad) { fail(bad, "fixtures"); return; }
     }
@@ -1111,7 +1124,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
             <input id={`${uid}-name`} className="adm-inp" placeholder="e.g. Olympic FC U9 Wallabies Blue" value={form.name}
               onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} autoFocus />
             {!editSlug && form.name.trim() && !nameOk && <div className="adm-note warn-text">{NAME_MAKES_NO_ID}</div>}
-            {superAdmin && !editSlug && nameOk && <div className="adm-note">Its permanent ID: <b className="adm-mono">{slugify(form.name)}</b>, or the same with a number on the end if another team has it.</div>}
+            {superAdmin && !editSlug && nameOk && <div className="adm-note">Its permanent ID: <b className="adm-mono">{slugify(form.name)}</b>, or the same with a number on the end if a team with another name has it.</div>}
 
             <div className="adm-fl adm-gap">Age group</div>
             <div className="adm-chips" role="group" aria-label="Age group">
@@ -1216,11 +1229,12 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
               const two = form.squadi.length === 2;
               const who = i === 0 ? "Squadi" : "Second Squadi";
               // Typing in a row puts away what its link was last read as. A
-              // club admin doesn't see the IDs, so for them the IDs go with the
-              // link: a link changed or emptied takes the old draw's IDs away,
-              // and reading the new one fills them in again.
+              // club admin doesn't see the IDs, so for them the IDs go with a
+              // Squadi link: one changed or emptied takes its draw's IDs away,
+              // and one put in is read for its own. A draw the site's owner
+              // entered by hand stays when a link to another site is added.
               const patchRow = (patch) => setForm((f) => ({ ...f, squadi: f.squadi.map((r, k) => (k !== i ? r
-                : { ...r, ...patch, ...(!superAdmin && "link" in patch && patch.link !== r.link ? NO_IDS : {}), note: null })) }));
+                : { ...r, ...patch, ...(!superAdmin && "link" in patch && patch.link !== r.link && (onSquadi(r.link) || onSquadi(patch.link)) ? NO_IDS : {}), note: null })) }));
               const filled = rowFilled(row);
               return (
                 <div key={row.key} className="adm-line">
@@ -1309,7 +1323,11 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                       onClick={() => setForm((f) => ({ ...f, competitions: f.competitions.filter((_, k) => k !== i) }))}><X size={16} aria-hidden="true" /></button>
                   </div>
                   <div className="adm-line">
-                    <LinkField who={who} value={c.link} note={c.note} onChange={(link) => set({ link, note: null })} onRead={(text) => readLink("competitions", c.key, text)} />
+                    <LinkField who={who} value={c.link} note={c.note} onRead={(text) => readLink("competitions", c.key, text)}
+                      // As for the main league: a club admin can't see a draw's request or IDs, so
+                      // they go with the link they came from (Majestri's always do: onMajestri).
+                      onChange={(link) => set({ link, note: null, ...(!superAdmin && link !== c.link && (feedProvider(c.link.trim()) || feedProvider(link.trim()))
+                        ? { squadi: squadiForEdit(), dribl: { url: "", team: c.dribl.team } } : {}) })} />
                   </div>
                   {!c.link.trim() && !c.note && (hasSquadiIds(c.squadi) || c.dribl.url.trim()) && <div className="adm-note">{HAND_CONNECTED}</div>}
                   {!c.note && c.link.trim() && !compReady(c) && !onMajestri(c) && feedProvider(c.link.trim()) && <div className="adm-note warn-text">{LINK_UNREAD}</div>}
@@ -1600,9 +1618,12 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                     ? <>{andList(coachesWithEmail.map((c) => c.name || c.email))}<span className="sub">{coachesWithEmail.length === 1 ? "Can sign in with their email." : "Can sign in with their emails."}</span></>
                     : <span className="warn-text"><AlertTriangle size={13} aria-hidden="true" /> No coach with an email yet, so nobody can sign in to run the team.</span>],
                   ["fixtures", "Fixtures", <>
-                    {leagueRows.some(leagueReady) ? "Main league linked"
-                      : leagueRows.length ? <span className="warn-text">Main league link kept, but no games can be read from it yet</span>
-                      : "Main league not added yet"}
+                    {!leagueRows.length ? "Main league not added yet"
+                      : leagueRows.every(leagueReady) ? "Main league linked"
+                      : <span className="warn-text">{leagueRows.filter((r) => !leagueReady(r)).some((r) => !r.link.trim())
+                        ? "Main league's draw IDs aren't all there, so no games can be read from it yet"
+                        : leagueRows.length === 2 ? "Main league: a team's link isn't read yet, so no games can be read from it"
+                        : "Main league link kept, but no games can be read from it yet"}</span>}
                     {namedComps.length > 0 && <span className="sub">Also {andList(namedComps.map(({ c, i }) => c.name.trim() || `competition ${i + 1}`))}</span>}
                     {compsWaiting.length > 0 && <span className="sub"><span className="warn-text">
                       {`No games come in from ${andList(compsWaiting.map(({ c, i }) => c.name.trim() || `competition ${i + 1}`))} until ${compsWaiting.length === 1 ? "its draw is" : "their draws are"} connected.`}

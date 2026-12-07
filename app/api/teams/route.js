@@ -117,8 +117,12 @@ function moveAgeGroup(teamDoc, to, alsoWas = []) {
 // or the kept document, is another name's (one that differs only after the
 // cut, or a team renamed since), the new team takes the next free ID with a
 // number on the end ("-2"). A name short enough not to be cut brings back
-// whatever was kept under its ID, as it always has. An ID the super admin
+// whatever was kept under its ID, as it always has (its coach may have
+// renamed it), unless that ID is a number put on another name's: "U9 Blue 2"
+// never brings back the "U9 Blue" kept at u9-blue-2. An ID the super admin
 // chose (`explicit`) is taken as it is, or refused.
+const numberedBase = (slug) => (slug.length > 37 ? slug.slice(0, 37).replace(/-+$/, "") : slug);
+const isNumberedOf = (id, own) => !!own && own !== id && id.startsWith(`${numberedBase(own)}-`) && /^\d+$/.test(id.slice(numberedBase(own).length + 1));
 async function placeTeam(name, slug, explicit) {
   const whole = wholeSlug(name);
   const teams = await getTeams();
@@ -127,12 +131,14 @@ async function placeTeam(name, slug, explicit) {
     const taken = teams.find((t) => t.slug === id);
     if (taken) return explicit || sameName(taken.name) ? { taken } : null;
     const doc = await getData(id).catch(() => null);
-    if (!doc || explicit || (first && whole === id) || sameName(doc?.team?.name)) return { slug: id };
+    const keptName = doc?.team?.name;
+    const ours = first && whole === id && !isNumberedOf(id, typeof keptName === "string" ? slugify(keptName) : "");
+    if (!doc || explicit || ours || sameName(keptName)) return { slug: id };
     return null;
   };
   const first = await at(slug, true);
   if (first) return first;
-  const base = slug.length > 37 ? slug.slice(0, 37).replace(/-+$/, "") : slug;
+  const base = numberedBase(slug);
   for (let n = 2; n <= 50; n++) {
     const next = await at(`${base}-${n}`, false);
     if (next) return next;

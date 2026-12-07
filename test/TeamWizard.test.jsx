@@ -303,7 +303,7 @@ describe("TeamWizard — creating a team", () => {
     fireEvent.click(screen.getByRole("button", { name: "Go to Team" }));
     expect(shownSteps()).toEqual(["Team"]);
     fill("Team name", "Over 35s");
-    expect(screen.getByText("over-35s").closest(".adm-note").textContent).toBe("Its permanent ID: over-35s, or the same with a number on the end if another team has it.");
+    expect(screen.getByText("over-35s").closest(".adm-note").textContent).toBe("Its permanent ID: over-35s, or the same with a number on the end if a team with another name has it.");
     goTo("Extras");
     expect(sub("Site admin").getByText("Only the super admin sees this part.")).toBeTruthy();
     expect(sub("Site admin").getByLabelText("Team code").value).toMatch(/^[a-z]+-[a-z]+-\d\d$/);

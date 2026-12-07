@@ -629,7 +629,7 @@ describe("TeamWizard steps — the club admin and the site's owner", () => {
     await open();
     addTeam();
     fill("Team name", "Riverside U9");
-    expect(screen.getByText("riverside-u9").closest(".adm-note").textContent).toBe("Its permanent ID: riverside-u9, or the same with a number on the end if another team has it.");
+    expect(screen.getByText("riverside-u9").closest(".adm-note").textContent).toBe("Its permanent ID: riverside-u9, or the same with a number on the end if a team with another name has it.");
     goTo("Coaches");
     fill("Head coach name", "Dee");
     fill("Head coach email", "dee@a.com");

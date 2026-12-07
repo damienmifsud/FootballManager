@@ -1025,14 +1025,17 @@ step, and nothing typed in one is lost by moving to another.
    they have to finish on or after the start, and within 18 months of it). The name needs
    at least two letters or numbers in it, as the team's ID is made from it.
 2. **Coaches**: the staff list, up to six people. Everyone given an email here can sign
-   in and coach the team; families see the names and titles. **Coach logins not on the
-   staff list** takes any other coach emails.
+   in and coach the team. Families see each person's name and title, and can call,
+   WhatsApp or email them on the mobile and email given. **Coach logins not on the staff
+   list** takes any other coach emails, which families don't see.
 3. **Fixtures**: the link to the team's fixtures page on Squadi, and a row for each
    other competition (Squadi, Dribl or Majestri), each read back as it is pasted. A link
-   typed out rather than pasted is read with **Read link**; until it is, the row says no
-   games come in from it. The main league's scores are entered by the coaches; another
-   competition can take its scores from its draw. Draws not out yet are added later with
-   Edit.
+   typed out rather than pasted is read with **Read link**; until then, a row with no
+   draw says no games come in from it. A club admin who changes a draw's link takes the
+   old draw away with it, so the new link is the draw once it is read; a draw the site's
+   owner entered by hand stays when a link to another site is added. The main league's
+   scores are entered by the coaches; another competition can take its scores from its
+   draw. Draws not out yet are added later with Edit.
 4. **Players and families**: the Majestri export or a pasted list. Parents' emails come
    with it, so families can sign in.
 5. **Training**: weekly sessions, up to seven, on the team calendar and every family's
@@ -1052,9 +1055,9 @@ Fixtures and Extras steps, with **Save changes** on each.
 
 In the team list, **No fixtures yet** marks a team no games come in for, and **Draw not
 connected** one with a link to a draw's page on Squadi, Dribl or Majestri that nothing
-was read from (a link kept when its read failed, or a club admin's link Dribl turned
-away): **Edit** and **Read link**, or the site's owner entering the draw by hand, connect
-it.
+was read from (a link kept when its read failed, or a club admin's Dribl link whose draw
+couldn't be read): **Edit** and **Read link**, or the site's owner entering the draw by
+hand, connect it.
 
 Some of it is for the site's owner only, so a club admin never sees it: the team code
 (only used in team-code mode; the server makes one up), the team's ID and where it is
@@ -1076,9 +1079,10 @@ number on the end (`u9-blue-2`); a team already set up under the same name is re
 The super admin sees the ID on the Team step. Changing a team's age group with Edit
 changes how it plays too, unless its coach has set a format of their own.
 
-Re-creating a team that was removed with its data kept brings that data back (for a
-long name, only when the kept data has the same name; otherwise the new team takes a
-numbered ID, as above), and the page says so. The kept team takes the name, age group and season
+Re-creating a team that was removed with its data kept brings that data back, and the
+page says so. A long name, or one whose ID is another name's with a number on the end
+(`U9 Blue 2` and a `U9 Blue` kept at `u9-blue-2`), brings it back only when the kept
+data has the same name; otherwise the new team takes a numbered ID, as above. The kept team takes the name, age group and season
 given on the Team step; the staff, players, training and extras entered in the other
 steps are not used, and the page says that too. Brought back by a club admin, Suggest is
 off until the site's owner turns it on again.
