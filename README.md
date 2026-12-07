@@ -914,6 +914,7 @@ where there are no accounts.
 | Game plan before kick-off | Yes | If the coach allows | Yes | If the coach allows | Yes |
 | Live lineup and clock on game day | Yes | If the coach allows | Yes | If the coach allows | Yes |
 | Match record and minutes played | Yes | If the coach allows | Yes | If the coach allows | Yes |
+| The club's session plans | Yes | Yes | Yes | No | Yes |
 | Ask the team assistant | Yes | Yes | Yes | Yes | Yes |
 | Calendar subscribe link | Yes | Yes | Yes | Yes | Yes |
 | **Do** | | | | | |
@@ -1805,6 +1806,30 @@ own `strip`: those were the two kits' colours when the app was one club's, and e
 game already saved holds them.
 
 ---
+
+## The club's session plans
+
+The Technical Director's plan for each week (the focus, two training sessions and game
+day) is in the team hub for the club's coaches. A coach sees a card on Home with this
+week's plan (or the next one to come), **All plans** lists every week, and a training
+session opens the plan for its week. Families never see them: only a coach of the team
+(a super admin counts as one) and a club admin are sent them (`/api/session-plans`). In
+team-code mode, with no roles, they show in coach mode.
+
+The plans are data in the repository, so a new one is tried on the development site and
+reaches the real site with a pull request, like any change:
+
+- `lib/sessionPlans/olympic-fc/` holds the library list and one file for each week
+  (`footballmgr-session-plan` v1). `lib/sessionPlans.js` reads them; a new week's file
+  is added to its list there and to `session-plan-library.json`.
+- `scripts/session-plan-reader/` turns one of the club's plan PDFs into that file
+  without retyping it, and checks every word against the page. Its README has the steps.
+- A plan covers Monday to Sunday from its `weekOf`. The library is Olympic FC's, and
+  goes to its teams: a team whose club is Olympic FC, or one with no club set.
+- The plans were written for U9 to U12 and say so on the page; every team in the club
+  is shown them.
+- The pitch diagrams are not shown yet: the files say where each one sits on its PDF
+  page, and the PDFs themselves are not in the repository.
 
 ## Saving on a slow connection
 

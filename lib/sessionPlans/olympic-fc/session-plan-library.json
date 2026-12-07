@@ -1,0 +1,340 @@
+{
+  "format": "footballmgr-session-plan-library",
+  "version": 1,
+  "made": "2026-12-08",
+  "site": "Olympic FC",
+  "from": "Olympic FC Technical Director",
+  "weeks": "Each plan prints its week as \"w/b <day> <month>\" with no year. Damien confirmed on 8 Dec 2026 that w/b 11 Jan is 11/01/2027, so every week here is 2027. weekOf is that Monday; the plan covers Monday to Sunday (weekEnds).",
+  "plans": [
+    {
+      "key": "cycle1-week1",
+      "title": "Cycle 1 · Week 1",
+      "cycle": 1,
+      "week": 1,
+      "weekOf": "2027-01-11",
+      "weekEnds": "2027-01-17",
+      "printed": "w/b 11 Jan",
+      "ages": "U9–U12",
+      "writtenFor": 12,
+      "pages": 5,
+      "focus": {
+        "moment": "In possession · our half",
+        "skill": "Passing & receiving",
+        "secondary": "Dribbling",
+        "principle": "Forward passing"
+      },
+      "kit": [
+        "Balls",
+        "Bibs",
+        "Cones",
+        "Poles",
+        "Mini goals"
+      ],
+      "sessions": [
+        {
+          "n": 1,
+          "title": "Passing & receiving to play forward",
+          "kind": "Play – Practice – Play",
+          "mins": 75,
+          "blocks": 3,
+          "blockMins": 70,
+          "diagrams": 3
+        },
+        {
+          "n": 2,
+          "title": "Olympic Five, evasion & duels",
+          "kind": "Individual skills & ball mastery",
+          "mins": 75,
+          "blocks": 4,
+          "blockMins": 70,
+          "diagrams": 4
+        },
+        {
+          "n": 3,
+          "title": "Game day · Use it",
+          "kind": "Game day",
+          "mins": 75,
+          "blocks": 4,
+          "blockMins": 75,
+          "diagrams": 0
+        }
+      ],
+      "data": "session-plan-cycle1-week1.json",
+      "pdf": {
+        "file": "Cycle_1_Week_1_Session_Plans.pdf",
+        "bytes": 324134,
+        "sha256": "b1c1de0d856293c2635879843f8697c02b12dc05ae3da7a350cbdb6c84748faf"
+      },
+      "checked": {
+        "strings": 219,
+        "exact": 217,
+        "loose": 2,
+        "missing": 0
+      }
+    },
+    {
+      "key": "cycle1-week2",
+      "title": "Cycle 1 · Week 2",
+      "cycle": 1,
+      "week": 2,
+      "weekOf": "2027-01-18",
+      "weekEnds": "2027-01-24",
+      "printed": "w/b 18 Jan",
+      "ages": "U9–U12",
+      "writtenFor": 12,
+      "pages": 5,
+      "focus": {
+        "moment": "Out of possession · opposition half",
+        "skill": "1v1 defending",
+        "secondary": "Finishing",
+        "principle": "Intensity to win the ball back"
+      },
+      "kit": [
+        "Balls",
+        "Bibs",
+        "Cones",
+        "Poles",
+        "Mini goals",
+        "2 goals"
+      ],
+      "sessions": [
+        {
+          "n": 1,
+          "title": "1v1 defending · Win it back high",
+          "kind": "Play – Practice – Play",
+          "mins": 75,
+          "blocks": 3,
+          "blockMins": 70,
+          "diagrams": 3
+        },
+        {
+          "n": 2,
+          "title": "Olympic Five, evasion & duels",
+          "kind": "Individual skills & ball mastery",
+          "mins": 75,
+          "blocks": 4,
+          "blockMins": 70,
+          "diagrams": 4
+        },
+        {
+          "n": 3,
+          "title": "Game day · Use it",
+          "kind": "Game day",
+          "mins": 75,
+          "blocks": 4,
+          "blockMins": 75,
+          "diagrams": 0
+        }
+      ],
+      "data": "session-plan-cycle1-week2.json",
+      "pdf": {
+        "file": "cycle_1_week_2_session_plans.pdf",
+        "bytes": 326373,
+        "sha256": "fb9ef892e99c400af0634d297c5424ab35ad445ed4f21f5f396f3badc7d4e300"
+      },
+      "checked": {
+        "strings": 219,
+        "exact": 215,
+        "loose": 4,
+        "missing": 0
+      }
+    },
+    {
+      "key": "cycle1-week3",
+      "title": "Cycle 1 · Week 3",
+      "cycle": 1,
+      "week": 3,
+      "weekOf": "2027-01-25",
+      "weekEnds": "2027-01-31",
+      "printed": "w/b 25 Jan",
+      "ages": "U9–U12",
+      "writtenFor": 12,
+      "pages": 5,
+      "focus": {
+        "moment": "In possession · opposition half",
+        "skill": "Dribbling",
+        "secondary": "Finishing",
+        "principle": "Be brave to take players on"
+      },
+      "kit": [
+        "Balls",
+        "Bibs",
+        "Cones",
+        "Poles",
+        "Goals"
+      ],
+      "sessions": [
+        {
+          "n": 1,
+          "title": "Dribbling · Be brave to take players on",
+          "kind": "Play – Practice – Play",
+          "mins": 75,
+          "blocks": 3,
+          "blockMins": 70,
+          "diagrams": 3
+        },
+        {
+          "n": 2,
+          "title": "Olympic Five, evasion & duels",
+          "kind": "Individual skills & ball mastery",
+          "mins": 75,
+          "blocks": 4,
+          "blockMins": 70,
+          "diagrams": 4
+        },
+        {
+          "n": 3,
+          "title": "Game day · Use it",
+          "kind": "Game day",
+          "mins": 75,
+          "blocks": 4,
+          "blockMins": 75,
+          "diagrams": 0
+        }
+      ],
+      "data": "session-plan-cycle1-week3.json",
+      "pdf": {
+        "file": "cycle_1_week_3_session_plans.pdf",
+        "bytes": 327418,
+        "sha256": "73018d038f1798b6bf445faf03ca5c00b42988c2e5b27fa3e8a070c079a2e927"
+      },
+      "checked": {
+        "strings": 214,
+        "exact": 211,
+        "loose": 3,
+        "missing": 0
+      }
+    },
+    {
+      "key": "cycle1-week4",
+      "title": "Cycle 1 · Week 4",
+      "cycle": 1,
+      "week": 4,
+      "weekOf": "2027-02-01",
+      "weekEnds": "2027-02-07",
+      "printed": "w/b 1 Feb",
+      "ages": "U9–U12",
+      "writtenFor": 12,
+      "pages": 5,
+      "focus": {
+        "moment": "Out of possession · our half",
+        "skill": "1v1 defending",
+        "secondary": "Passing & receiving",
+        "principle": "Intensity to win the ball back"
+      },
+      "kit": [
+        "Balls",
+        "Bibs",
+        "Cones",
+        "Mini goals"
+      ],
+      "sessions": [
+        {
+          "n": 1,
+          "title": "1v1 defending in our half",
+          "kind": "Play – Practice – Play",
+          "mins": 75,
+          "blocks": 3,
+          "blockMins": 70,
+          "diagrams": 3
+        },
+        {
+          "n": 2,
+          "title": "Olympic Five, evasion & duels",
+          "kind": "Individual skills & ball mastery",
+          "mins": 75,
+          "blocks": 4,
+          "blockMins": 70,
+          "diagrams": 4
+        },
+        {
+          "n": 3,
+          "title": "Game day · Use it",
+          "kind": "Game day",
+          "mins": 75,
+          "blocks": 4,
+          "blockMins": 75,
+          "diagrams": 0
+        }
+      ],
+      "data": "session-plan-cycle1-week4.json",
+      "pdf": {
+        "file": "cycle_1_week_4_session_plans.pdf",
+        "bytes": 319289,
+        "sha256": "8fb48c6a9d36610c6e71c2c7aece339776b831b8fc4250116ad85d94432fb241"
+      },
+      "checked": {
+        "strings": 213,
+        "exact": 211,
+        "loose": 2,
+        "missing": 0
+      }
+    },
+    {
+      "key": "cycle1-week5",
+      "title": "Cycle 1 · Week 5",
+      "cycle": 1,
+      "week": 5,
+      "weekOf": "2027-02-08",
+      "weekEnds": "2027-02-14",
+      "printed": "w/b 8 Feb",
+      "ages": "U9–U12",
+      "writtenFor": 12,
+      "pages": 5,
+      "focus": {
+        "moment": "In possession · our half",
+        "skill": "Passing & receiving",
+        "secondary": "Dribbling",
+        "principle": "Forward passing"
+      },
+      "kit": [
+        "Balls",
+        "Bibs",
+        "Cones",
+        "Poles",
+        "Mini goals"
+      ],
+      "sessions": [
+        {
+          "n": 1,
+          "title": "Passing & receiving to play forward",
+          "kind": "Play – Practice – Play",
+          "mins": 75,
+          "blocks": 3,
+          "blockMins": 75,
+          "diagrams": 3
+        },
+        {
+          "n": 2,
+          "title": "Olympic Five, evasion & duels",
+          "kind": "Individual skills & ball mastery",
+          "mins": 75,
+          "blocks": 4,
+          "blockMins": 70,
+          "diagrams": 4
+        },
+        {
+          "n": 3,
+          "title": "Game day · Use it",
+          "kind": "Game day",
+          "mins": 75,
+          "blocks": 4,
+          "blockMins": 75,
+          "diagrams": 0
+        }
+      ],
+      "data": "session-plan-cycle1-week5.json",
+      "pdf": {
+        "file": "cycle_1_week_5_session_plans.pdf",
+        "bytes": 320696,
+        "sha256": "ad973ca1ec07b231c053d376734f1dbfc4975a51a3e88c926bf95c1834da77f0"
+      },
+      "checked": {
+        "strings": 214,
+        "exact": 212,
+        "loose": 2,
+        "missing": 0
+      }
+    }
+  ]
+}

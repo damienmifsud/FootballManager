@@ -1,0 +1,504 @@
+{
+  "format": "footballmgr-session-plan",
+  "version": 1,
+  "title": "Cycle 1 · Week 4",
+  "cycle": 1,
+  "week": 4,
+  "weekOf": "2027-02-01",
+  "ages": "U9–U12",
+  "writtenFor": 12,
+  "kit": [
+    "Balls",
+    "Bibs",
+    "Cones",
+    "Mini goals"
+  ],
+  "source": {
+    "file": "cycle_1_week_4_session_plans.pdf",
+    "pages": 5,
+    "from": "Olympic FC Technical Director"
+  },
+  "focus": {
+    "moment": "Out of possession · our half",
+    "momentLine": "We defend as a team: the first defender pressures the ball, the second covers, and we stay compact between the ball and our goal. Win it, then play forward.",
+    "skill": "1v1 defending",
+    "secondary": "Passing & receiving",
+    "principle": "Intensity to win the ball back",
+    "principleLine": "React the moment the ball is lost. Press with purpose, win it cleanly and go forward quickly while the opposition is disorganised.",
+    "points": [
+      {
+        "word": "Defend",
+        "title": "Approach · body shape · show away from goal",
+        "line": "Close fast, then brake. Side-on, low, and show the attacker away from our goal."
+      },
+      {
+        "word": "Duel",
+        "title": "Win it cleanly · first action forward",
+        "line": "Tackle when the ball is away from their feet, then make your first touch or pass forward."
+      },
+      {
+        "word": "Pass",
+        "title": "Find the target · weight and accuracy",
+        "line": "After winning it, look forward first and play a firm, accurate pass to a teammate."
+      }
+    ]
+  },
+  "sessions": [
+    {
+      "n": 1,
+      "kind": "Play – Practice – Play",
+      "title": "1v1 defending in our half",
+      "mins": 75,
+      "blocks": [
+        {
+          "n": 1,
+          "tag": "Play",
+          "name": "3v3 With Cover",
+          "mins": 15,
+          "page": 1,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "2 pitches · 3v3 · 2 mini goals v a gate",
+          "setup": [
+            {
+              "k": "Area",
+              "v": {
+                "U9–U10": "25 × 20m",
+                "U11–U12": "30 × 25m"
+              }
+            },
+            {
+              "k": "Players",
+              "v": "2 pitches of 3v3"
+            },
+            {
+              "k": "Mark out",
+              "v": "2 mini goals at one end, a gate at the other"
+            }
+          ],
+          "rules": [
+            "Navy attack the two mini goals.",
+            "Red defend them — when red win it, they score by passing through the gate at the other end.",
+            "Swap roles every 3 minutes.",
+            "Early arrivals start 2v1 and build up."
+          ],
+          "points": [
+            {
+              "word": "Pressure",
+              "line": "The first defender goes to the ball quickly."
+            },
+            {
+              "word": "Cover",
+              "line": "The second defender sits behind the first, ready if they're beaten."
+            },
+            {
+              "word": "Talk",
+              "line": "“I've got ball!” — tell your teammates who's pressing."
+            }
+          ],
+          "link": "Defending in our half is a team job: pressure, cover and balance.",
+          "ask": "Who covered your teammate when they went to the ball?",
+          "easier": "3v2 in favour of the defenders",
+          "harder": "Red must make 2 passes before the gate"
+        },
+        {
+          "n": 2,
+          "tag": "Practice",
+          "name": "Defend the Goals & Find the Target",
+          "mins": 30,
+          "page": 2,
+          "box": [
+            0.075,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "Navy attack the mini goals · red win it and pass to T",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "25 × 20m"
+            },
+            {
+              "k": "Players",
+              "v": "2 grids of 6 · navy 3 v red 2 + a red target (T) in the end zone"
+            },
+            {
+              "k": "Mark out",
+              "v": "2 mini goals"
+            }
+          ],
+          "rules": [
+            "Navy (3v2 overload) attack red's two mini goals.",
+            "Red defend with intensity.",
+            "When red win the ball, they pass forward to their target in the end zone to score.",
+            "Navy restart from the far end.",
+            "Rotate the target and defenders every 3 minutes."
+          ],
+          "points": [
+            {
+              "word": "Defend · approach & show",
+              "line": "Close fast, brake, side-on — show the attacker wide, away from the goals."
+            },
+            {
+              "word": "Duel · win it cleanly",
+              "line": "Stay on your feet, tackle at the right moment, then protect the ball."
+            },
+            {
+              "word": "Pass · find the target",
+              "line": "First look is forward: a firm, accurate pass into the target's feet."
+            }
+          ],
+          "link": "Win it in our half, then play forward straight away — before the opposition can recover.",
+          "ask": "How quickly did we win it — and find the target?",
+          "easier": "2v2",
+          "harder": "4v2 · target has one touch"
+        },
+        {
+          "n": 3,
+          "tag": "Play again",
+          "name": "Win It Back · 2 × 3v3",
+          "mins": 25,
+          "page": 2,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "2 pitches · 3v3 · halfway line · mini goals",
+          "setup": [
+            {
+              "k": "Area",
+              "v": {
+                "U9–U10": "25 × 20m",
+                "default": "30 × 20m"
+              }
+            },
+            {
+              "k": "Players",
+              "v": "2 pitches of 3v3"
+            },
+            {
+              "k": "Mark out",
+              "v": "halfway line · mini goals"
+            }
+          ],
+          "rules": [
+            "Normal 3v3.",
+            "A goal scored after winning the ball in your own half and passing forward counts double.",
+            "4-minute games, then rotate opponents.",
+            "Players' Lounge at halfway — one key message.",
+            "The coach steps back and watches for transfer."
+          ],
+          "points": [
+            {
+              "word": "Press",
+              "line": "Nearest player pressures the ball straight away."
+            },
+            {
+              "word": "Cover",
+              "line": "The second defender supports the first."
+            },
+            {
+              "word": "Play forward",
+              "line": "After winning it, look forward first."
+            }
+          ],
+          "link": "3v3 gives every player lots of defending duels — and lots of chances to win it and play forward.",
+          "ask": "Where did we win the ball back today?",
+          "easier": "3v2 in favour of the defending team",
+          "harder": "Two-touch after winning the ball"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "kind": "Individual skills & ball mastery",
+      "title": "Olympic Five, evasion & duels",
+      "mins": 75,
+      "blocks": [
+        {
+          "n": 1,
+          "tag": "Ball mastery",
+          "name": "Olympic Five · Mirror Pairs",
+          "mins": 10,
+          "page": 3,
+          "box": [
+            0.075,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "6 pairs · leader and copier · a ball each",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "20 × 20m"
+            },
+            {
+              "k": "Players",
+              "v": "6 pairs · a ball each"
+            }
+          ],
+          "rules": [
+            "Partners face each other about 3m apart.",
+            "The leader performs an Olympic Five move; the partner copies it.",
+            "Swap leader every minute.",
+            "Round 3: the leader does a move and goes — the partner follows.",
+            "Focus moves: Step Over and Chop."
+          ],
+          "points": [
+            {
+              "word": "Step Over",
+              "line": "Step around the ball, not over the top — wide and quick."
+            },
+            {
+              "word": "Chop",
+              "line": "Plant beside the ball and cut it sharply."
+            },
+            {
+              "word": "Both feet",
+              "line": "Every move on both feet."
+            }
+          ],
+          "link": "Knowing the moves helps defenders read what attackers will do.",
+          "ask": "Could you read your partner's move?",
+          "easier": "Walk it through",
+          "harder": "Leader moves away after the move — partner follows"
+        },
+        {
+          "n": 2,
+          "tag": "Athletic dev.",
+          "name": "Team Evasion · Chain Tag",
+          "mins": 15,
+          "page": 3,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "25 × 25m · the chain of taggers grows",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "25 × 25m"
+            },
+            {
+              "k": "Players",
+              "v": "9 dribblers with a ball · 3 taggers holding hands as a chain"
+            }
+          ],
+          "rules": [
+            "The chain hunts as a team.",
+            "Tagged dribblers join the chain, so it grows.",
+            "When the chain reaches 6, it splits into two chains of 3.",
+            "The last three dribblers win and start as the next chain.",
+            "Athletic focus: agility, acceleration and teamwork."
+          ],
+          "points": [
+            {
+              "word": "Chain",
+              "line": "Talk and move together to trap dribblers against the edge."
+            },
+            {
+              "word": "Dribblers",
+              "line": "Change direction and use the space away from the chain."
+            },
+            {
+              "word": "Accelerate",
+              "line": "Short, sharp bursts."
+            }
+          ],
+          "link": "Pressing as a group — like the chain — is how we win it back in our half.",
+          "ask": "How did the chain trap a dribbler?",
+          "easier": "Chain of 2 to start",
+          "harder": "Chain splits at 4"
+        },
+        {
+          "n": 3,
+          "tag": "Duel boxes",
+          "name": "Pass & Defend 2v1",
+          "mins": 25,
+          "page": 4,
+          "box": [
+            0.075,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "Passer becomes the defender · 2v1 to the line",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "20 × 15m"
+            },
+            {
+              "k": "Players",
+              "v": "3 boxes of 4"
+            },
+            {
+              "k": "Mark out",
+              "v": "a line at one end"
+            }
+          ],
+          "rules": [
+            "The passer (P) plays to either attacker, then defends 2v1.",
+            "The attackers score by dribbling over the end line.",
+            "If the defender wins it, they pass to the waiting player.",
+            "Rotate every duel so everyone defends."
+          ],
+          "points": [
+            {
+              "word": "Delay",
+              "line": "Don't rush in — slow the attack down and force them to decide."
+            },
+            {
+              "word": "Show",
+              "line": "Show the ball carrier towards the other attacker, so you can cover both."
+            },
+            {
+              "word": "Win it",
+              "line": "When the pass is slow or the touch is heavy, go and win it."
+            },
+            {
+              "word": "Attackers",
+              "line": "Take them on, or pass if they commit."
+            }
+          ],
+          "link": "When we're outnumbered in our half, the defender delays until help arrives.",
+          "ask": "When did you go to the ball carrier?",
+          "easier": "2v2 — a second defender joins",
+          "harder": "3v1"
+        },
+        {
+          "n": 4,
+          "tag": "Game",
+          "name": "Win It Back · 2 × 3v3",
+          "mins": 20,
+          "page": 4,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "2 pitches · 3v3 · mini goals",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "25 × 20m"
+            },
+            {
+              "k": "Players",
+              "v": "2 pitches of 3v3"
+            },
+            {
+              "k": "Mark out",
+              "v": "halfway line · mini goals"
+            }
+          ],
+          "rules": [
+            "Goals count double if the ball is won in your own half and played forward.",
+            "4-minute games, then rotate opponents."
+          ],
+          "points": [
+            {
+              "word": "Press",
+              "line": "Win it back fast."
+            },
+            {
+              "word": "Cover",
+              "line": "Support the first defender."
+            },
+            {
+              "word": "Pass",
+              "line": "Play forward after winning it."
+            }
+          ],
+          "link": "Sessions 1 and 2 come together: defend as a team, win it, play forward.",
+          "ask": "Who won the ball and passed forward?",
+          "easier": "3v2 in favour of the defending team",
+          "harder": "Two-touch after winning the ball"
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "kind": "Game day",
+      "title": "Game day · Use it",
+      "mins": 75,
+      "blocks": [
+        {
+          "n": 1,
+          "tag": "",
+          "name": "Skill carousel",
+          "mins": 15,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "Three stations: mirror pairs · 2v1 defending · 3v3 with cover"
+          ]
+        },
+        {
+          "n": 2,
+          "tag": "",
+          "name": "Fun competition",
+          "mins": 10,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "Chain Tag: the last three dribblers win · three rounds"
+          ]
+        },
+        {
+          "n": 3,
+          "tag": "",
+          "name": "Internal games",
+          "mins": 35,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "Two games of 3v3 (or 6v6 with another squad).",
+            "Win it in our half and pass forward = double goal"
+          ]
+        },
+        {
+          "n": 4,
+          "tag": "",
+          "name": "Tournament finish",
+          "mins": 15,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "3v3 round robin · every player plays · players make their own decisions"
+          ]
+        }
+      ],
+      "lookFor": [
+        "Immediate pressure when the ball is lost in our half",
+        "First defender approaches fast, then brakes",
+        "A second defender covering",
+        "A forward pass straight after winning the ball"
+      ],
+      "conditions": [
+        "Win it in our half and play forward = double goal",
+        "Two games of 3v3 for more defending duels",
+        "Mini goals for U9–U10 · bigger goals for U11–U12",
+        "Overload the attacking team so defenders get lots of duels"
+      ],
+      "style": [
+        "Minimal intervention — let players solve problems",
+        "Praise the behaviour we're looking for, not only goals",
+        "One message at each Players' Lounge break",
+        "Note examples for player reviews and focus cards"
+      ],
+      "note": "Not a game for a game's sake. Every game is set up so players replicate this week's work: win the ball back in our half with intensity, then pass forward."
+    }
+  ]
+}

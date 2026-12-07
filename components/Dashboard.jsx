@@ -46,6 +46,8 @@ import LogoPicker from "@/components/LogoPicker";
 import { hatLabel, kidNames, isPlayerHat, joinNames as joinKidNames } from "@/lib/hats";
 import { cannedQuestions, cannedAnswer, askFallback } from "@/lib/askCanned";
 import { signOut } from "next-auth/react";
+import { SessionPlans, useSessionPlanList, SessionPlanHomeCard, SessionPlanLine, SessionPlanLibrary, SessionPlanScreen, SESSION_PLAN_CSS } from "@/components/SessionPlans";
+import { weekLabel } from "@/lib/sessionPlans";
 
 /* ============================================================
    STORAGE
@@ -1432,6 +1434,16 @@ export default function App({ view } = {}) {
     return reason || false;
   }, [me, view, queueFor]);
 
+  // The club's session plans (components/SessionPlans.jsx): asked for only by
+  // a coach, or a club admin looking at the team, once the role is known.
+  const plansWanted = me !== undefined && (isCoach || (me?.role === "viewer" && !!me?.clubAdmin));
+  const planList = useSessionPlanList(plansWanted, pageNamed);
+  const sessionPlans = useMemo(() => ({
+    plans: planList, named: pageNamed,
+    open: (key) => { setModal(null); push("sessionplan", { key }); },
+    openAll: () => { setModal(null); push("sessionplans"); }
+  }), [planList, pageNamed, push]);
+
   const stats = useMemo(() => data ? computeStats(data) : null, [data]);
   // The next game is the soonest one, except for a family whose children are
   // all outside its competition's squad: they get the next game one of their
@@ -1524,6 +1536,8 @@ export default function App({ view } = {}) {
   const season = teamSeason(data.team);
   const calMonths = seasonMonths(season);
   const calMonth = (calMonthPick && calMonths.find((m) => sameMonth(m, calMonthPick))) || defaultCalMonth(calMonths);
+  // The plan behind a pushed session plan screen, from the list, for its title.
+  const shownPlan = screen === "sessionplan" ? (planList || []).find((p) => p.key === screenPayload?.key) || null : null;
   const subTitle = screen === "settings" ? ["Team settings", data.team.name]
     : screen === "match" ? [screenCarnival?.title || roundOf(screenFixture) || "Match", screenFixture ? `${sideOf(data, screenFixture) ? sideOf(data, screenFixture) + " · " : ""}vs ${screenFixture.opponent} · ${fmtDate(screenFixture.dateISO)}` : ""]
     : screen === "whosin" ? ["Who's in", !whosIn ? ""
@@ -1534,6 +1548,8 @@ export default function App({ view } = {}) {
     : screen === "player" ? [playerFullName(screenPlayer) || "Player", screenPlayer ? [screenPlayer.number ? `#${screenPlayer.number}` : "", screenPlayer.position || ""].filter(Boolean).join(" · ") : ""]
     : screen === "duties" ? [SUB_TITLES.duties[0], dutiesKicker(data.team)]
     : screen === "stats" ? [SUB_TITLES.stats[0], `Season ${seasonLabel(season)}`]
+    : screen === "sessionplans" ? ["Session plans", data.team.name]
+    : screen === "sessionplan" ? [shownPlan?.title || "Session plan", shownPlan ? weekLabel(shownPlan.weekOf, shownPlan.weekEnds) : ""]
     : (SUB_TITLES[screen] || [screen, ""]);
   // On a game's own screens (match detail, and Who's in while it shows the
   // game rather than training) the header carries the opposition's crest
@@ -1563,8 +1579,10 @@ export default function App({ view } = {}) {
 
   return (
     <PageNamed.Provider value={pageNamed}>
+    <SessionPlans.Provider value={sessionPlans}>
     <div className={"fqd" + (me?.viewingAs ? " va" : "")} onFocus={onFocusIn} onBlur={onFocusOut}>
       <style>{CSS}</style>
+      <style>{SESSION_PLAN_CSS}</style>
 
       {/* Sits above the header rather than over it, so the team, the role chip
           and its sheet stay usable while a super admin views as someone. */}
@@ -1615,6 +1633,8 @@ export default function App({ view } = {}) {
         {screen === "ask" && <AskTab {...{ data, viewer, isCoach, account }} />}
         {screen === "duties" && <DutiesTab {...{ data, isCoach, viewer, me, setModal, patchLocal, showToast }} />}
         {screen === "stats" && <StatsTab {...{ data, stats, openMatch, openPlayer }} />}
+        {screen === "sessionplans" && plansWanted && <SessionPlanLibrary />}
+        {screen === "sessionplan" && plansWanted && <SessionPlanScreen planKey={screenPayload?.key} />}
         {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current, squadSaves: squadSaves.current, queueFor }} />}
       </div>
 
@@ -1645,6 +1665,7 @@ export default function App({ view } = {}) {
         <Modal {...{ modal, setModal, data, persist, patchLocal, isCoach, setIsCoach, viewer, setViewer, me, hatSheet, showToast, openMatch, openPlayer, onOpen: push }} />
       ) : null}
     </div>
+    </SessionPlans.Provider>
     </PageNamed.Provider>
   );
 }
@@ -2195,6 +2216,8 @@ function HomeTab({ data, stats, next, setModal, onOpen, onTab, viewer, me, isCoa
       {next && (nextTwin ? nextSides : [next]).map(g => <DutyCard key={g.id} data={data} f={g} onOpen={onOpen} tagged />)}
 
       {carnival && <CarnivalCard data={data} c={carnival} own={own} setModal={setModal} />}
+
+      <SessionPlanHomeCard />
 
       {data.team.whatsapp && (
         <a className="wabtn" href={data.team.whatsapp} target="_blank" rel="noopener noreferrer">
@@ -5704,6 +5727,8 @@ function SessionSheet({ data, persist, payload, occ, isCoach, viewer, me, setMod
     </div>
 
     {s.notes && <div className="card"><div className="label" style={{ marginBottom: 6 }}>Notes</div><div className="note" style={{ fontSize: 13.5 }}>{s.notes}</div></div>}
+
+    {(s.kind || "training") === "training" && <SessionPlanLine iso={showISO} />}
 
     {carnival && (
       <div className="card cv-games">
