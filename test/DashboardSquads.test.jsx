@@ -613,12 +613,16 @@ describe("Settings — competition squads", () => {
       expect(winterSwitches()).toEqual([true, false, false]);
       expect(saidAs("status", "Winterfest")).toBe(WAITING);
       expect(lineUnder(rowOf(inSquadSw("Milo Park", "Winterfest")))).toBeTruthy();
-      // The answer comes at last: the card is no longer waiting on it, and Milo's switch goes.
+      // The answer comes at last, and Milo's switch goes. It has only just
+      // gone, so the card still says it is waiting, under Milo, until it too is answered.
       await act(async () => { gates[0](); });
       await waitFor(() => expect(savesSent()).toHaveLength(2));
       expect(savesSent()[1]).toEqual(switched(player("p3", false)));
-      await waitFor(() => expect(saidAs("status", "Winterfest")).toBeNull());
+      await act(async () => { vi.advanceTimersByTime(14_000); });
+      expect(saidAs("status", "Winterfest")).toBe(WAITING);
+      expect(lineUnder(rowOf(inSquadSw("Milo Park", "Winterfest")))).toBeTruthy();
       await act(async () => { gates[1](); });
+      await waitFor(() => expect(saidAs("status", "Winterfest")).toBeNull());
       await waitFor(() => expect(route.squads).toEqual({ cwinter: ["p1"] }));
       await act(async () => {});
       nothingSaid("Winterfest");
@@ -657,12 +661,14 @@ describe("Settings — competition squads", () => {
       expect(saidAs("status", "Winterfest")).toBe(WAITING);
       expect(saidAs("alert", "Winterfest")).toBeNull();
       expect(savesSent()).toHaveLength(1);
-      // Answered at last: the line goes, and the two switches waiting go together.
+      // Answered at last: the two switches waiting go together, and the line
+      // stays until they too are answered.
       await act(async () => { gates[0](); });
       await waitFor(() => expect(savesSent()).toHaveLength(2));
       expect(savesSent()[1]).toEqual(switched(player("p1", false), { everyone: false }));
-      await waitFor(() => expect(saidAs("status", "Winterfest")).toBeNull());
+      expect(saidAs("status", "Winterfest")).toBe(WAITING);
       await act(async () => { gates[1](); });
+      await waitFor(() => expect(saidAs("status", "Winterfest")).toBeNull());
       await waitFor(() => expect(route.squads).toEqual({ cwinter: ["p1", "p2", "p3"] }));
       await act(async () => {});
       nothingSaid("Winterfest");

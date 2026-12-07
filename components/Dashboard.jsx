@@ -3589,9 +3589,11 @@ function CompetitionSquadsCard({ data, patchLocal, saves }) {
         const stale = e?.status === 409 && !!e.said;
         say(comp, { text: stale ? e.message : saveErrorText(e), error: true, reload: stale, at: w.at });
       } finally {
-        // Answered or failed: the card is no longer waiting on it.
+        // Answered or failed: the card is no longer waiting on it. While
+        // switches flipped meanwhile still go, it says it is waiting until the
+        // last of them is answered: the coach's latest switch isn't saved yet.
         clearTimeout(slow);
-        if (w.slow) { w.slow = false; redraw(); }
+        if (w.slow && !w.changes.length) { w.slow = false; redraw(); }
       }
     }
     w.busy = false;
