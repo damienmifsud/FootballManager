@@ -752,9 +752,9 @@ describe("a side named as well as the game", () => {
     expect(await fruit(store)).toEqual([]);
     // When they agree (a side said in words, a time with am), that game is
     // read back with its ref, which puts the duty on; and a choice from the
-    // question, printed with its ref, is that ref.
+    // question, printed with its ref, is read back as that ref.
     await readBackThenSave({ call, store }, "set_duty", { event: "Sat 19 Dec 9:30am", side: "the McKain side", duty: "fruit", action: "assign", player: "Mia" }, "game:f3");
-    expect((await call("set_duty", { event: "McKay vs Lions, Sat 19 Dec 8:30am (ref game:f2)", side: "8:30am", duty: "gk", action: "assign", player: "Levi" })).isError).toBe(false);
+    await readBackThenSave({ call, store }, "set_duty", { event: "McKay vs Lions, Sat 19 Dec 8:30am (ref game:f2)", side: "8:30am", duty: "gk", action: "assign", player: "Levi" }, "game:f2");
     expect(await fruit(store)).toEqual(["f2.gk=p3", "f3.fruit=p2"]);
   });
 
@@ -795,7 +795,7 @@ describe("a side named as well as the game", () => {
 });
 
 describe("replies over a round split across two days", () => {
-  it("don't ask which day's game, and a printed name with its ref reads back, however long", async () => {
+  it("don't ask which day's game, and a printed name with its ref is read back as that ref, however long", async () => {
     const doc = U8();
     doc.fixtures = doc.fixtures.map((f) => (f.id === "f3" ? { ...f, dateISO: "2026-12-20", opponent: "Oxley United Tigers (Blue)" } : f));
     const { call, store } = await setup({ docs: { u8: doc } });
@@ -805,7 +805,7 @@ describe("replies over a round split across two days", () => {
     // 120 characters `event` once allowed.
     const name = "Round 10, McKain vs Oxley United Tigers (Blue), Sun 20 Dec 9:30am (one reply covers this and McKay vs Lions, Sat 19 Dec 8:30am) (ref game:f3)";
     expect(name.length).toBeGreaterThan(120);
-    const back = await call("set_availability", { replies: [{ player: "Sam", event: name, status: "in" }] });
+    const back = await readBackThenSave({ call, store }, "set_availability", { replies: [{ player: "Sam", event: name, status: "in" }] }, "game:f3");
     expect(back.isError).toBe(false);
     const saved = await store.getData("u8");
     expect([saved.fixtures.find((f) => f.id === "f2").availability.p1.status, saved.fixtures.find((f) => f.id === "f3").availability.p1.status]).toEqual(["in", "in"]);

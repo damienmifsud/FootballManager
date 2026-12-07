@@ -352,14 +352,27 @@ describe("clientFromDocument", () => {
     expect(clientFromDocument(URL_, doc({ grant_types: "authorization_code" })).error).toMatch(/doesn't offer/);
   });
 
-  it("needs one to five usable return addresses", () => {
+  it("needs one to ten usable return addresses (an app's own published document)", () => {
     expect(clientFromDocument(URL_, doc({ redirect_uris: [] })).error).toMatch(/no usable return address/);
     expect(clientFromDocument(URL_, doc({ redirect_uris: "https://app.example/cb" })).error).toMatch(/no usable return address/);
     expect(clientFromDocument(URL_, doc({ redirect_uris: ["https://app.example/cb", "javascript:alert(1)"] })).error).toMatch(/no usable return address/);
     expect(clientFromDocument(URL_, doc({ redirect_uris: ["http://app.example/cb"] })).error).toMatch(/no usable return address/);
-    const six = Array.from({ length: 6 }, (_, i) => `https://app.example/cb${i}`);
-    expect(clientFromDocument(URL_, doc({ redirect_uris: six })).error).toMatch(/no usable return address/);
-    expect(clientFromDocument(URL_, doc({ redirect_uris: six.slice(0, 5) })).error).toBeUndefined();
+    // Cursor's (Grok Bot's sign-in) lists 5 already: a sixth mustn't turn it away.
+    const eleven = Array.from({ length: 11 }, (_, i) => `https://app.example/cb${i}`);
+    expect(clientFromDocument(URL_, doc({ redirect_uris: eleven })).error).toMatch(/no usable return address/);
+    expect(clientFromDocument(URL_, doc({ redirect_uris: eleven.slice(0, 10) })).error).toBeUndefined();
+    expect(clientFromDocument(URL_, doc({ redirect_uris: eleven.slice(0, 6) })).error).toBeUndefined();
+  });
+
+  it("takes Grok Bot's sign-in (Cursor's document) as published, and a sixth address added to it", () => {
+    const id = "https://cursor.com/oauth/mcp-client.json";
+    const d = KNOWN_CLIENT_DOCUMENTS[id];
+    expect(d.client_name).toBe("Cursor");
+    const r = clientFromDocument(id, d);
+    expect(r.error).toBeUndefined();
+    expect(r.redirectUris).toContain("https://www.cursor.com/bot/mcp/oauth/callback");
+    const more = clientFromDocument(id, { ...d, client_uri: "https://cursor.com", logo_uri: "https://cursor.com/logo.svg", client_ip_ranges_uri: "https://cursor.com/oauth/mcp-client-ip-ranges.json", redirect_uris: [...d.redirect_uris, "https://grokbuild.com/bot/mcp/oauth/callback"] });
+    expect(more.error).toBeUndefined();
   });
 
   it("names the app by its host when it gives no name, and cleans a name it gives", () => {

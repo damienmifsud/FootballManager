@@ -8,11 +8,13 @@ import { AuthPage, AuthHeader, AuthFooter } from "@/components/AuthShell";
 // signed in as (never a super admin's "view as"), the teams and roles the app
 // will act with, and what it may change.
 //
-// `app`: { name, verifiedHost, club } — verifiedHost is set when the app is
+// `app`: { name, verifiedHost, note, club } — verifiedHost is set when the app is
 // known by an address it publishes (a metadata document), so its name came
 // from there; `club` when the club's super admin set it up on /connect
 // (lib/mcp/clubApps.js); a self-registered app's name is only what it said,
-// and the page says so.
+// and the page says so. `note`: a line for a well-known app whose name
+// alone would puzzle (Grok Bot most likely signs in as Cursor;
+// lib/mcp/knownClients.js).
 // `write`: whether "Make changes" starts ticked (the app asked for it).
 // `canAdmin`: the person runs a club. "Use your club admin role" starts
 // unticked, unless the club role is all they have (no team of their own):
@@ -33,7 +35,7 @@ export function ConsentPage({ id, app, place, who, teams = [], write = true, can
         {app.club
           ? <p className="auth-help">Your club set this app up for everyone to use.</p>
           : app.verifiedHost
-          ? <p className="auth-help">This app is published at {app.verifiedHost}.</p>
+          ? <p className="auth-help">This app is published at {app.verifiedHost}.{app.note ? <> {app.note}</> : null}</p>
           : <p className="auth-help">Football MGR can&apos;t check this app&apos;s name. Only allow it if you&apos;ve just asked {name} to connect to Football MGR.</p>}
         {teams.length > 0 && (
           <div style={{ marginTop: 12 }}>

@@ -54,8 +54,9 @@ describe("plain words for an event", () => {
     expect(plainEvent({ event: "game", date: "Saturday vs Rovers" }, TODAY).plain).toBe(false);
   });
 
-  it("a ref is plain when it names one event: a game, or a session with its date", () => {
+  it("a ref is plain only alone, as printed: a game's, or a session's with its date", () => {
     expect(plain("game:f1")).toMatchObject({ plain: true, ref: { kind: "game", id: "f1" } });
+    expect(plain(" \"game:f1\". ")).toMatchObject({ plain: true, ref: { kind: "game", id: "f1" } });
     expect(plain("session:s1@2026-12-10")).toMatchObject({ plain: true, ref: { kind: "session", id: "s1", occ: "2026-12-10" } });
     // A weekly session's ref with no date says no one week: read back with
     // its dated ref, even beside a written date (round 2's P2: words beside
@@ -66,6 +67,9 @@ describe("plain words for an event", () => {
     expect(plainEvent({ event: "session:s1", date: "tomorrow" }, "2026-12-16", "00:30")).toMatchObject({ plain: false, why: "Just after midnight, \"tomorrow\" may mean today, Wed 16 Dec, not Thu 17 Dec.", otherDay: "2026-12-16" });
     // A round's two games on one day have a ref of their own.
     expect(plain("round:f2")).toMatchObject({ plain: true, ref: { kind: "round", id: "f2" } });
+    for (const words of ["session:s1 next Thursday", "session:s1 today", "session:s1 Thursday week"]) expect(plain(words).plain).toBe(false);
+    // Two refs joined, with or without a space, or words beside a ref.
+    for (const words of ["game:f1,game:f2", "game:f1;game:f2", "game:f1 game:f2", "Round 13 vs Sun Valley (game:f6)", "game:f1 McKain side", "round:f2 McKay"]) expect(plain(words).plain).toBe(false);
   });
 });
 

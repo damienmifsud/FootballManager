@@ -458,14 +458,18 @@ The first time, Microsoft asks you to let "Microsoft Graph Command Line Tools" m
 app registrations for you: that consent stays on your account (under Enterprise
 applications in the Microsoft Entra admin center) and gives the site nothing. It is safe
 to run again: each step looks first, and changes only what isn't right. If it's stopped
-while it moves the address off your mailbox, mail to the address may not arrive until
-it's run again: a few minutes later, run it again, and it carries on from wherever the
-address is then. A second app (a development site's own, say) gets its own mailbox and
-permission: run the script with `-AppName "<its name>"` (not "FootballMGR", which is the
-first app's) and that mailbox's `-Mailbox`. If you rename the app registration, run the
-script again with `-AppName` set to its new name: it gives the app the permission under
-that name, and says when the one under the old name can go (the site sends with it until
-Exchange has applied the new one) and how to remove it.
+while it moves the address off your mailbox, mail to the address may not arrive until the
+script has finished: a few minutes later, run it again with `-NewAddress` added (the
+address may be off your mailbox by then), and it carries on from wherever the address is
+then. If that run says the address is new and then can't make the shared mailbox, no
+mailbox has the address, and mail to it doesn't arrive until you add it back as an alias
+of yours in the Exchange admin center. A second app (a development site's own, say) gets
+its own mailbox and permission: run the script with `-AppName "<its name>"` (not
+"FootballMGR", which is the first app's) and that mailbox's `-Mailbox`. If you rename the
+app registration (to anything but "FootballMGR"), run the script again with `-AppName`
+set to its new name: it gives the app the permission under that name, and says when the
+one under the old name can go (the site sends with it until Exchange has applied the new
+one) and how to remove it.
 
 The script makes no client secret. Make one in the Microsoft Entra admin center
 (Applications, App registrations, FootballMGR server, Certificates & secrets, New client
@@ -607,7 +611,7 @@ extract — use a text PDF or paste the text).
 ## Connect an AI assistant (MCP)
 
 People can use the site from their own AI assistant, by chat or by voice: Claude, ChatGPT,
-Grok, or anything else that speaks MCP (the Model Context Protocol). "Is Sam in for
+Grok, Grok Bot, or anything else that speaks MCP (the Model Context Protocol). "Is Sam in for
 Saturday?", "Mark Mia out of training on Thursday, she's sick", "Who's on fruit this
 week?", "How many goals has Levi scored?" The assistant works **as the person who
 connected it**: it sees only their teams, with the role they have there, and every
@@ -636,12 +640,12 @@ stays off, since a shared code says nothing about who is asking. Then:
 - `AUTH_URL` must be the site's own address: sign-in for assistants happens there.
 - The address people give their assistant is that address plus `/api/mcp`, exactly
   (no final slash), e.g. `https://olympicfc.footballmgr.au/api/mcp`. `/connect` shows it
-  with a Copy button and how to add it to Claude, ChatGPT and Grok. A club's own
+  with a Copy button and how to add it to Claude, ChatGPT, Grok and Grok Bot. A club's own
   address works too; for a club on a domain of its own, add the host name to
   `MCP_HOSTS` (comma-separated).
 
 **Signing in.** An assistant that adds a server by its address (Claude's connectors,
-ChatGPT's developer mode, Grok's connectors, Claude Code, Cursor) registers itself and
+ChatGPT's developer mode, Grok's connectors, Grok Bot, Claude Code, Grok Build) registers itself and
 sends the person here to sign in and choose Allow (OAuth 2.1 with PKCE; apps register
 by dynamic client registration or a client metadata document). The person chooses
 whether it may make changes, and a club admin whether it may use that role. Its access
@@ -649,6 +653,20 @@ lasts a day and renews itself for up to 90 days of use; then the person allows i
 Voice agents, bots and scripts that take a key instead (the xAI and OpenAI APIs,
 ElevenLabs, Vapi, n8n) use a **personal token** made on `/connect`, for 30, 90 or 365
 days, shown once, sent as `Authorization: Bearer <token>`.
+
+**Grok and Grok Bot** are two apps. Grok (grok.com) adds the site under Connectors, New
+Connector, Custom, and signs in with its own metadata document. Grok Bot (the agent app,
+on the plans that include it: Premium, Super or Ultra on The X Subscription, a linked
+SuperGrok or X Premium+, Grok Business, or a paid Cursor plan) adds it by asking a Bot to
+add the MCP server, or under Connect apps, Add a custom connector, Remote HTTPS, then
+Authenticate; it most likely signs in with Cursor's metadata document (Cursor runs its
+sign-in), so the Allow page may name Cursor, and says why. Adding the site to one doesn't
+add it to the other, unless Grok Bot has been linked under Grok's Connectors, which lets
+the Bots use Grok's connectors. Tagging @bot on X doesn't work for accounts based in
+Australia, and Grok's connectors are documented for grok.com and the Grok apps, not for
+@grok replies on X. A bot built on the xAI API passes a personal token in its remote MCP
+tool's `authorization` field; "Bearer" there is optional, as a doubled "Bearer Bearer" is
+read as one.
 
 **Ending it.** Each person sees their connections on `/connect`, with a Disconnect each.
 A super admin can end every connection on the site at once from the same page. Each

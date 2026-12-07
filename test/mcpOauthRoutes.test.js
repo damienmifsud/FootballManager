@@ -475,6 +475,15 @@ describe("the consent page (app/oauth/authorize)", () => {
     await knowGrok();
     expect((await show(request({ client_id: GROK }), "mum@example.com")).shown.props.app).toEqual({ name: "Grok", verifiedHost: "grok.com" });
   });
+
+  it("says why Grok Bot's sign-in names Cursor", async () => {
+    const CURSOR = "https://cursor.com/oauth/mcp-client.json";
+    const { KNOWN_CLIENT_DOCUMENTS } = await import("@/lib/mcp/knownClients");
+    await m.store.mcpPut("cimd", m.grants.sha256(CURSOR), m.oauth.clientFromDocument(CURSOR, KNOWN_CLIENT_DOCUMENTS[CURSOR]), 300);
+    const r = await show(request({ client_id: CURSOR, redirect_uri: "https://www.cursor.com/bot/mcp/oauth/callback" }), "mum@example.com");
+    expect(r.shown.props.app).toMatchObject({ name: "Cursor", verifiedHost: "cursor.com" });
+    expect(r.shown.props.app.note).toMatch(/Grok Bot's sign-in is run by Cursor/);
+  });
 });
 
 describe("POST /oauth/token: authorization_code", () => {

@@ -91,10 +91,11 @@ export default function ConnectAI({ mcpUrl, who, clubChat = false }) {
         <div className="auth-body">
           <p><b>Claude</b> (web, desktop or phone): Settings, then Connectors, then Add custom connector. Paste the address, choose Connect, then sign in here and choose Allow. Claude&apos;s voice mode can use it too.</p>
           <p><b>ChatGPT</b>: on chatgpt.com, Settings, then Apps &amp; Connectors (turn on Developer mode under Advanced), then Create. Paste the address and choose OAuth, then sign in here and Allow.</p>
-          <p><b>Grok</b>: on grok.com, Connectors, then New Connector, then Custom. Paste the address, then sign in here and Allow.</p>
+          <p><b>Grok</b> (on grok.com, or grok.com in your phone&apos;s browser): Connectors, then New Connector, then Custom. Paste the address and leave Client ID and Client Secret empty, then sign in here and Allow.</p>
+          <p><b>Grok Bot</b> (the Grok Bot app, separate from Grok): ask your Bot &quot;Add the MCP server&quot; and paste the address, then choose Connect on the card it shows (Authorize on a phone). On a computer you can instead open Connect apps, choose Add a custom connector, type a name (Football MGR), choose Remote HTTPS, paste the address as the Server URL and choose Add plugin, then open it and choose Authenticate. Then sign in here and Allow: the page may name Cursor, which runs Grok Bot&apos;s sign-in.</p>
           <p><b>Microsoft Copilot</b> (Teams and Copilot Chat, with a club Microsoft account): open Copilot, then Agents, then FootballMGR, once the club has added it. Choose Sign in when it asks, then Allow here.</p>
           <p><b>VS Code</b> (GitHub Copilot): the Command Palette, then MCP: Add Server, then HTTP. Paste the address, then sign in here and Allow.</p>
-          <p style={{ marginBottom: 0 }}><b>Others</b> that add a server by its address (Gemini, Perplexity, Le Chat, Claude Code, Cursor): paste the address, then sign in here and Allow.</p>
+          <p style={{ marginBottom: 0 }}><b>Others</b> that add a server by its address (Gemini, Perplexity, Le Chat, Claude Code, Grok Build): paste the address, then sign in here and Allow.</p>
         </div>
       </div>
 
@@ -108,7 +109,7 @@ export default function ConnectAI({ mcpUrl, who, clubChat = false }) {
 
       <div className="auth-card">
         <div className="auth-card-title">Voice agents, bots and scripts</div>
-        <p className="auth-body">Some take a key instead of a sign-in (Grok Bot, the xAI and OpenAI APIs, ElevenLabs, Vapi, n8n). Make a personal token for each, and send it as the header <code>Authorization: Bearer &lt;token&gt;</code>.</p>
+        <p className="auth-body">Some take a key instead of a sign-in (the xAI and OpenAI APIs, ElevenLabs, Vapi, n8n). Make a personal token for each, and send it as the header <code>Authorization: Bearer &lt;token&gt;</code>.</p>
         {made ? (
           <div style={{ marginTop: 12 }}>
             <span className="auth-label">Your new token for {made.connection.name}</span>
