@@ -328,13 +328,13 @@ describe("TeamWizard — leaving a form with changes in it", () => {
     goTo("Coaches");
     fireEvent.change(screen.getByLabelText("Head coach name"), { target: { value: "Dana Reed" } });
     goTo("Extras");
-    fireEvent.change(screen.getByLabelText("Division label"), { target: { value: "Under 9 Blue" } });
+    fireEvent.change(screen.getByLabelText("WhatsApp group link"), { target: { value: "https://chat.whatsapp.com/otters" } });
     goTo("Team");
     expect(asked()).toEqual([]);
     expect(showing("Team")).toBe(true);
     expect(nameBox().value).toBe("Riverside U9 Otters Blue");
     expect(screen.getByLabelText("Head coach name").value).toBe("Dana Reed");
-    expect(screen.getByLabelText("Division label").value).toBe("Under 9 Blue");
+    expect(screen.getByLabelText("WhatsApp group link").value).toBe("https://chat.whatsapp.com/otters");
     // The team's own logo, loaded in the Extras step, is still there too.
     expect(document.querySelector(".lp-crest.lp-lg").getAttribute("src")).toBe(OWN_LOGO);
     // And a new team's Next and Back ask nothing either.

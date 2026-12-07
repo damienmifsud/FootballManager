@@ -5,7 +5,7 @@ import {
   DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, teamParentsSee, sanitizeParentsSee,
   BUILTIN_RULES, DEFAULT_RULES, teamRules, sanitizeRules,
   sanitizeCoachFields, formationFits, sanitizeMatchFormat,
-  sanitizeSeason, teamSeason, seasonLabel, seasonYears, seasonMonths
+  sanitizeSeason, teamSeason, seasonLabel, seasonYears, seasonMonths, SEASON_YEAR
 } from "@/lib/teamSetup";
 import { defaultFormatForAgeGroup } from "@/lib/planner";
 
@@ -426,12 +426,35 @@ describe("formationFits", () => {
   });
 });
 
+describe("SEASON_YEAR", () => {
+  it("is the year a new team is set up for, and makes a season the server keeps", () => {
+    expect(SEASON_YEAR).toBe(2027);
+    const season = { startISO: `${SEASON_YEAR}-01-01`, endISO: `${SEASON_YEAR}-12-31` };
+    expect(sanitizeSeason(season)).toEqual({ startISO: "2027-01-01", endISO: "2027-12-31" });
+    expect(seasonLabel(season)).toBe("2027");
+  });
+});
+
 describe("sanitizeMatchFormat", () => {
   it("returns the age-group default for junk input", () => {
     expect(sanitizeMatchFormat(undefined, "U7")).toEqual(defaultFormatForAgeGroup("U7"));
     expect(sanitizeMatchFormat(null, "U9")).toEqual({ gameLength: 40, periods: 2, playersOnField: 7, hasGK: true, formation: "2-3-1", subInterval: 10 });
     expect(sanitizeMatchFormat("junk", "U11")).toEqual(defaultFormatForAgeGroup("U11"));
     expect(sanitizeMatchFormat({}, "U11")).toEqual(defaultFormatForAgeGroup("U11"));
+  });
+
+  it("the older age groups' defaults pass as they are: their shapes fit 9 and 11 a side", () => {
+    for (const age of ["U12", "U13", "U14", "U15", "U16"]) {
+      const base = defaultFormatForAgeGroup(age);
+      expect(formationFits(base.formation, base.playersOnField - 1), age).toBe(true);
+      expect(sanitizeMatchFormat(null, age), age).toEqual(base);
+      expect(sanitizeMatchFormat({ ...base }, age), age).toEqual(base);
+    }
+    expect(sanitizeMatchFormat(null, "U12")).toEqual({ gameLength: 60, periods: 2, playersOnField: 9, hasGK: true, formation: "3-4-1", subInterval: 10 });
+    expect(sanitizeMatchFormat(null, "U14")).toEqual({ gameLength: 60, periods: 2, playersOnField: 11, hasGK: true, formation: "4-3-3", subInterval: 10 });
+    expect(sanitizeMatchFormat(null, "U16")).toEqual({ gameLength: 80, periods: 2, playersOnField: 11, hasGK: true, formation: "4-3-3", subInterval: 10 });
+    // A shape that doesn't fit eleven a side falls back to one that does.
+    expect(sanitizeMatchFormat({ formation: "3-4-1" }, "U13").formation).toBe("4-4-2");
   });
 
   it("keeps a valid format as-is", () => {
