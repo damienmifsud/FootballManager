@@ -3688,7 +3688,8 @@ function formatSaveQueue(patchLocal, named) {
     newest: null,  // the newest format chosen and not yet settled, for a card drawn while it is out
     kept: null,    // the last format the server kept
     timer: null,   // set only inside the half second after a change
-    card: null     // the card on screen: { saved(format), failed(kept, message) }
+    card: null,    // the card on screen: { saved(format), failed(kept, message), show(format) }
+    shape: ""      // the size a shape picked had no room in, until the last word says so
   };
   q.flush = async () => {
     if (q.busy) return; // the save that is out sends what is waiting once it has been answered
@@ -3705,11 +3706,28 @@ function formatSaveQueue(patchLocal, named) {
         const mf = res?.team?.matchFormat || next;
         q.kept = mf;
         teamPatch(patchLocal, { matchFormat: mf });
-        if (!q.pending) { q.newest = null; q.card?.saved(mf); }
+        // A shape picked for a size the team no longer plays (another coach
+        // has changed it) isn't kept: the team's own stays, and the card says
+        // so rather than "Saved".
+        if ("formation" in fields) q.shape = mf.formation === fields.formation ? "" : formatSize(mf);
+        if (!q.pending) {
+          q.newest = null;
+          const shape = q.shape;
+          q.shape = "";
+          if (shape) q.card?.failed(mf, `That shape doesn't fit ${shape}, which is what the team now plays. Pick one below.`);
+          else q.card?.saved(mf);
+        } else {
+          // A change is waiting: it is shown over the format as stored, so the
+          // card shows what another coach has changed and the next choice is
+          // made on that.
+          q.pending = formatOver(mf, q.fields || {});
+          q.newest = q.pending;
+          q.card?.show(q.pending);
+        }
       } catch (e) {
         // Not kept, with a newer change waiting: the fields it carried go with that one.
         if (q.pending) q.fields = { ...fields, ...(q.fields || {}) };
-        else { q.newest = null; q.card?.failed(q.kept, saveErrorText(e)); }
+        else { q.newest = null; q.shape = ""; q.card?.failed(q.kept, saveErrorText(e)); }
       }
     }
     q.busy = false;
@@ -3737,6 +3755,17 @@ const PERIOD_LABELS = { 1: "Straight through", 2: "2 halves", 3: "3 thirds", 4: 
 // override can still set any size from 3 to 11.
 const TEAM_SIZES = [[4, false], [5, true], [6, true], [7, true], [9, true], [11, true]];
 const fits = (formation, outfield) => parseFormation(formation).reduce((s, n) => s + n, 0) === outfield;
+// "9v9", or "9v9 with no keeper".
+const formatSize = (mf) => `${mf.playersOnField}v${mf.playersOnField}${mf.hasGK ? "" : " with no keeper"}`;
+// The fields still to be sent, over a format as stored, with its shape as the
+// server will make it (app/api/team-settings): one sent that doesn't fit the
+// size gives way to the team's own where that fits, else to the first that does.
+function formatOver(mf, fields) {
+  const f = { ...mf, ...fields };
+  const of = (Number(f.playersOnField) || 0) - (f.hasGK ? 1 : 0);
+  if (!fits(f.formation, of)) f.formation = fits(mf.formation, of) ? mf.formation : fallbackFormation(of);
+  return f;
+}
 function MatchFormatCards({ team, saves: q }) {
   const stored = team.matchFormat || defaultFormatForAgeGroup(team.ageGroup);
   // Drawn with a save still out (Team settings left and opened again): the newest choice.
@@ -3754,25 +3783,32 @@ function MatchFormatCards({ team, saves: q }) {
         clearTimeout(savedTimer.current);
         savedTimer.current = setTimeout(() => setSaved(false), 1800);
       },
-      failed: (kept, message) => { setFmt(kept || storedRef.current); setErr(message); }
+      failed: (kept, message) => { setFmt(kept || storedRef.current); setErr(message); },
+      show: (format) => setFmt(format)
     };
     q.card = card;
     return () => { clearTimeout(savedTimer.current); q.leave(card); };
   }, [q]);
 
-  const change = (patch) => {
+  // `sent`: the fields the change is saved as, when not all of `patch`.
+  const change = (patch, sent = patch) => {
     const next = { ...fmt, ...patch };
     setFmt(next); setErr(""); setSaved(false);
-    q.change(next, patch);
+    q.change(next, sent);
   };
   const outfield = (Number(fmt.playersOnField) || 0) - (fmt.hasGK ? 1 : 0);
+  // A size or the keeper is saved without a shape: the team keeps its own
+  // where it fits (another coach may have picked one for that size since this
+  // page loaded), and gets the first that fits where it doesn't. Shown with
+  // that one meanwhile, where the one shown doesn't fit.
   const setSize = (n, gk) => {
     if (n === fmt.playersOnField && gk === !!fmt.hasGK) return;
-    change({ playersOnField: n, hasGK: gk, formation: fallbackFormation(n - (gk ? 1 : 0)) });
+    const of = n - (gk ? 1 : 0);
+    change({ playersOnField: n, hasGK: gk, ...(fits(fmt.formation, of) ? {} : { formation: fallbackFormation(of) }) }, { playersOnField: n, hasGK: gk });
   };
   const setGK = (gk) => {
     const of = (Number(fmt.playersOnField) || 0) - (gk ? 1 : 0);
-    change({ hasGK: gk, ...(fits(fmt.formation, of) ? {} : { formation: fallbackFormation(of) }) });
+    change({ hasGK: gk, ...(fits(fmt.formation, of) ? {} : { formation: fallbackFormation(of) }) }, { hasGK: gk });
   };
   const presets = FORMATION_PRESETS[outfield] || [fallbackFormation(outfield)];
   const shapes = presets.includes(fmt.formation) ? presets : [fmt.formation, ...presets];

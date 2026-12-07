@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vites
 import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react";
 import App from "@/components/Dashboard";
 import { isoLocal, fmtDate } from "@/lib/dashboardData";
-import { teamRules, sanitizeRules, applyRuleChanges, DEFAULT_RULES, sanitizeMatchFormat } from "@/lib/teamSetup";
+import { teamRules, sanitizeRules, applyRuleChanges, DEFAULT_RULES, sanitizeMatchFormat, formationFits } from "@/lib/teamSetup";
 import { signOut } from "next-auth/react";
 
 // The Viewing-as sheet's Sign out calls Auth.js's signOut; under test it just records the call.
@@ -776,8 +776,9 @@ describe("App — coach edit-save (fixture)", () => {
 // The settings route's stand-in answers as /api/team-settings does: the
 // settings sent; for a page's rule changes, the rules once they are made to
 // the team's as stored; and for the match format's fields, the whole format
-// once they are put over the stored one. The stored team is the page's own
-// unless a test gives another: another coach's changes the page hasn't seen.
+// once they are put over the stored one (a shape sent that doesn't fit the
+// size leaves the stored one, where that fits). The stored team is the page's
+// own unless a test gives another: another coach's changes the page hasn't seen.
 const stubNarrowRoutes = (serverTeam = makeData().team) => {
   let stored = JSON.parse(JSON.stringify(serverTeam));
   fetch.mockImplementation((url, init) => {
@@ -793,7 +794,11 @@ const stubNarrowRoutes = (serverTeam = makeData().team) => {
         full = applied.full;
       }
       if (body.matchFormat) {
-        stored = { ...stored, matchFormat: sanitizeMatchFormat({ ...(stored.matchFormat || {}), ...body.matchFormat }, stored.ageGroup) };
+        const sent = body.matchFormat, was = stored.matchFormat || {};
+        const fmt = sanitizeMatchFormat({ ...was, ...sent }, stored.ageGroup);
+        const outfield = fmt.playersOnField - (fmt.hasGK ? 1 : 0);
+        if ("formation" in sent && fmt.formation !== sent.formation && typeof was.formation === "string" && formationFits(was.formation, outfield)) fmt.formation = was.formation;
+        stored = { ...stored, matchFormat: fmt };
         team.matchFormat = stored.matchFormat;
       }
       return Promise.resolve({ ok: true, json: async () => ({ ok: true, team, ...(full ? { rulesFull: true } : {}) }) });
@@ -1394,7 +1399,7 @@ describe("Settings — match format number fields", () => {
 });
 
 describe("Settings — match format autosave", () => {
-  it("tapping 9v9 autosaves the team format with a keeper and a fitting home shape", async () => {
+  it("tapping 9v9 saves the size with a keeper, and shows the shape the team gets for it", async () => {
     stubNarrowRoutes();
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) }); // U8 -> 7v7 default
     render(<App />);
@@ -1404,11 +1409,9 @@ describe("Settings — match format autosave", () => {
     expect(screen.getByRole("button", { name: "7v7" }).className).toContain("act");
     fireEvent.click(screen.getByRole("button", { name: "9v9" }));
     await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy(), { timeout: 2500 });
-    const body = bodyOf("/api/team-settings");
-    expect(body.matchFormat.playersOnField).toBe(9);
-    expect(body.matchFormat.hasGK).toBe(true);
-    expect(body.matchFormat.formation).toBe("3-3-2");
-    expect(body.parentsSee).toBeUndefined();
+    // No shape is sent: the team keeps its own where it fits, else the server
+    // gives it the first that does.
+    expect(bodyOf("/api/team-settings")).toEqual({ matchFormat: { playersOnField: 9, hasGK: true } });
     expect(await screen.findByText("Saved")).toBeTruthy();
     // Home shape chips follow the new outfield count, current shape active, others carry a call when there is one.
     expect(screen.getByRole("button", { name: "3-3-2" }).className).toContain("act");
@@ -1417,7 +1420,7 @@ describe("Settings — match format autosave", () => {
     expect(storage.set).not.toHaveBeenCalled();
   });
 
-  it("offers 4v4, 5v5, 6v6, 7v7, 9v9 and 11v11; tapping 5v5 saves a keeper and a 1-2-1 shape", async () => {
+  it("offers 4v4, 5v5, 6v6, 7v7, 9v9 and 11v11; tapping 5v5 saves it with a keeper and shows a 1-2-1 shape", async () => {
     stubNarrowRoutes();
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) }); // U8 -> 7v7 default
     render(<App />);
@@ -1429,22 +1432,25 @@ describe("Settings — match format autosave", () => {
     fireEvent.click(screen.getByRole("button", { name: "5v5" }));
     await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy(), { timeout: 2500 });
     const body = bodyOf("/api/team-settings");
-    expect(body.matchFormat).toMatchObject({ playersOnField: 5, hasGK: true, formation: "1-2-1" });
+    expect(body.matchFormat).toEqual({ playersOnField: 5, hasGK: true });
     expect(await screen.findByText("Saved")).toBeTruthy();
     expect(screen.getByRole("button", { name: "5v5" }).className).toContain("act");
     // Home shape chips now list the four-outfield presets.
     expect(screen.getByRole("button", { name: "1-2-1" }).className).toContain("act");
     expect(screen.getByRole("button", { name: /^2-2/ })).toBeTruthy();
     // Keeper off keeps five on the pitch and moves to a five-outfield shape:
-    // the two fields it changes are what is sent.
+    // only the keeper is sent.
     fireEvent.click(screen.getByRole("switch", { name: "Keeper" }));
     const lastBody = () => JSON.parse(fetch.mock.calls.filter((c) => String(c[0]).includes("/api/team-settings")).at(-1)[1].body);
-    await waitFor(() => expect(lastBody().matchFormat).toEqual({ hasGK: false, formation: "2-2-1" }), { timeout: 2500 });
+    await waitFor(() => expect(lastBody().matchFormat).toEqual({ hasGK: false }), { timeout: 2500 });
     expect(screen.getByRole("button", { name: "5v5" }).className).toContain("act");
-    // 6v6 (the over-35s format) comes with a keeper and five outfield.
+    await waitFor(() => expect(screen.getByRole("button", { name: "2-2-1" }).className).toContain("act"));
+    // 6v6 (the over-35s format) comes with a keeper and five outfield, so the
+    // shape stays.
     fireEvent.click(screen.getByRole("button", { name: "6v6" }));
-    await waitFor(() => expect(lastBody().matchFormat).toMatchObject({ playersOnField: 6, hasGK: true, formation: "2-2-1" }), { timeout: 2500 });
+    await waitFor(() => expect(lastBody().matchFormat).toEqual({ playersOnField: 6, hasGK: true }), { timeout: 2500 });
     expect(screen.getByRole("button", { name: "6v6" }).className).toContain("act");
+    await waitFor(() => expect(screen.getByRole("button", { name: "2-2-1" }).className).toContain("act"));
   });
 
   it("a page opened earlier sends only the field changed, and shows another coach's game length once saved", async () => {
@@ -1463,6 +1469,53 @@ describe("Settings — match format autosave", () => {
     expect(await screen.findByText("Saved")).toBeTruthy();
     expect(length()).toBe("50");
     expect(screen.getByRole("button", { name: "4 quarters" }).className).toContain("sel");
+  });
+
+  it("a page opened earlier, tapping the size another coach has already set, keeps the shape they picked", async () => {
+    // Another coach has since moved the team to 9v9 and picked 2-4-2.
+    stubNarrowRoutes({ ...makeData().team, matchFormat: { gameLength: 40, periods: 2, playersOnField: 9, hasGK: true, formation: "2-4-2", subInterval: 10 } });
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) }); // 7v7 on this page
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    await screen.findByText("Match format");
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy(), { timeout: 2500 });
+    expect(bodyOf("/api/team-settings")).toEqual({ matchFormat: { playersOnField: 9, hasGK: true } });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "2-4-2" }).className).toContain("act");
+  });
+
+  it("a page opened earlier, switching the keeper off as another coach has, keeps the shape they picked", async () => {
+    // Another coach has since switched the keeper off and picked 3-3-1 for the seven outfield.
+    stubNarrowRoutes({ ...makeData().team, matchFormat: { gameLength: 40, periods: 2, playersOnField: 7, hasGK: false, formation: "3-3-1", subInterval: 10 } });
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) }); // keeper on, 2-3-1, on this page
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    await screen.findByText("Match format");
+    fireEvent.click(screen.getByRole("switch", { name: "Keeper" }));
+    await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy(), { timeout: 2500 });
+    expect(bodyOf("/api/team-settings")).toEqual({ matchFormat: { hasGK: false } });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "3-3-1" }).className).toContain("act");
+  });
+
+  it("a shape picked on a page opened earlier, for a size the team no longer plays, isn't kept, and the card says so", async () => {
+    // Another coach has since moved the team to 9v9 and picked 2-4-2.
+    stubNarrowRoutes({ ...makeData().team, matchFormat: { gameLength: 40, periods: 2, playersOnField: 9, hasGK: true, formation: "2-4-2", subInterval: 10 } });
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) }); // 7v7, 2-3-1, on this page
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    await screen.findByText("Home shape");
+    fireEvent.click(screen.getByRole("button", { name: "3-2-1 · Drop in" }));
+    await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy(), { timeout: 2500 });
+    expect(bodyOf("/api/team-settings")).toEqual({ matchFormat: { formation: "3-2-1" } });
+    expect(await screen.findByText("That shape doesn't fit 9v9, which is what the team now plays. Pick one below.")).toBeTruthy();
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(screen.getByRole("button", { name: "9v9" }).className).toContain("act");
+    expect(screen.getByRole("button", { name: "2-4-2" }).className).toContain("act");
   });
 
   it("tapping a home-shape chip saves the new formation", async () => {
@@ -1550,6 +1603,30 @@ describe("Settings — match format, a choice made while a save is out", () => {
     expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
     expect(sent()).toHaveLength(2);
     expect(storage.set).not.toHaveBeenCalled();
+  });
+
+  it("an answer with a newer choice waiting shows what another coach has changed, under the newer choice", async () => {
+    await openFormat();
+    server = { ...server, gameLength: 50 }; // another coach's, since this page loaded
+    const length = () => screen.getByText("Game length (minutes)").closest(".field").querySelector("input").value;
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    expect(length()).toBe("50");
+    expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
+    expect(screen.queryByText("Saved")).toBeNull();
+    // Left and opened again while the newer choice waits: the same.
+    await back();
+    await reopen();
+    expect(length()).toBe("50");
+    expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
+    await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
+    expect(sent()[1]).toEqual({ periods: 4 });
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(length()).toBe("50");
   });
 
   it("an answer does not send a newer choice before its own half second is up", async () => {
