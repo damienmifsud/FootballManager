@@ -21,7 +21,8 @@ import { signInSite } from "@/lib/signInSite";
 //            `viewAs` when a super admin is viewing as them). "noteams": a club
 //            or super admin (`admin`: "club" or "super") of a club with no teams
 //   error  - from /login's ?error= (signInError, lib/signInSite.js)
-export default function SignInPage({ host, env = process.env, screen = "signin", error = null, email = "", viewAs = false, admin = null }) {
+//   callbackUrl - where to go once signed in (returnTo, lib/signInSite.js)
+export default function SignInPage({ host, env = process.env, screen = "signin", error = null, email = "", viewAs = false, admin = null, callbackUrl = "/" }) {
   const site = signInSite({ host, env });
   const club = site.kind === "club" ? site.club : null;
   const priced = showPricing(env);
@@ -35,7 +36,7 @@ export default function SignInPage({ host, env = process.env, screen = "signin",
           <span className="fm-corner tr" aria-hidden="true" />
           <div className="fm-wrap fm-si-in">
             <SignInCard club={club} clubs={club ? [] : site.clubs} change={site.change} screen={screen} error={error}
-              email={email} viewAs={viewAs} admin={admin} />
+              email={email} viewAs={viewAs} admin={admin} callbackUrl={callbackUrl} />
             {club
               ? <p className="fm-si-more">Not on a team yet? Your coach or team manager adds your email to the team.</p>
               : <p className="fm-si-more">Not on FootballMGR yet? Your coach or team manager adds your email to the team. Running a team? <a href={site.home + "#register"}>Register interest</a></p>}

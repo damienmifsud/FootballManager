@@ -1,0 +1,104 @@
+# The development site on Azure App Service (README, "The development site on Azure").
+#
+# Every push to `dev` builds the site and puts it on the Azure web app. It does
+# nothing until the repository has the five Actions variables that
+# scripts/azure/setup-dev.sh prints (Settings, Secrets and variables, Actions,
+# Variables): AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID,
+# AZURE_WEBAPP_NAME, AZURE_RESOURCE_GROUP. None of them is a secret.
+#
+# It signs in to Azure with no stored password: GitHub vouches for this job
+# (OpenID Connect) and Azure trusts that for a job on `dev` in this repository
+# only, as a managed identity that may deploy to that one web app and nothing
+# else. The real site stays on Render and never runs this.
+name: Development site on Azure
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # to ask GitHub for the token Azure trusts
+  contents: read
+
+# One deploy at a time; a newer push waits for the one before it.
+concurrency:
+  group: azure-dev-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: ${{ vars.AZURE_WEBAPP_NAME != '' && vars.AZURE_CLIENT_ID != '' }}
+    # No `environment:` on this job: it would change what GitHub says the job
+    # is, and Azure trusts only "a job on refs/heads/dev".
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"   # the web app runs Node 24 LTS (setup-dev.sh)
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm test
+
+      # A self-contained build (next.config.js): .next/standalone holds
+      # server.js and just the packages it uses. The browser's files and
+      # public/ are copied in beside it. The build may have made
+      # .next/standalone/public already (for the files a route reads), so the
+      # copies are of each folder's contents, never the folder into itself.
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_STANDALONE: "1"
+
+      - name: Put the package together
+        run: |
+          set -euo pipefail
+          test -f .next/standalone/server.js
+          rm -rf .next/standalone/.data .next/standalone/.env*
+          mkdir -p .next/standalone/public .next/standalone/.next/static
+          cp -R public/. .next/standalone/public/
+          cp -R .next/static/. .next/standalone/.next/static/
+          echo "$GITHUB_SHA" > .next/standalone/BUILD_SHA
+          (cd .next/standalone && zip -qr "$GITHUB_WORKSPACE/site.zip" .)
+          unzip -l site.zip > site.txt
+          grep -E ' server\.js$' site.txt
+          grep -E ' public/site-assets/fm\.css$' site.txt
+          grep -E ' \.next/static/chunks/' site.txt > /dev/null
+          if grep -E ' (public/public|\.next/static/static)/' site.txt; then echo "A folder was copied into itself" >&2; exit 1; fi
+
+      - name: Sign in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy
+        id: deploy
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          resource-group-name: ${{ vars.AZURE_RESOURCE_GROUP }}
+          package: site.zip
+          type: zip
+          clean: true
+          restart: true
+
+      # The site answers once it has started (a minute or two after a restart).
+      - name: Check it answers
+        env:
+          SITE: ${{ steps.deploy.outputs.webapp-url }}
+        run: |
+          for path in /robots.txt /site-assets/fm.css; do
+            curl --fail --silent --show-error --max-time 30 \
+                 --retry 18 --retry-delay 10 --retry-all-errors \
+                 "$SITE$path" > /dev/null
+          done
+          echo "The development site is up at $SITE"

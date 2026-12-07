@@ -50,6 +50,10 @@ vi.mock("@upstash/redis", () => ({
       redisTtls.set(k, seconds);
       return 1;
     }
+    async sadd(k, ...m) { const set = new Set(redisStore.get(k) || []); m.forEach((x) => set.add(x)); redisStore.set(k, [...set]); return m.length; }
+    async srem(k, ...m) { redisStore.set(k, (redisStore.get(k) || []).filter((x) => !m.includes(x))); return m.length; }
+    async smembers(k) { return redisStore.get(k) || []; }
+    async getdel(k) { const v = redisStore.has(k) ? redisStore.get(k) : null; redisStore.delete(k); redisTtls.delete(k); return v; }
     // Lists, as Upstash keeps them: strings pushed on the left, read back parsed.
     async lpush(k, ...vals) { const list = redisStore.get(k) || []; redisStore.set(k, [...vals.reverse(), ...list]); return redisStore.get(k).length; }
     async ltrim(k, start, stop) { redisStore.set(k, (redisStore.get(k) || []).slice(start, stop + 1)); return "OK"; }
@@ -533,5 +537,149 @@ describe("store — a turn at something once in a while", () => {
     await store.giveBackTurn("never-taken", first);
     expect(isTurn(await store.takeTurn("never-taken", 60))).toBe(true);
     now.mockRestore();
+  });
+});
+
+describe("the AI assistants' sign-in records", () => {
+  it("Redis: kept under mcp:<kind>:<id>, with Redis's own expiry and an exp of their own", async () => {
+    useRedis();
+    const store = await loadStore();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    await store.mcpPut("code", "abc", { grant: "g1" }, 60);
+    expect(redisStore.get("mcp:code:abc")).toEqual({ grant: "g1", exp: 1_060_000 });
+    expect(redisSets.find((s) => s.k === "mcp:code:abc").opts).toEqual({ ex: 60 });
+    expect(await store.mcpGet("code", "abc")).toEqual({ grant: "g1", exp: 1_060_000 });
+    await store.mcpPut("grant", "g1", { mode: "account", email: "a@example.com" });
+    expect(redisSets.some((s) => s.k === "mcp:grant:g1")).toBe(false); // no expiry asked, none set
+    now.mockReturnValue(1_060_000); // its time is up, even if Redis hasn't forgotten it yet
+    expect(await store.mcpGet("code", "abc")).toBeNull();
+    now.mockRestore();
+  });
+
+  it("Redis: taking a record reads and deletes it in one step, so it works once", async () => {
+    useRedis();
+    const store = await loadStore();
+    await store.mcpPut("rt", "h1", { grant: "g1" }, 600);
+    expect(await store.mcpTake("rt", "h1")).toMatchObject({ grant: "g1" });
+    expect(await store.mcpTake("rt", "h1")).toBeNull();
+    expect(redisStore.has("mcp:rt:h1")).toBe(false);
+    await store.mcpPut("pat", "h2", { grant: "g1" });
+    await store.mcpDrop("pat", "h2");
+    expect(await store.mcpGet("pat", "h2")).toBeNull();
+    expect(await store.mcpGet("pat", "")).toBeNull();
+  });
+
+  it("Redis: a write may be made only over a record still there (SET XX), or only where there is none (SET NX)", async () => {
+    useRedis();
+    const store = await loadStore();
+    // Over one still there: a grant ended a moment ago is not brought back.
+    expect(await store.mcpPut("grant", "g1", { n: 1 }, 60, { onlyIfExists: true })).toBeNull();
+    expect(redisStore.has("mcp:grant:g1")).toBe(false);
+    expect(redisSets.find((s) => s.k === "mcp:grant:g1").opts).toEqual({ ex: 60, xx: true });
+    await store.mcpPut("grant", "g1", { n: 1 }, 60);
+    expect(await store.mcpPut("grant", "g1", { n: 2 }, 60, { onlyIfExists: true })).toMatchObject({ n: 2 });
+    expect(await store.mcpGet("grant", "g1")).toMatchObject({ n: 2 });
+    // Only where there is none: of two claims, the first wins.
+    expect(await store.mcpPut("reqdone", "r1", { by: "first" }, 60, { onlyIfAbsent: true })).toMatchObject({ by: "first" });
+    expect(await store.mcpPut("reqdone", "r1", { by: "second" }, 60, { onlyIfAbsent: true })).toBeNull();
+    expect(await store.mcpGet("reqdone", "r1")).toMatchObject({ by: "first" });
+    expect(redisSets.filter((s) => s.k === "mcp:reqdone:r1").map((s) => s.opts)).toEqual([{ ex: 60, nx: true }, { ex: 60, nx: true }]);
+  });
+
+  it("Redis: a claim whose answer was lost, and made again by the client sending it again, is still the caller's", async () => {
+    useRedis();
+    const store = await loadStore();
+    lostAnswer.set = true;
+    const first = await store.mcpPut("reqdone", "r1", { pending: true }, 60, { onlyIfAbsent: true });
+    expect(first).toMatchObject({ pending: true });
+    expect(redisSets.filter((s) => s.k === "mcp:reqdone:r1")).toHaveLength(2); // sent, then sent again
+    // A rival's claim, lost or not, is still not given: the record there isn't theirs.
+    lostAnswer.set = true;
+    expect(await store.mcpPut("reqdone", "r1", { pending: true }, 60, { onlyIfAbsent: true })).toBeNull();
+    expect(await store.mcpPut("reqdone", "r1", { pending: true }, 60, { onlyIfAbsent: true })).toBeNull();
+    expect((await store.mcpGet("reqdone", "r1")).claim).toBe(first.claim);
+  });
+
+  it("files: the same conditional writes, a run-out record counting as none", async () => {
+    const store = await loadStore();
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    expect(await store.mcpPut("grant", "g1", { n: 1 }, 60, { onlyIfExists: true })).toBeNull();
+    expect(await store.mcpGet("grant", "g1")).toBeNull();
+    await store.mcpPut("grant", "g1", { n: 1 }, 60);
+    expect(await store.mcpPut("grant", "g1", { n: 2 }, 60, { onlyIfExists: true })).toMatchObject({ n: 2 });
+    expect(await store.mcpPut("reqdone", "r1", { by: "first" }, 10, { onlyIfAbsent: true })).toMatchObject({ by: "first" });
+    expect(await store.mcpPut("reqdone", "r1", { by: "second" }, 10, { onlyIfAbsent: true })).toBeNull();
+    now.mockReturnValue(1_011_000);
+    expect(await store.mcpPut("grant", "g1", { n: 3 }, 60, { onlyIfExists: true })).toMatchObject({ n: 3 });
+    expect(await store.mcpPut("reqdone", "r1", { by: "later" }, 10, { onlyIfAbsent: true })).toMatchObject({ by: "later" });
+    now.mockReturnValue(1_100_000);
+    expect(await store.mcpPut("grant", "g1", { n: 4 }, 60, { onlyIfExists: true })).toBeNull();
+    now.mockRestore();
+  });
+
+  it("files: one file per kind, run-out records passed over and dropped on the next write", async () => {
+    const store = await loadStore();
+    const p = path.join(process.cwd(), ".data", "mcp.code.json");
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    await store.mcpPut("code", "a", { n: 1 }, 10);
+    await store.mcpPut("code", "b", { n: 2 }, 100);
+    expect(Object.keys(JSON.parse(fsFiles.get(p)))).toEqual(["a", "b"]);
+    now.mockReturnValue(1_020_000);
+    expect(await store.mcpGet("code", "a")).toBeNull();
+    expect(await store.mcpGet("code", "b")).toMatchObject({ n: 2 });
+    await store.mcpPut("code", "c", { n: 3 });
+    expect(Object.keys(JSON.parse(fsFiles.get(p)))).toEqual(["b", "c"]);
+    expect(await store.mcpTake("code", "b")).toMatchObject({ n: 2 });
+    expect(await store.mcpTake("code", "b")).toBeNull();
+    await store.mcpDrop("code", "c");
+    await store.mcpDrop("code", "never");
+    expect(JSON.parse(fsFiles.get(p))).toEqual({});
+    now.mockRestore();
+  });
+});
+
+describe("the AI assistants' lists of grants", () => {
+  it("Redis: a set per name, each id once", async () => {
+    useRedis();
+    const store = await loadStore();
+    await store.mcpIndexAdd("owner:a", "g1"); await store.mcpIndexAdd("owner:a", "g2"); await store.mcpIndexAdd("owner:a", "g1");
+    expect(await store.mcpIndexList("owner:a")).toEqual(["g1", "g2"]);
+    await store.mcpIndexRemove("owner:a", "g1");
+    expect(await store.mcpIndexList("owner:a")).toEqual(["g2"]);
+    expect(await store.mcpIndexList("owner:b")).toEqual([]);
+  });
+
+  it("files: the same, in .data/mcp.idx.json", async () => {
+    const store = await loadStore();
+    await store.mcpIndexAdd("owner:a", "g1"); await store.mcpIndexAdd("owner:a", "g2"); await store.mcpIndexAdd("owner:a", "g1");
+    expect(await store.mcpIndexList("owner:a")).toEqual(["g1", "g2"]);
+    await store.mcpIndexRemove("owner:a", "g1"); await store.mcpIndexRemove("owner:a", "g2"); await store.mcpIndexRemove("owner:z", "g2");
+    expect(JSON.parse(fsFiles.get(path.join(process.cwd(), ".data", "mcp.idx.json")))).toEqual({});
+  });
+});
+
+describe("what AI assistants did", () => {
+  const entry = (n) => ({ at: `2026-12-06T0${n}:00:00.000Z`, event: `tool_${n}`, team: "u10" });
+
+  it("Redis: one list for the site, newest first, cut back to its limit, kept when a team is removed", async () => {
+    useRedis();
+    const store = await loadStore();
+    for (const n of [1, 2, 3]) await store.addMcpLog(entry(n), 2);
+    expect((await store.getMcpLog()).map((e) => e.event)).toEqual(["tool_3", "tool_2"]);
+    expect((await store.getMcpLog(1)).map((e) => e.event)).toEqual(["tool_3"]);
+    await store.deleteData("u10");
+    expect(redisStore.get("site:mcplog")).toHaveLength(2);
+    redisStore.set("site:mcplog", ["{bad", JSON.stringify(entry(1))]);
+    expect((await store.getMcpLog()).map((e) => e.event)).toEqual(["tool_1"]);
+  });
+
+  it("files: the same, in .data/site.mcplog.json", async () => {
+    const store = await loadStore();
+    expect(await store.getMcpLog()).toEqual([]);
+    for (const n of [1, 2, 3]) await store.addMcpLog(entry(n), 2);
+    const p = path.join(process.cwd(), ".data", "site.mcplog.json");
+    expect(JSON.parse(fsFiles.get(p)).map((e) => e.event)).toEqual(["tool_3", "tool_2"]);
+    await store.deleteData("u10");
+    expect(fsFiles.has(p)).toBe(true);
   });
 });

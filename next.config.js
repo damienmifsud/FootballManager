@@ -1,6 +1,11 @@
 /** @type {import('next').NextConfig} */
 module.exports = {
   reactStrictMode: true,
+  // Azure App Service (the development site, .github/workflows/azure-dev.yml)
+  // runs a self-contained build: .next/standalone holds server.js and only
+  // the node_modules the site uses, so the upload is small and starts fast.
+  // Render and local builds are unchanged.
+  ...(process.env.NEXT_STANDALONE === "1" ? { output: "standalone" } : {}),
   // Every browser gets the page's title, manifest link and icon tags inside
   // <head>, in the first HTML. Left alone, Next promises that only to the
   // crawlers on its own list: for everyone else it may stream them into
@@ -25,7 +30,12 @@ module.exports = {
   // HTTPS-only for good.
   async headers() {
     return [
-      { source: "/:path*", headers: [{ key: "Strict-Transport-Security", value: "max-age=31536000" }] }
+      { source: "/:path*", headers: [{ key: "Strict-Transport-Security", value: "max-age=31536000" }] },
+      // The page where a person lets an AI assistant act for them, and
+      // /connect, where personal tokens are shown: never inside another
+      // site's frame, so no one can dress them up and trick a click.
+      { source: "/oauth/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }, { key: "Content-Security-Policy", value: "frame-ancestors 'none'" }, { key: "Referrer-Policy", value: "same-origin" }] },
+      { source: "/connect", headers: [{ key: "X-Frame-Options", value: "DENY" }, { key: "Content-Security-Policy", value: "frame-ancestors 'none'" }, { key: "Referrer-Policy", value: "same-origin" }] }
     ];
   }
 };
