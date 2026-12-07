@@ -1188,6 +1188,54 @@ describe("staff — teams from before the staff list, and the most a team can ha
     ]);
   });
 
+  it("two staff rows with one name each keep their own photo, and neither is given the other's", async () => {
+    stored();
+    const pic = (who) => "data:image/jpeg;base64," + who;
+    // One person in two roles, the photo on the second row; two people called Sam; a name stored with a stray space.
+    getData.mockImplementation(async (slug) => (slug === "wiz-b" ? { team: { name: "Wiz B", staff: [
+      { role: "Head coach", name: "Dave Brown", mobile: "", email: "", photo: "" },
+      { role: "Manager", name: "Dave Brown", mobile: "", email: "", photo: pic("DAVE") },
+      { role: "Head coach", name: "Sam", mobile: "", email: "", photo: pic("SAM") },
+      { role: "Manager", name: "Sam", mobile: "", email: "", photo: "" },
+      { role: "Assistant coach", name: "Jo ", mobile: "", email: "", photo: "" },
+      { role: "Physio", name: "Jo", mobile: "", email: "", photo: pic("JO") }
+    ] }, players: [] } : null));
+    const { PATCH } = await asAdmin();
+    // Club admin's round trip: the rows as listed, a Trainer added.
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", staff: [
+      { role: "Head coach", name: "Dave Brown", mobile: "", email: "" },
+      { role: "Manager", name: "Dave Brown", mobile: "", email: "" },
+      { role: "Head coach", name: "Sam", mobile: "", email: "" },
+      { role: "Manager", name: "Sam", mobile: "", email: "" },
+      { role: "Assistant coach", name: "Jo ", mobile: "", email: "" },
+      { role: "Physio", name: "Jo", mobile: "", email: "" },
+      { role: "Trainer", name: "Pat", mobile: "", email: "" }
+    ] } }));
+    expect(res.status).toBe(200);
+    expect(setData.mock.calls[0][1].team.staff.map((s) => [s.role, s.name, s.photo])).toEqual([
+      ["Head coach", "Dave Brown", ""],
+      ["Manager", "Dave Brown", pic("DAVE")],
+      ["Head coach", "Sam", pic("SAM")],
+      ["Manager", "Sam", ""],
+      ["Assistant coach", "Jo", ""],
+      ["Physio", "Jo", pic("JO")],
+      ["Trainer", "Pat", ""]
+    ]);
+  });
+
+  it("a staff member whose role changed keeps their photo and email", async () => {
+    stored();
+    getData.mockImplementation(async (slug) => (slug === "wiz-b" ? { team: { name: "Wiz B", staff: [
+      { role: "Assistant coach", name: "Sam", mobile: "", email: "sam@club.com", photo: "data:image/jpeg;base64,SAM" }
+    ] }, players: [] } : null));
+    const { PATCH } = await asAdmin();
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", staff: [{ role: "Head coach", name: "Sam", mobile: "" }] } }));
+    expect(res.status).toBe(200);
+    expect(setData.mock.calls[0][1].team.staff).toEqual([
+      { role: "Head coach", name: "Sam", mobile: "", email: "sam@club.com", photo: "data:image/jpeg;base64,SAM" }
+    ]);
+  });
+
   it("refuses more than twenty, saying so, and saves nothing", async () => {
     stored();
     getData.mockImplementation(async (slug) => (slug === "wiz-b" ? { team: { name: "Wiz B", staff: coaches(3) }, players: [] } : null));

@@ -477,16 +477,31 @@ export async function PATCH(req) {
         // that explicitly sends email: "" does clear it. Names are matched as
         // sanitizeStaff keeps them, trimmed, so a name stored as typed in Team
         // settings ("Byron " from a phone's keyboard) still finds its row.
+        // Each stored row goes with one incoming row at most: the first with
+        // its name and role, else the first with its name, in list order. Two
+        // rows with one name (one person in two roles, or two people) each
+        // keep their own photo, and neither is given the other's.
         const prev = getStaff(teamDoc);
-        const nameKey = (name) => String(name || "").trim().slice(0, 80);
-        const prevByName = (name) => prev.find((p) => p && nameKey(p.name) === nameKey(name));
-        const incoming = (Array.isArray(body.staff) ? body.staff : []).map((s) => {
-          if (!s || typeof s !== "object" || s.email !== undefined) return s;
-          const kept = prevByName(s.name)?.email;
+        const nameKey = (s) => String(s?.name || "").trim().slice(0, 80);
+        const roleKey = (s) => String(s?.role || "").trim().slice(0, 40) || "Coach";
+        // The rows sanitizeStaff keeps, in order, so the k-th is its k-th.
+        const rows = (Array.isArray(body.staff) ? body.staff : []).filter((s) => s && typeof s === "object" && nameKey(s));
+        const used = new Set();
+        const claim = (s, sameRole) => {
+          const j = prev.findIndex((p, i) => !used.has(i) && p && nameKey(p) === nameKey(s) && (!sameRole || roleKey(p) === roleKey(s)));
+          if (j >= 0) used.add(j);
+          return j;
+        };
+        const match = rows.map((s) => claim(s, true));
+        rows.forEach((s, k) => { if (match[k] < 0) match[k] = claim(s, false); });
+        const was = (k) => (match[k] >= 0 ? prev[match[k]] : null);
+        const incoming = rows.map((s, k) => {
+          if (s.email !== undefined) return s;
+          const kept = was(k)?.email;
           return kept ? { ...s, email: kept } : s;
         });
-        teamDoc.staff = sanitizeStaff(incoming).map((s) => ({
-          ...s, photo: prevByName(s.name)?.photo || ""
+        teamDoc.staff = sanitizeStaff(incoming).map((s, k) => ({
+          ...s, photo: was(k)?.photo || ""
         }));
       }
       if (body.coachPin != null) teamDoc.coachPin = String(body.coachPin).trim().slice(0, 12);
