@@ -116,11 +116,14 @@ describe("no route or lib reads next/headers", () => {
   it("finds the files", () => expect(files.length).toBeGreaterThan(20));
   it.each(files.map((f) => [path.relative(process.cwd(), f)]).filter(([rel]) => !PAGE_ONLY.includes(rel.split(path.sep).join("/"))))("%s", (rel) => {
     const src = fs.readFileSync(path.join(process.cwd(), rel), "utf8");
-    expect(src).not.toMatch(/from\s+["']next\/headers["']|import\(\s*["']next\/headers["']\s*\)/);
+    expect(src).not.toMatch(/(?:from|import|require)\s*\(?\s*["']next\/headers(?:\.js)?["']/);
   });
+  // However the import is written: `@/lib/openedView`, with `.js` or not, a
+  // path from the file (`./openedView`, `../lib/openedView.js`), `import("…")`,
+  // `import "…"` or require.
   it.each(PAGE_ONLY)("%s is imported by no route or lib", (only) => {
-    const name = only.replace(/\.js$/, "");
-    const uses = new RegExp(`from\\s+["']@/${name}["']|import\\(\\s*["']@/${name}["']`);
+    const name = path.basename(only, ".js");
+    const uses = new RegExp(`(?:from|import|require)\\s*\\(?\\s*["'](?:@/|\\.{1,2}/)[^"'\\n]*\\b${name}(?:\\.js)?["']`);
     for (const f of files) expect([path.relative(process.cwd(), f), uses.test(fs.readFileSync(f, "utf8"))]).toEqual([path.relative(process.cwd(), f), false]);
   });
 });

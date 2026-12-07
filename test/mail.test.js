@@ -306,6 +306,12 @@ describe("sendEmail through Microsoft 365 on Azure, with no secret", () => {
     expect(warn).toHaveBeenCalledWith("[mail] Microsoft 365 didn't send the email: managed identity 400 invalid_request");
     expect(calls(f, "https://login")).toHaveLength(0);
   });
+
+  it("takes an empty answer from Azure as no token, not as a crash", async () => {
+    const f = azure({ identity: () => ({ ok: true, status: 200, body: null }) });
+    expect(await sendEmail(MSG, AZURE, f)).toEqual({ ok: false, status: "managed identity 200" });
+    expect(calls(f, "https://login")).toHaveLength(0);
+  });
 });
 
 describe("sendEmail through Resend", () => {

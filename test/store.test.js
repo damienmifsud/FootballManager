@@ -586,6 +586,20 @@ describe("the AI assistants' sign-in records", () => {
     expect(redisSets.filter((s) => s.k === "mcp:reqdone:r1").map((s) => s.opts)).toEqual([{ ex: 60, nx: true }, { ex: 60, nx: true }]);
   });
 
+  it("Redis: a claim whose answer was lost, and made again by the client sending it again, is still the caller's", async () => {
+    useRedis();
+    const store = await loadStore();
+    lostAnswer.set = true;
+    const first = await store.mcpPut("reqdone", "r1", { pending: true }, 60, { onlyIfAbsent: true });
+    expect(first).toMatchObject({ pending: true });
+    expect(redisSets.filter((s) => s.k === "mcp:reqdone:r1")).toHaveLength(2); // sent, then sent again
+    // A rival's claim, lost or not, is still not given: the record there isn't theirs.
+    lostAnswer.set = true;
+    expect(await store.mcpPut("reqdone", "r1", { pending: true }, 60, { onlyIfAbsent: true })).toBeNull();
+    expect(await store.mcpPut("reqdone", "r1", { pending: true }, 60, { onlyIfAbsent: true })).toBeNull();
+    expect((await store.mcpGet("reqdone", "r1")).claim).toBe(first.claim);
+  });
+
   it("files: the same conditional writes, a run-out record counting as none", async () => {
     const store = await loadStore();
     const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
