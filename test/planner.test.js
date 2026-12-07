@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   round1, fmtMin, fmtRange, fmtClock, defaultFormatForAgeGroup, resolveFormat, competitionFormat, baseFormat,
-  parseFormation, fallbackFormation, makePositions, computeAutoSubs,
+  parseFormation, fallbackFormation, FORMATION_PRESETS, makePositions, computeAutoSubs,
   computeSegments, sanitizeAssignments, diffOnOff, autoFillAssignments,
   minutesFor, rosterForFixture, seedAssignments, timerElapsed
 } from "@/lib/planner";
@@ -23,6 +23,35 @@ describe("format helpers", () => {
     expect(defaultFormatForAgeGroup("U8")).toMatchObject({ playersOnField: 7, hasGK: true, gameLength: 40 });
     expect(defaultFormatForAgeGroup("U11")).toMatchObject({ playersOnField: 9, gameLength: 50 });
     expect(defaultFormatForAgeGroup(undefined)).toMatchObject({ playersOnField: 7 }); // sensible default
+  });
+
+  it("the older age groups: 9 a side at U12, 11 a side from U13, 2 x 30 to U14 and 2 x 40 at U15 and U16", () => {
+    const u12 = { gameLength: 60, periods: 2, playersOnField: 9, hasGK: true, formation: "3-4-1", subInterval: 10 };
+    const u13 = { gameLength: 60, periods: 2, playersOnField: 11, hasGK: true, formation: "4-3-3", subInterval: 10 };
+    const u15 = { ...u13, gameLength: 80 };
+    expect(defaultFormatForAgeGroup("U12")).toEqual(u12);
+    expect(defaultFormatForAgeGroup("U12+")).toEqual(u12); // how U12 was saved before
+    expect(defaultFormatForAgeGroup("U13")).toEqual(u13);
+    expect(defaultFormatForAgeGroup("U14")).toEqual(u13);
+    expect(defaultFormatForAgeGroup("U15")).toEqual(u15);
+    expect(defaultFormatForAgeGroup("U16")).toEqual(u15);
+    // The younger ones are as they were.
+    expect(defaultFormatForAgeGroup("U7")).toEqual({ gameLength: 40, periods: 2, playersOnField: 4, hasGK: false, formation: "2-2", subInterval: 10 });
+    expect(defaultFormatForAgeGroup("U9")).toEqual({ gameLength: 40, periods: 2, playersOnField: 7, hasGK: true, formation: "2-3-1", subInterval: 10 });
+    expect(defaultFormatForAgeGroup("U10")).toEqual({ gameLength: 50, periods: 2, playersOnField: 9, hasGK: true, formation: "3-4-1", subInterval: 10 });
+    // Anything that can't be read, or outside U6 to U16, starts at 7 a side.
+    const seven = { gameLength: 40, periods: 2, playersOnField: 7, hasGK: true, formation: "2-3-1", subInterval: 10 };
+    for (const age of ["", null, "Seniors", "Over 35s", "U17", "U5"]) expect(defaultFormatForAgeGroup(age), String(age)).toEqual(seven);
+  });
+
+  it("every age group's starting shape fits its outfield players, and is one the planner offers", () => {
+    for (const n of [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]) {
+      const f = defaultFormatForAgeGroup(`U${n}`);
+      const outfield = f.playersOnField - (f.hasGK ? 1 : 0);
+      expect(parseFormation(f.formation).reduce((a, b) => a + b, 0), `U${n}`).toBe(outfield);
+      expect(FORMATION_PRESETS[outfield], `U${n}`).toContain(f.formation);
+    }
+    expect(fallbackFormation(10)).toBe("4-4-2");
   });
 
   it("resolveFormat prefers per-game override, then team default, then age default", () => {

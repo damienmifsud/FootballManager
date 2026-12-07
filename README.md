@@ -1020,10 +1020,12 @@ Extras can be filled in later with **Edit**; players and training are added in t
 itself, on its Squad and Calendar tabs. The numbered steps at the top go straight to any
 step, and nothing typed in one is lost by moving to another.
 
-1. **Team**: its name, age group (which sets how it plays to begin with, said under the
-   chips), and season (a year, or other dates for a season that crosses the new year;
-   they have to finish on or after the start, and within 18 months of it). The name needs
-   at least two letters or numbers in it, as the team's ID is made from it.
+1. **Team**: its name, age group (U6 to U16, which sets how it plays to begin with, said
+   under the chips) and division (shown on the team's home screen, and used to find the
+   team's draw). The name needs at least two letters or numbers in it, as the team's ID
+   is made from it. The season is not asked: a new team is set up for 2027, 1 January to
+   31 December, and the step says so. (The year is `SEASON_YEAR` in `lib/teamSetup.js`,
+   the one place to change each year.)
 2. **Coaches**: the staff list, up to six people. Everyone given an email here can sign
    in and coach the team. Families see each person's name and title, and can call,
    WhatsApp or email them on the mobile and email given. **Coach logins not on the staff
@@ -1041,7 +1043,7 @@ step, and nothing typed in one is lost by moving to another.
 5. **Training**: weekly sessions, up to seven, on the team calendar and every family's
    subscribed one. A day with no start time isn't kept.
 6. **Extras**: the kit, duties and features, what parents see, the team's logo, and the
-   division and WhatsApp link on the team's home screen. Each starts with a default.
+   WhatsApp link on the team's home screen. Each starts with a default.
 7. **Check and create**: what the team will be set up with, a **Change** button for each
    part, and a warning when no coach has an email (nobody could sign in to run it) or a
    draw is added that no games can come in from yet.
@@ -1051,7 +1053,24 @@ missing or wrong, they say what it is, with **Go to** the step it is on. Once it
 created the page says who can sign in now (the coaches by name, how many families),
 whether games will come in and from which draws not yet, what is still missing, and where
 everyone signs in, with **Open** for the team. Editing a team shows the Team, Coaches,
-Fixtures and Extras steps, with **Save changes** on each.
+Fixtures and Extras steps, with **Save changes** on each. An edit leaves the team's
+season as it is: the Team step says which it is (or that the team follows the calendar
+year), and the coach changes it in Team settings.
+
+A team starts with its age group's format, which its coach can change in Team settings:
+
+| Age group | Players a side | Game |
+|---|---|---|
+| U6, U7 | 4, no keeper | 2 x 20 minutes |
+| U8, U9 | 7 with a keeper | 2 x 20 minutes |
+| U10, U11 | 9 with a keeper | 2 x 25 minutes |
+| U12 | 9 with a keeper | 2 x 30 minutes |
+| U13, U14 | 11 with a keeper | 2 x 30 minutes |
+| U15, U16 | 11 with a keeper | 2 x 40 minutes |
+
+A team saved as U12+ before (how U12 was offered then) shows U12 chosen on Edit, and is
+saved as U12 when its form is saved. Its match format stays as it was until then, and
+after it if the coach had set one or it was the 7 a side one it began with.
 
 In the team list, **No fixtures yet** marks a team no games come in for, and **Draw not
 connected** one with a link to a draw's page on Squadi, Dribl or Majestri that nothing
@@ -1059,9 +1078,10 @@ was read from (a link kept when its read failed, or a club admin's Dribl link wh
 couldn't be read): **Edit** and **Read link**, or the site's owner entering the draw by
 hand, connect it.
 
-Some of it is for the site's owner only, so a club admin never sees it: the team code
-(only used in team-code mode; the server makes one up), the team's ID and where it is
-defined, **Remove**, the calendar link and key, **Suggest** (the AI lineup, which the
+The team code (only used in team-code mode) is shown to nobody in the setup, the site's
+owner included: the server makes one up for a new team, and an edit leaves it as it is.
+Some of the rest is for the site's owner only, so a club admin never sees it: the team's
+ID and where it is defined, **Remove**, the calendar link and key, **Suggest** (the AI lineup, which the
 owner pays for), a draw's IDs or Dribl request typed by hand, and what a Dribl link says
 about the opposition's logos (the club logo library, below) and the shape of Dribl's
 answer. The server holds the same lines: a club admin's request can't set a team code

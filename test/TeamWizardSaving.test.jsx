@@ -110,8 +110,11 @@ describe("TeamWizard — the form while its save is out", () => {
     expect(off(button("Saving…"))).toBe(true);
     expect(off(button("Cancel"))).toBe(true);
     expect(off(nameBox())).toBe(true);
-    expect(off(screen.getByLabelText("Team code"))).toBe(true);
+    expect(off(screen.getByLabelText("WhatsApp group link"))).toBe(true);
     expect(off(button("Rotate calendar key"))).toBe(true);
+    // The team code is not in the form, and the save carries none.
+    expect(screen.queryByLabelText("Team code")).toBeNull();
+    expect("password" in gates[0].body).toBe(false);
     // The step list waits too.
     for (const s of ["1. Team", "2. Coaches", "3. Fixtures", "4. Extras"]) expect(off(button(s))).toBe(true);
     expect(screen.queryByRole("alert")).toBeNull();
@@ -394,9 +397,9 @@ describe("TeamWizard — a new logo on its way", () => {
 describe("TeamWizard — a save that fails", () => {
   it("unlocks the form with everything as typed, and says why by its buttons", async () => {
     await startSaving();
-    await act(async () => { gates[0].fail("That team code is already in use."); });
+    await act(async () => { gates[0].fail("That WhatsApp link can't be used."); });
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe("That team code is already in use.");
+    expect(alert.textContent).toBe("That WhatsApp link can't be used.");
     // By the buttons at the foot of the form, not at the top of the list.
     expect(alert.closest(".adm-wizard")).toBeTruthy();
     expect(alert.nextElementSibling?.classList.contains("adm-actions")).toBe(true);
@@ -404,12 +407,13 @@ describe("TeamWizard — a save that fails", () => {
     expect(off(nameBox())).toBe(false);
     expect(off(button("Cancel"))).toBe(false);
     expect(off(button("Save changes"))).toBe(false);
-    // Fixed (the code is under Extras) and saved again.
+    // Fixed (the link is under Extras) and saved again.
     goTo("Extras");
-    fireEvent.change(screen.getByLabelText("Team code"), { target: { value: "otter-code-9" } });
+    fireEvent.change(screen.getByLabelText("WhatsApp group link"), { target: { value: "https://chat.whatsapp.com/otters" } });
     fireEvent.click(button("Save changes"));
     await waitFor(() => expect(gates).toHaveLength(2));
-    expect(gates[1].body).toMatchObject({ slug: OTTERS.slug, name: "Riverside U9 Otters Blue", password: "otter-code-9" });
+    expect(gates[1].body).toMatchObject({ slug: OTTERS.slug, name: "Riverside U9 Otters Blue", whatsapp: "https://chat.whatsapp.com/otters" });
+    expect("password" in gates[1].body).toBe(false);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -505,7 +509,7 @@ describe("TeamWizard — rotating the calendar key from the form", () => {
     expect(off(button("Save changes"))).toBe(true); // one request at a time
     expect(off(button("Rotate calendar key"))).toBe(true);
     expect(off(nameBox())).toBe(false);
-    expect(off(screen.getByLabelText("Team code"))).toBe(false);
+    expect(off(screen.getByLabelText("WhatsApp group link"))).toBe(false);
     expect(off(button("Cancel"))).toBe(false);
     expect(off(button("1. Team"))).toBe(false);
     await act(async () => { gates[0].answer(); });
