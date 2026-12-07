@@ -462,6 +462,34 @@ describe("a name on more than one team", () => {
   });
 });
 
+describe("words that are only like a game on each of two teams", () => {
+  it("names both teams' games, and writes nothing", async () => {
+    // Both children's teams play Coast United on a Sunday: U8 this Sunday,
+    // U10 next. "vs Sun Coast" once asked only about U8's game, and never
+    // named U10's, nor said which team it was asking about.
+    memberships.set("mum@example.com", [
+      { teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p1", playerName: "Sam S." },
+      { teamSlug: "u10", teamName: "U10 Red", role: "parent", playerId: "q2", playerName: "Ava K." }
+    ]);
+    const coast = (f) => ({ ...f, opponent: "Coast United", venue: "Coast Park", homeAway: "A", status: "upcoming", us: null, them: null, goals: [], assists: [], fruit: "", gk: "", availability: {} });
+    const u8 = U8(), u10 = U10();
+    u8.fixtures.push(coast({ id: "sc", dateISO: "2026-12-13", time: "14:00" }));
+    u10.fixtures.push(coast({ id: "gc", round: 11, dateISO: "2026-12-20", time: "09:00" }));
+    const { call, store } = await setup({ docs: { u8, u10 } });
+    for (const [tool, args] of [["get_event", { event: "vs Sun Coast" }], ["set_duty", { event: "vs Sun Coast", duty: "fruit", action: "take" }], ["set_duty", { event: "the game against Sun Coast", duty: "fruit", action: "take" }]]) {
+      const r = await call(tool, args);
+      expect(r.isError, `${tool} ${args.event}`).toBe(true);
+      expect(r.text).toContain("U8 White: ");
+      expect(r.text).toContain("(ref game:sc)");
+      expect(r.text).toContain("U10 Red: ");
+      expect(r.text).toContain("Round 11 vs Coast United, Sun 20 Dec 9am (ref game:gc)");
+      expect(r.text).toContain("Which team?");
+    }
+    expect((await store.getData("u8")).fixtures.find((f) => f.id === "sc").fruit).toBe("");
+    expect((await store.getData("u10")).fixtures.find((f) => f.id === "gc").fruit).toBe("");
+  });
+});
+
 describe("a team nobody has opened yet", () => {
   it("is named and left out of a read across teams, and answers for itself when asked for", async () => {
     memberships.set("coach2@example.com", [U8_COACH, U10_COACH]);
@@ -704,6 +732,28 @@ describe("a side named as well as the game", () => {
     expect(await fruit(store)).toEqual([]);
     expect((await call("set_duty", { event: "game:f3", side: "McKain", duty: "fruit", action: "assign", player: "Mia" })).isError).toBe(false);
     expect(await fruit(store)).toEqual(["f3.fruit=p2"]);
+  });
+
+  it("names one game of a round whose sides play on different days", async () => {
+    // Round 10: McKay on Sat 19 Dec, McKain on Sun 20 Dec. "Round 10" with
+    // side "McKay" once asked which of the two, though the side said.
+    const doc = U8();
+    doc.fixtures.find((f) => f.id === "f3").dateISO = "2026-12-20";
+    const { call, store } = await setup({ email: "coach@example.com", docs: { u8: doc } });
+    // A side that fits both games (both are at Oxley), or none, still asks.
+    for (const side of ["Oxley", "Wolves", ""]) {
+      const r = await call("set_duty", { event: "Round 10", side, duty: "gk", action: "assign", player: "Sam" });
+      expect(r.isError, side).toBe(true);
+      expect(r.text, side).toContain("(ref game:f2)");
+      expect(r.text, side).toContain("(ref game:f3)");
+    }
+    expect(await fruit(store)).toEqual([]);
+    expect((await call("set_duty", { event: "Round 10", side: "McKay", duty: "gk", action: "assign", player: "Sam" })).isError).toBe(false);
+    expect((await call("set_duty", { event: "Round 10", side: "9:30", duty: "fruit", action: "assign", player: "Mia" })).isError).toBe(false);
+    expect(await fruit(store)).toEqual(["f2.gk=p1", "f3.fruit=p2"]);
+    const ev = await call("get_event", { event: "Round 10", side: "McKain" });
+    expect(ev.isError).toBe(false);
+    expect(ev.text).toContain("Sun 20 Dec");
   });
 });
 
@@ -1492,5 +1542,211 @@ describe("round 3: titles named after a club, a round put off, and a weekday's s
     const coach = await setup({ email: "coach@example.com" });
     expect((await coach.call("set_duty", { event: "the Sat Rovers game", duty: "fruit", action: "assign", player: "Mia" })).isError).toBe(false);
     expect(await duties(coach.store)).toEqual(["f1.fruit=p2"]);
+  });
+});
+
+describe("round 4: a weekday's short form across two teams, and a carnival named after a club, end to end", () => {
+  const game = (g) => ({ homeAway: "H", status: "upcoming", us: null, them: null, goals: [], assists: [], fruit: "", gk: "", availability: {}, ...g });
+  const written = async (store, slug) => { const d = await store.getData(slug); return [...d.fixtures.flatMap((f) => Object.keys(f.availability || {}).map((pid) => `${slug}:${f.id}.${pid}`)), ...d.sessions.flatMap((s) => Object.entries(s.availability || {}).flatMap(([occ, m]) => Object.keys(m || {}).map((pid) => `${slug}:${s.id}@${occ}.${pid}`)))]; };
+  const duties = async (store, slug = "u8") => (await store.getData(slug)).fixtures.flatMap((f) => ["fruit", "gk"].filter((k) => f[k]).map((k) => `${slug}:${f.id}.${k}=${f[k]}`));
+  const out = (player, event) => ({ replies: [{ player, event, status: "out", reason: "Away" }] });
+  // Sam's U8 White plays Sun Valley away on Sat 23 Jan; Ava's U10 Red plays
+  // on Sun 13 Dec against (or at) something called Valley.
+  const u8 = () => { const d = U8(); d.fixtures.push(game({ id: "f6", round: 13, dateISO: "2027-01-23", time: "08:00", opponent: "Sun Valley", venue: "Sun Valley Oval", homeAway: "A" })); return d; };
+  const u10 = (g) => { const d = U10(); d.fixtures.push(game({ id: "gv", round: 11, dateISO: "2026-12-13", time: "09:00", opponent: "Hawks", ...g })); return d; };
+  const family = () => memberships.set("mum@example.com", [
+    { teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p1", playerName: "Sam S." },
+    { teamSlug: "u10", teamName: "U10 Red", role: "parent", playerId: "q2", playerName: "Ava K." }
+  ]);
+
+  it("\"the Sun Valley game\" for both children is Sam's game against Sun Valley, not Ava's Sunday", async () => {
+    // Each once wrote Ava's reply to her Sunday game too, read as "Sun(day) Valley".
+    for (const g of [{ opponent: "Valley" }, { opponent: "Valley Rangers" }, { venue: "Valley Park" }]) {
+      for (const [player, event] of [["Sam and Ava", "the Sun Valley game"], ["my kids", "Sun Valley game"], ["my kids", "Sun Valley"]]) {
+        family();
+        const mum = await setup({ docs: { u8: u8(), u10: u10(g) } });
+        const r = await mum.call("set_availability", out(player, event));
+        const what = `${JSON.stringify(g)} ${player} ${event}`;
+        expect(r.isError, what).toBe(false);
+        expect(r.text, what).toContain("Sam: out (Away) for Round 13 vs Sun Valley, Sat 23 Jan 2027 8am (U8 White).");
+        expect(r.text, what).toMatch(/Ava \(U10 Red\): There's no (?:game|event) matching "sun valley" on the team's schedule\. Do you mean Round 11 vs [\w ]+, Sun 13 Dec 9am \(ref game:gv\)\?/);
+        expect(await written(mum.store, "u8"), what).toEqual(["u8:f6.p1"]);
+        expect(await written(mum.store, "u10"), what).toEqual([]);
+      }
+    }
+  });
+
+  it("for Ava alone, asks, naming the team that has Sun Valley", async () => {
+    family();
+    const mum = await setup({ docs: { u8: u8(), u10: u10({ opponent: "Valley" }) } });
+    const r = await mum.call("set_availability", out("Ava", "the Sun Valley game"));
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("For Ava (U10 Red): There's no game matching \"sun valley\" on the team's schedule. Do you mean Round 11 vs Valley, Sun 13 Dec 9am (ref game:gv)? \"sun valley\" is a name on U8 White's schedule.");
+    expect([...await written(mum.store, "u8"), ...await written(mum.store, "u10")]).toEqual([]);
+    // Said with its ref, it's written.
+    expect((await mum.call("set_availability", out("Ava", "game:gv"))).isError).toBe(false);
+    expect(await written(mum.store, "u10")).toEqual(["u10:gv.q2"]);
+  });
+
+  it("a look-up or a duty for \"the Sun Valley game\" is Sam's game", async () => {
+    family();
+    const mum = await setup({ docs: { u8: u8(), u10: u10({ opponent: "Valley" }) } });
+    const r = await mum.call("get_event", { event: "the Sun Valley game" });
+    expect(r.isError).toBe(false);
+    expect(r.text).toContain("Round 13 vs Sun Valley");
+    expect(r.text).toContain("(ref game:f6)");
+    const d = await mum.call("set_duty", { event: "the Sun Valley game", duty: "fruit", action: "take" });
+    expect(d.isError).toBe(false);
+    expect([...await duties(mum.store), ...await duties(mum.store, "u10")]).toEqual(["u8:f6.fruit=p1"]);
+  });
+
+  it("\"the Wynnum game\" beside the Wynnum Cup asks, for a reply or a duty, and writes nothing", async () => {
+    const doc = () => {
+      const d = U8();
+      d.fixtures.push(game({ id: "w1", dateISO: "2026-12-20", time: "09:00", opponent: "Bayside", carnivalId: "wc" }), game({ id: "fw", round: 14, dateISO: "2027-01-30", time: "08:00", opponent: "Wynnum", venue: "Wynnum Park" }));
+      d.sessions.push({ id: "wc", title: "Wynnum Cup", kind: "carnival", recur: "once", dateISO: "2026-12-20", time: "08:00", endTime: "13:00", location: "Wynnum Park", availability: {} });
+      return d;
+    };
+    // The reply once went to the Wynnum Cup, and the fruit to its game against Bayside.
+    const ask = "That could be 2 things: Wynnum Cup, Sun 20 Dec 8am (ref session:wc@2026-12-20); Round 14 vs Wynnum, Sat 30 Jan 2027 8am (ref game:fw). Which one?";
+    const coach = await setup({ email: "coach@example.com", docs: { u8: doc() } });
+    for (const event of ["the Wynnum game", "Wynnum"]) {
+      const d = await coach.call("set_duty", { event, duty: "fruit", action: "assign", player: "Sam" });
+      expect(d.isError, event).toBe(true);
+      expect(d.text, event).toContain(ask);
+    }
+    expect(await duties(coach.store)).toEqual([]);
+    memberships.set("dad@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p2", playerName: "Mia T." }]);
+    const dad = await setup({ email: "dad@example.com", docs: { u8: doc() } });
+    const r = await dad.call("set_availability", out("Mia", "the Wynnum game"));
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain(ask);
+    expect(await written(dad.store, "u8")).toEqual([]);
+    // Named whole, it's the carnival.
+    expect((await dad.call("set_availability", out("Mia", "the Wynnum Cup"))).isError).toBe(false);
+    expect(await written(dad.store, "u8")).toEqual(["u8:wc@2026-12-20.p2"]);
+  });
+});
+
+describe("round 5: titles with a vs-word, both children's games that day, and a club's generic last word, end to end", () => {
+  const game = (g) => ({ homeAway: "H", status: "upcoming", us: null, them: null, goals: [], assists: [], fruit: "", gk: "", availability: {}, ...g });
+  const event = (s) => ({ kind: "event", recur: "once", time: "17:00", location: "Perry Park", availability: {}, ...s });
+  const written = async (store, slug) => { const d = await store.getData(slug); return [...d.fixtures.flatMap((f) => Object.keys(f.availability || {}).map((pid) => `${slug}:${f.id}.${pid}`)), ...d.sessions.flatMap((s) => Object.entries(s.availability || {}).flatMap(([occ, m]) => Object.keys(m || {}).map((pid) => `${slug}:${s.id}@${occ}.${pid}`)))]; };
+  const duties = async (store, slug = "u8") => (await store.getData(slug)).fixtures.flatMap((f) => ["fruit", "gk"].filter((k) => f[k]).map((k) => `${slug}:${f.id}.${k}=${f[k]}`));
+  const everything = async (store) => [...await written(store, "u8"), ...await duties(store), ...((await store.getData("u10")) ? [...await written(store, "u10"), ...await duties(store, "u10")] : [])];
+  const out = (player, ev) => ({ replies: [{ player, event: ev, status: "out", reason: "Away" }] });
+  const family = () => memberships.set("mum@example.com", [
+    { teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p1", playerName: "Sam S." },
+    { teamSlug: "u10", teamName: "U10 Red", role: "parent", playerId: "q2", playerName: "Ava K." }
+  ]);
+  // Round 11 on Sat 9 Jan: McKay against Bulls, McKain against Hawks.
+  const round11 = () => [game({ id: "f4", round: 11, side: "McKay", dateISO: "2027-01-09", time: "08:30", opponent: "Bulls", venue: "Perry Park – Field 1" }), game({ id: "f5", round: 11, side: "McKain", dateISO: "2027-01-09", time: "09:30", opponent: "Hawks", venue: "Perry Park – Field 2" })];
+  const u8With = (sessions, fixtures = []) => { const d = U8(); d.fixtures.push(...fixtures); d.sessions.push(...sessions); return d; };
+
+  it("a session whose title names a club the team plays asks between them, and writes nothing", async () => {
+    memberships.set("dad@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p2", playerName: "Mia T." }]);
+    // Each once wrote the reply to the session, as its whole title counted
+    // as who it's against.
+    for (const [doc, who, player, words, refs] of [
+      [u8With([event({ id: "gd", title: "Grading day v Hawks and Bulls", dateISO: "2027-01-05", time: "09:00" })], round11()), "mum@example.com", "Sam", "vs Bulls", ["session:gd@2027-01-05", "game:f4"]],
+      [u8With([event({ id: "rl", title: "Rovers v Lions viewing night", dateISO: "2026-12-11", time: "18:00", location: "Clubhouse" })]), "mum@example.com", "Sam", "vs Rovers", ["session:rl@2026-12-11", "game:f1"]],
+      [u8With([event({ id: "rl", title: "Rovers v Lions viewing night", dateISO: "2026-12-11", time: "18:00", location: "Clubhouse" })]), "dad@example.com", "Mia", "against Rovers", ["session:rl@2026-12-11", "game:f1"]],
+      [u8With([event({ id: "xb", title: "Christmas break-up: kids v parents at Lions Park", dateISO: "2026-12-17", location: "Lions Park" })]), "mum@example.com", "Sam", "vs Lions", ["session:xb@2026-12-17", "game:f2"]],
+      [u8With([event({ id: "jh", title: "Joint training with Hawks, playing small-sided games", kind: "training", dateISO: "2026-12-15" })], round11()), "mum@example.com", "Sam", "vs Hawks", ["session:jh@2026-12-15", "game:f5"]]
+    ]) {
+      const p = await setup({ email: who, docs: { u8: doc } });
+      const r = await p.call("set_availability", out(player, words));
+      expect(r.isError, words).toBe(true);
+      expect(r.text, words).toMatch(/^That could be 2 things: /);
+      for (const ref of refs) expect(r.text, words).toContain(`(ref ${ref})`);
+      expect(await written(p.store, "u8"), words).toEqual([]);
+    }
+    const mum = await setup({ docs: { u8: u8With([event({ id: "gd", title: "Grading day v Hawks and Bulls", dateISO: "2027-01-05", time: "09:00" })], round11()) } });
+    const read = await mum.call("get_event", { event: "vs Bulls" });
+    expect(read.isError).toBe(true);
+    expect(read.text).toContain("That could be 2 things: Grading day v Hawks and Bulls, Tue 5 Jan 2027 9am (ref session:gd@2027-01-05); Round 11, McKay vs Bulls, Sat 9 Jan 2027 8:30am (ref game:f4). Which one?");
+    // Said the other way round, with no game against them, it's still the event.
+    const xb = await setup({ docs: { u8: u8With([event({ id: "xb", title: "Christmas break-up: kids v parents at Lions Park", dateISO: "2026-12-17", location: "Lions Park" })]) } });
+    expect((await xb.call("set_availability", out("Sam", "parents vs kids"))).isError).toBe(false);
+    expect(await written(xb.store, "u8")).toEqual(["u8:xb@2026-12-17.p1"]);
+  });
+
+  it("both children at Perry Park on Saturday, just after Sam's kick-off: a duty asks which team", async () => {
+    // Sat 12 Dec 8:35am. Sam's game kicked off at 8:30; Ava's is at 10am.
+    // Each once asked only about Sam's game, which had begun, and never
+    // offered Ava's; the one choice sent back took the fruit for Sam's.
+    vi.setSystemTime(Date.parse("2026-12-11T22:35:00Z"));
+    family();
+    const u10 = (g) => { const d = U10(); Object.assign(d.fixtures[0], g); return d; };
+    for (const [g, words] of [[{ venue: "Perry Park – Field 2" }, "Sat Perry Park game"], [{ venue: "Perry Park – Field 2" }, "the Sat Perry Park game"], [{ opponent: "Rovers" }, "Sat Rovers game"]]) {
+      const mum = await setup({ docs: { u8: U8(), u10: u10(g) } });
+      for (const args of [{ event: words, duty: "fruit", action: "take" }, { event: words, duty: "fruit", action: "take", player: "Ava" }]) {
+        const r = await mum.call("set_duty", args);
+        expect(r.isError, JSON.stringify(args)).toBe(true);
+        expect(r.text, words).toContain("That matches on more than one team: U8 White: ");
+        expect(r.text, words).toContain("(ref game:f1)");
+        expect(r.text, words).toContain("U10 Red: Round 3 vs ");
+        expect(r.text, words).toContain("(ref game:g1)");
+      }
+      const read = await mum.call("get_event", { event: words });
+      expect(read.isError, words).toBe(true);
+      expect(read.text, words).toContain("(ref game:g1)");
+      expect(await everything(mum.store), words).toEqual([]);
+    }
+  });
+
+  it("both children at a ground called Perry, said only in part: asks which team", async () => {
+    // Thu 10 Dec: Sam's game on Saturday is at Perry Park, Ava's at Perry.
+    family();
+    const u10 = U10(); u10.fixtures[0].venue = "Perry";
+    const mum = await setup({ docs: { u8: U8(), u10 } });
+    const r = await mum.call("set_duty", { event: "Sat Perry game", duty: "fruit", action: "take" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("That matches on more than one team: U8 White: Round 9 vs Rovers, Sat 12 Dec 8:30am (ref game:f1); U10 Red: Round 3 vs Bulls, Sat 12 Dec 10am (ref game:g1).");
+    expect(await everything(mum.store)).toEqual([]);
+  });
+
+  it("both teams away on Sunday: \"Sun away game\" asks which team, and writes nothing", async () => {
+    // Sam's U8 also plays Sun Valley away in January; each once took Sam's
+    // Sunday game, without a word about Ava's.
+    family();
+    const u8 = u8With([], [game({ id: "f6", round: 13, dateISO: "2027-01-24", time: "08:00", opponent: "Sun Valley", venue: "Sun Valley Oval", homeAway: "A" }), game({ id: "sa", dateISO: "2026-12-13", time: "14:00", opponent: "Eagles", venue: "Eagles Park", homeAway: "A" })]);
+    const u10 = U10(); u10.fixtures.push(game({ id: "ga", round: 11, dateISO: "2026-12-13", time: "09:00", opponent: "Bulls", venue: "Bulls Oval", homeAway: "A" }));
+    const mum = await setup({ docs: { u8, u10 } });
+    for (const words of ["Sun away game", "the Sun away game", "Sun away"]) {
+      for (const tool of ["set_duty", "get_event"]) {
+        const r = await mum.call(tool, tool === "set_duty" ? { event: words, duty: "fruit", action: "take" } : { event: words });
+        expect(r.isError, `${tool} ${words}`).toBe(true);
+        expect(r.text, `${tool} ${words}`).toContain("That matches on more than one team: U8 White: vs Eagles, Sun 13 Dec 2pm (ref game:sa); U10 Red: Round 11 vs Bulls, Sun 13 Dec 9am (ref game:ga). Which team?");
+      }
+    }
+    expect(await everything(mum.store)).toEqual([]);
+    // With only Ava's team playing that Sunday, it's hers: Sam's Sun Valley
+    // game is a Saturday weeks away.
+    const u8b = u8With([], [game({ id: "f6", round: 13, dateISO: "2027-01-23", time: "08:00", opponent: "Sun Valley", venue: "Sun Valley Oval", homeAway: "A" })]);
+    const mum2 = await setup({ docs: { u8: u8b, u10 } });
+    expect((await mum2.call("set_duty", { event: "the Sun away game", duty: "fruit", action: "take" })).isError).toBe(false);
+    expect(await everything(mum2.store)).toEqual(["u10:ga.fruit=q2"]);
+  });
+
+  it("\"Sat Lions game\" for Lions FC asks, offering that game, and its ref writes", async () => {
+    // Mon 14 Dec, 6pm. A trade-off kept knowingly: a club's name without its
+    // generic last word isn't said whole ("the Sun Coast game" may be a club
+    // called Sun Coast, not Coast United that Sunday).
+    vi.setSystemTime(Date.parse("2026-12-14T08:00:00Z"));
+    const doc = () => { const d = U8(); d.fixtures.find((f) => f.id === "f2").opponent = "Lions FC"; return d; };
+    memberships.set("dad@example.com", [{ teamSlug: "u8", teamName: "U8 White", role: "parent", playerId: "p2", playerName: "Mia T." }]);
+    const dad = await setup({ email: "dad@example.com", docs: { u8: doc() } });
+    const r = await dad.call("set_availability", out("Mia", "the Sat Lions game"));
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("There's no game matching \"sat lions\" on the team's schedule. Do you mean ");
+    expect(r.text).toContain("(ref game:f2)?");
+    expect(await written(dad.store, "u8")).toEqual([]);
+    expect((await dad.call("set_availability", out("Mia", "game:f2"))).isError).toBe(false);
+    expect(await written(dad.store, "u8")).toContain("u8:f2.p2");
+    // Said whole, it's written straight away.
+    const coach = await setup({ email: "coach@example.com", docs: { u8: doc() } });
+    expect((await coach.call("set_duty", { event: "Sat Lions FC game", duty: "fruit", action: "assign", player: "Sam" })).isError).toBe(false);
+    expect(await duties(coach.store)).toEqual(["u8:f2.fruit=p1"]);
   });
 });
