@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
-import { CLUB_THEMES, DEFAULT_THEME, teamClubKey, teamColour, themeCss, themeTokens, contrast, themeKey, pageThemeCss, rememberClub, THEME_COOKIE } from "@/lib/clubTheme";
+import { CLUB_THEMES, DEFAULT_THEME, teamClubKey, teamColour, themeCss, themeTokens, contrast, themeKey, pageThemeCss, rememberClub, THEME_COOKIE, adminClubKey, adminThemeCss } from "@/lib/clubTheme";
 import { signInSite } from "@/lib/signInSite";
 import { CLUB_DIRECTORY } from "@/lib/clubDirectory";
 
@@ -65,5 +65,35 @@ describe("club colours around the dashboard", () => {
   it("a club's own sign-in card is in its colours", () => {
     const site = signInSite({ host: "olympicfc.footballmgr.au", env: {} });
     expect(site.club.colour).toBe(CLUB_THEMES["olympic-fc"]);
+  });
+});
+
+describe("club admin's own club", () => {
+  const teams = [
+    { slug: "a", team: { name: "U9 Tigers", club: "eastern-suburbs" } },
+    { slug: "b", team: { name: "U10 Tigers", club: "eastern-suburbs" } },
+    { slug: "c", team: { name: "Lions FC U8 Orange" } },
+    { slug: "d", team: { name: "Under 7", club: "Nowhere FC" } }
+  ];
+  it("is the club of the teams they have a role of their own on", () => {
+    const memberships = [
+      { teamSlug: "a", role: "viewer", club: true }, { teamSlug: "b", role: "viewer", club: true },
+      { teamSlug: "c", role: "coach" }
+    ];
+    expect(adminClubKey(memberships, teams)).toBe("lions-fc");
+  });
+  it("else the club most of the site's teams belong to", () => {
+    const memberships = teams.map((t) => ({ teamSlug: t.slug, role: "viewer", club: true }));
+    expect(adminClubKey(memberships, teams)).toBe("eastern-suburbs");
+    expect(adminClubKey([], teams)).toBe("eastern-suburbs");
+  });
+  it("none when no team names a club with colours", () => {
+    expect(adminClubKey([], [{ slug: "d", team: { name: "Under 7", club: "Nowhere FC" } }])).toBe(null);
+    expect(adminClubKey([], [])).toBe(null);
+  });
+  it("its stylesheet is written even for Olympic, over the cookie's; nothing for no club", () => {
+    expect(adminThemeCss("olympic-fc")).toContain(`--pitch:${CLUB_THEMES["olympic-fc"]};`);
+    expect(adminThemeCss("rochedale-rovers")).toContain(`--pitch:${CLUB_THEMES["rochedale-rovers"]};`);
+    expect(adminThemeCss(null)).toBe("");
   });
 });

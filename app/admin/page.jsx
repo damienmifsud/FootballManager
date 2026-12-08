@@ -48,6 +48,15 @@ export default async function AdminPage() {
     );
   }
 
+  // In the colours of the admin's own club (lib/clubTheme.js adminClubKey),
+  // over the club_theme cookie's: the club of the teams they have a role of
+  // their own on, else the club most of the site's teams belong to.
+  const { adminClubFor } = await import("@/lib/adminClub");
+  const { adminThemeCss } = await import("@/lib/clubTheme");
+  const css = adminThemeCss(await adminClubFor(email));
   const AccessManager = (await import("@/components/AccessManager")).default;
-  return <AccessManager adminEmail={email} scope={superAdmin ? "super" : "club"} />;
+  return (<>
+    {css && <style>{css}</style>}
+    <AccessManager adminEmail={email} scope={superAdmin ? "super" : "club"} />
+  </>);
 }
