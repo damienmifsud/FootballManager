@@ -622,11 +622,18 @@ login can't do on the site. A parent can answer only for their own child.
 arrive-by, venue, kit, result, duties, who's in), duties, the squad, season stats, the
 team overview and the team's documents. Changes: replies (in or out, with a reason) and
 duties (taking or handing back fruit and jersey washing; coaches also assign duties and
-goalkeeper). A coach can also rate players and write their private note, pick who is in a
+goalkeeper). A coach can also add a game, change or cancel one (a game from the league's
+draw keeps the draw's day, time, opponent and venue), record a result with scorers,
+assists and a report, add a player or change a name, number or position, change the
+division or WhatsApp link, rate players and write their private note, pick who is in a
 competition's squad, change team settings (what parents see, the match format, the season,
-the usual kit), set the league page's draw link and fetch the fixtures again. Adding or
-changing games, training and players, lineups and match day, and club admin are still done
-on the site.
+the usual kit), set the league page's draw link and fetch the fixtures again. Deleting a
+game, training or player, changing anyone's email, training sessions, lineups and match
+day, and club admin are still done on the site.
+
+These changes save the team's whole record, as the dashboard does, with its save number:
+a dashboard page opened before the assistant's change can't then undo it. Its next save
+is refused, the page reloads with the change, and the coach makes theirs again.
 
 Nothing is changed straight from what you say: the assistant first says the change back
 to you (the child, and the game or event with its day and time) and saves it only once

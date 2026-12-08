@@ -5747,7 +5747,7 @@ function ResetSheet({ data, persist, close }) {
   return (<>
     <SheetHead title="Start fresh?" close={close} />
     <div className="note" style={{ marginBottom: 16 }}>This wipes all players, fixtures, training and duties for everyone using this dashboard and gives you an empty team to set up. This can't be undone.</div>
-    <button className="btn danger" onClick={() => { persist({ team: { ...data.team, name: "Your Team Name" }, players: [], fixtures: [], sessions: [], isSample: false }); close(); }}>Yes, clear everything</button>
+    <button className="btn danger" onClick={() => { persist({ ...(Number.isInteger(data._rev) ? { _rev: data._rev } : {}), team: { ...data.team, name: "Your Team Name" }, players: [], fixtures: [], sessions: [], isSample: false }); close(); }}>Yes, clear everything</button>
     <button className="btn ghost" style={{ marginTop: 8 }} onClick={close}>Cancel</button>
   </>);
 }
