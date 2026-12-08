@@ -404,7 +404,7 @@ describe("TeamWizard — creating a team", () => {
       ]
     });
     expect(body.features).toEqual({ fruitDuty: false, jerseyDuty: true, gkDuty: true, focus: true, suggest: false, sessionPlans: false, unityTrophy: false });
-    expect(body.parentsSee).toEqual({ planBeforeKickoff: true, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false });
+    expect(body.parentsSee).toEqual({ planBeforeKickoff: true, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false, unityTrophy: false });
     expect(body.suggestCoaches).toEqual([]);
     expect(body.players.map((p) => p.name)).toEqual(["Spencer", "Levi"]);
     expect("slug" in body).toBe(false);

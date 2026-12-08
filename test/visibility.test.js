@@ -669,4 +669,17 @@ describe("redactForViewer — the Unity Trophy", () => {
     }
     expect(redactForViewer(data(), { role: "coach", todayISO: TODAY }).unity).toEqual(UNITY);
   });
+
+  it("with the coach's switch on (and the trophy on for the team) they get the games, without the set pairings", () => {
+    const wishes = [{ who: "p1", with: ["p2"], not: [] }];
+    const seen = (team) => ({ ...data(), team: { name: "A", ...team }, unity: { days: [{ ...UNITY.days[0], wishes }] } });
+    for (const role of NON_COACH) {
+      const src = seen({ features: { unityTrophy: true }, parentsSee: { unityTrophy: true } });
+      expect(redactForViewer(src, { role, playerIds: ["p1"], todayISO: TODAY }).unity).toEqual(UNITY);
+      expect(src.unity.days[0].wishes).toEqual(wishes);
+      // The parents' switch alone is not enough: the team has to use the trophy.
+      expect("unity" in redactForViewer(seen({ parentsSee: { unityTrophy: true } }), { role, todayISO: TODAY })).toBe(false);
+      expect("unity" in redactForViewer(seen({ features: { unityTrophy: true } }), { role, todayISO: TODAY })).toBe(false);
+    }
+  });
 });

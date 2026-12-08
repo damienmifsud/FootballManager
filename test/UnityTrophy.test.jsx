@@ -313,4 +313,40 @@ describe("the card on a training", () => {
     await openTraining("Training", "Who's training?");
     expect(card()).toBeNull();
   });
+  it("a parent sees it once the coach lets them and there are games, to look at only", async () => {
+    const day = { ...PLAYED(), id: "u" + todayISO.replace(/-/g, "") + "-aaaaa", dateISO: todayISO, sessionId: "s1", wishes: [{ who: "k1", with: ["k2"], not: ["k3"] }] };
+    const seen = { ...dash(), unity: { days: [day] } };
+    seen.team.parentsSee = { unityTrophy: true };
+    // Switched on for parents, but nothing made yet: no card.
+    await load({ ...seen, unity: { days: [] } }, false);
+    await openTraining("Training", "Who's training?");
+    expect(card()).toBeNull();
+    cleanup();
+    await load(seen, false);
+    await openTraining("Training", "Who's training?");
+    fireEvent.click(card());
+    expect(await screen.findByText("Round 2")).toBeTruthy();
+    // The result is said in words; there is nothing to tap, change or delete.
+    expect(screen.getByText("Blue won")).toBeTruthy();
+    expect(screen.getByText("No result yet")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Result of game 1" })).toBeNull();
+    expect(screen.queryByText("Changes")).toBeNull();
+    expect(screen.queryByText("Set pairings")).toBeNull();
+    expect(screen.queryByText("Delete this session")).toBeNull();
+    expect(screen.queryByText("Bring in results from the old Unity Trophy page")).toBeNull();
+    expect(screen.queryByRole("button", { name: /bib, now/ })).toBeNull();
+    tab("Leaderboard");
+    expect(screen.getByRole("button", { name: /Copy the results/ })).toBeTruthy();
+    tab("Rules");
+    expect(screen.getByText("Only coaches make the teams and enter the results.")).toBeTruthy();
+    expect(posts()).toEqual([]);
+  });
+  it("a parent's training without games opens on the leaderboard and offers no set-up", () => {
+    render(<UnityTrophy readOnly data={makeData({ unity: { days: [PLAYED()] } })} sessionId="tue" occ={OCC} named={{}} patchLocal={() => {}} showToast={toast} close={closed} />);
+    expect(screen.getByRole("tab", { name: "Leaderboard" }).getAttribute("aria-selected")).toBe("true");
+    tab("Games");
+    expect(screen.getByText("No games at this training")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Make the teams" })).toBeNull();
+    expect(screen.getByText("Other sessions")).toBeTruthy();
+  });
 });

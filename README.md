@@ -2014,10 +2014,19 @@ admin; it saves nothing).
 The club's in-house small-sided games, run from the coach's phone at training: teams
 that change every round, a result per game, and each player earning their own points
 (win 3, draw 1, loss 0). It is off until **Unity Trophy** is switched on for a team:
-Club admin → the team → **Edit** → **Extras** → **Duties and features**. Only coaches
-see any of it: a parent's or player's browser is never sent the games, the results or
-the leaderboard (`lib/visibility.js` takes `unity` off the document for anyone who is
-not a coach, and `/api/unity` answers 403 to them).
+Club admin → the team → **Edit** → **Extras** → **Duties and features**.
+
+**Who sees it.** Coaches, to begin with: a parent's or player's browser is not sent the
+games, the results or the leaderboard (`lib/visibility.js` takes `unity` off the
+document for anyone who is not a coach). A coach can let them look: **Team settings** →
+**Parents can see** → **At training** → **The Unity Trophy's games and leaderboard**
+(`team.parentsSee.unityTrophy`, off by default, offered only while the team uses the
+trophy; a club admin has the same switch under *What parents see*). With it on, a
+training shows parents and players the Unity Trophy card once any games have been made,
+and it opens the same three tabs to look at only: the teams and each game's result in
+words, the leaderboards, the rules. Nothing there can be changed, set pairings are not
+sent, and `/api/unity` still answers 403 to anyone who is not a coach. Switching it off
+takes it away again at their next load.
 
 **What a coach does.** On a training, the **Unity Trophy** card sits under the session
 plan and opens the trophy for that training, full screen, with three tabs:
@@ -2144,8 +2153,9 @@ nothing a parent would not see, and clearing the field removes it. Decide with t
 family before adding one.
 
 The Unity Trophy (see "The Unity Trophy on a training") keeps each child's points from
-the club's in-house games. Only coaches are sent them; parents and players are not
-shown the games or the leaderboard.
+the club's in-house games. Only coaches are sent them, unless the team's coach switches
+on *The Unity Trophy's games and leaderboard* under *Parents can see*: then the team's
+parents and players see every player's first name and points.
 
 A session plan (see "Session plans on a training") holds no child's details: it is
 coaching material. Nothing about a child is stored with a plan. When a coach asks the

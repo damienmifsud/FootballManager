@@ -26,7 +26,7 @@ import { ensurePdfjs } from "@/lib/pdfjs";
 import { parsePlayerImport, mergeImportedPlayers, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
 import { parseScheduleImport, onlyGroups, mergeSchedule, scheduleTemplate, stampImport, importBatches, removeImport } from "@/lib/scheduleImport";
 import { planResults, applyResults } from "@/lib/resultsImport";
-import { teamFeatures, teamParentsSee, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, teamRules, ruleLabel, canSuggest, teamSeason, sanitizeSeason, seasonLabel, seasonYears, seasonMonths, sanitizeStrip, sanitizeKit, gameKit, teamKits, kitLabel, getStaff, STAFF_MAX } from "@/lib/teamSetup";
+import { teamFeatures, teamParentsSee, PARENTS_SEE_LABELS, parentsSeeGroups, parentsSeeUnity, teamRules, ruleLabel, canSuggest, teamSeason, sanitizeSeason, seasonLabel, seasonYears, seasonMonths, sanitizeStrip, sanitizeKit, gameKit, teamKits, kitLabel, getStaff, STAFF_MAX } from "@/lib/teamSetup";
 import { seasonICS } from "@/lib/ics";
 // Competitions (a team's draws beyond its season): labels, list order and
 // what counts toward the season. On a line of its own so the long import
@@ -51,6 +51,7 @@ import { signOut } from "next-auth/react";
 import { tabSaves } from "@/lib/tabSaves";
 import SessionPlan, { SessionPlanCard, SessionPlansSheet, SESSION_PLAN_CSS } from "@/components/SessionPlan";
 import UnityTrophy, { UnityCard, UNITY_CSS } from "@/components/UnityTrophy";
+import { unityDays } from "@/lib/unity";
 
 /* ============================================================
    STORAGE
@@ -1690,8 +1691,8 @@ export default function App({ view } = {}) {
         (() => {
           const up = modal.payload || {};
           const training = (data.sessions || []).find((x) => x.id === up.sessionId);
-          return isCoach && training && teamFeatures(data.team).unityTrophy
-            ? <UnityTrophy data={data} sessionId={up.sessionId} occ={up.occ} named={pageNamed} patchLocal={patchLocal} showToast={showToast}
+          return training && (isCoach ? teamFeatures(data.team).unityTrophy : parentsSeeUnity(data.team))
+            ? <UnityTrophy readOnly={!isCoach} parentsSee={parentsSeeUnity(data.team)} data={data} sessionId={up.sessionId} occ={up.occ} named={pageNamed} patchLocal={patchLocal} showToast={showToast}
                 close={() => setModal({ type: "session", payload: training, occ: up.occ })} />
             : null;
         })()
@@ -3806,7 +3807,7 @@ function ParentsSeeCard({ team, patchLocal, queueFor }) {
   return (
     <div className="card">
       <div className="label" style={{ marginBottom: 4 }}>Parents can see</div>
-      {PARENTS_SEE_GROUPS.map((g) => (
+      {parentsSeeGroups(team.features).map((g) => (
         <div key={g.title} style={{ marginTop: 10 }}>
           <div className="note" style={{ fontWeight: 700, color: "var(--ink)" }}>{g.title}</div>
           {g.keys.map((k) => (
@@ -5857,9 +5858,11 @@ function SessionSheet({ data, persist, patchLocal, showToast, payload, occ, isCo
       <SessionPlanCard {...{ data, s, occ: showISO, named, setModal, patchLocal, showToast }} />
     )}
 
-    {/* The Unity Trophy (coach only), on the same kind of training. */}
-    {isCoach && showISO && !carnival && (s.kind || "training") === "training" && teamFeatures(data.team).unityTrophy && (
-      <UnityCard {...{ data, s, occ: showISO, setModal }} />
+    {/* The Unity Trophy, on the same kind of training: the coach's, and to look
+        at for parents and players once the coach has switched that on and
+        there are games to show. */}
+    {showISO && !carnival && (s.kind || "training") === "training" && (isCoach ? teamFeatures(data.team).unityTrophy : parentsSeeUnity(data.team) && unityDays(data).length > 0) && (
+      <UnityCard {...{ data, s, occ: showISO, setModal, readOnly: !isCoach }} />
     )}
 
     {showISO && aplayers.length > 0 && (

@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
   DEFAULT_FEATURES, teamFeatures, sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo,
   STAFF_MAX, staffError, getStaff, applyRuleChanges, MAX_RULES,
-  DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, teamParentsSee, sanitizeParentsSee,
+  DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, teamParentsSee, parentsSeeGroups, parentsSeeUnity, sanitizeParentsSee,
   BUILTIN_RULES, DEFAULT_RULES, teamRules, sanitizeRules,
   sanitizeCoachFields, formationFits, sanitizeMatchFormat,
   sanitizeSeason, teamSeason, seasonLabel, seasonYears, seasonMonths, SEASON_YEAR
@@ -185,27 +185,27 @@ describe("sanitizeTrainingSessions", () => {
 
 describe("parents see", () => {
   it("defaults: live score and lineup on, plan and minutes off", () => {
-    expect(DEFAULT_PARENTS_SEE).toEqual({ planBeforeKickoff: false, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false });
+    expect(DEFAULT_PARENTS_SEE).toEqual({ planBeforeKickoff: false, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false, unityTrophy: false });
     expect(teamParentsSee(undefined)).toEqual(DEFAULT_PARENTS_SEE);
     expect(teamParentsSee({})).toEqual(DEFAULT_PARENTS_SEE);
   });
 
   it("merges saved flags over the defaults", () => {
     expect(teamParentsSee({ parentsSee: { planBeforeKickoff: true, liveScore: false } }))
-      .toEqual({ planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false });
+      .toEqual({ planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false, unityTrophy: false });
   });
 
   it("has a sentence-case label for every key, grouped in game order", () => {
     expect(Object.keys(PARENTS_SEE_LABELS).sort()).toEqual(Object.keys(DEFAULT_PARENTS_SEE).sort());
     expect(PARENTS_SEE_LABELS.planBeforeKickoff).toBe("Lineup and sub plan before kick-off");
     expect(PARENTS_SEE_LABELS.everyoneMinutes).toBe("Everyone's minutes after the game");
-    expect(PARENTS_SEE_GROUPS.map((g) => g.title)).toEqual(["Before kick-off", "During the game", "After the game"]);
+    expect(PARENTS_SEE_GROUPS.map((g) => g.title)).toEqual(["Before kick-off", "During the game", "After the game", "At training"]);
     expect(PARENTS_SEE_GROUPS.flatMap((g) => g.keys).sort()).toEqual(Object.keys(DEFAULT_PARENTS_SEE).sort());
   });
 
   it("sanitizeParentsSee coerces to booleans and drops unknown keys", () => {
     const out = sanitizeParentsSee({ planBeforeKickoff: 1, liveScore: "", ownChildMinutes: "yes", hack: true });
-    expect(out).toEqual({ planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: true, everyoneMinutes: false });
+    expect(out).toEqual({ planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: true, everyoneMinutes: false, unityTrophy: false });
     expect(out).not.toHaveProperty("hack");
   });
 
@@ -693,5 +693,19 @@ describe("a team's club and the colours of its two kits", () => {
     expect(kitLabel(gameKit({ strip: "Red" }, { strip: "Blue" }))).toBe("Blue kit");
     expect(kitLabel(gameKit({ strip: "Red", kit: { home: "sky" } }, {}))).toBe("Sky blue kit");
     expect(kitLabel(null)).toBe("");
+  });
+});
+
+describe("parents see: the Unity Trophy", () => {
+  it("the switch is offered only to a team that uses the trophy", () => {
+    expect(parentsSeeGroups({}).flatMap((g) => g.keys)).not.toContain("unityTrophy");
+    expect(parentsSeeGroups({}).map((g) => g.title)).toEqual(["Before kick-off", "During the game", "After the game"]);
+    expect(parentsSeeGroups({ unityTrophy: true }).at(-1)).toEqual({ title: "At training", keys: ["unityTrophy"] });
+  });
+  it("parents see it only with the trophy on for the team and the coach's switch on", () => {
+    expect(parentsSeeUnity({ features: { unityTrophy: true }, parentsSee: { unityTrophy: true } })).toBe(true);
+    expect(parentsSeeUnity({ features: { unityTrophy: true } })).toBe(false);
+    expect(parentsSeeUnity({ parentsSee: { unityTrophy: true } })).toBe(false);
+    expect(parentsSeeUnity(undefined)).toBe(false);
   });
 });

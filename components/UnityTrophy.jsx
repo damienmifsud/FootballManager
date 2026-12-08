@@ -42,6 +42,7 @@ export const UNITY_CSS = `
 .ut-big.sm{font-size:24px}
 .ut-big small{font-family:'DM Sans',system-ui,sans-serif;font-size:13px;font-weight:700;color:var(--muted);text-transform:none}
 .ut-sub{font-size:13px;color:var(--muted);line-height:1.45;margin-top:6px}
+.ut-said{margin-top:12px;font-weight:700;color:var(--ink)}
 .ut-pips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .ut-pip{position:relative;width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--muted);font-family:'Anton',sans-serif;font-size:17px;cursor:pointer;padding:0;transition:background .18s,color .18s}
 .ut-pip.done{background:var(--green-tint);border-color:var(--green-tint);color:var(--green-strong)}
@@ -156,11 +157,11 @@ export const UNITY_CSS = `
 
 // ---- the card on a training -------------------------------------------------
 // One slot in the duties-card pattern, as the Session plan card is built.
-export function UnityCard({ data, s, occ, setModal }) {
+export function UnityCard({ data, s, occ, setModal, readOnly }) {
   const day = dayFor(data, s.id, occ);
   const labels = useMemo(() => kidLabels(data.players), [data.players]);
   const open = () => setModal({ type: "unity", payload: { sessionId: s.id, occ } });
-  let val = "No games yet", meta = "Tick who's here and make the teams.";
+  let val = readOnly ? "No games at this training" : "No games yet", meta = readOnly ? "See the leaderboard so far." : "Tick who's here and make the teams.";
   if (day) {
     const R = day.rounds.length, done = day.rounds.filter((_, r) => roundStatus(day, r) === "done").length;
     val = `${done} of ${plural(R, "round")} played`;
@@ -231,7 +232,9 @@ const PtCell = ({ v }) => (v === undefined ? <td /> : v === null ? <td><span cla
   : <td><span className={`ut-pt ${v === 3 ? "w" : v === 1 ? "d" : "l"}`}>{v}</span></td>);
 
 // ---- the screen ---------------------------------------------------------------
-export default function UnityTrophy({ data, sessionId, occ, named, patchLocal, showToast, close }) {
+// readOnly: a parent or player looking (nothing can be changed, and nothing is
+// sent). parentsSee: whether the coach has switched that on, for the Rules.
+export default function UnityTrophy({ data, sessionId, occ, named, patchLocal, showToast, close, readOnly = false, parentsSee = false }) {
   const training = (data.sessions || []).find((x) => x.id === sessionId);
   const days = useMemo(() => unityDays(data), [data.unity]); // eslint-disable-line react-hooks/exhaustive-deps
   const labels = useMemo(() => kidLabels(data.players), [data.players]);
@@ -240,7 +243,7 @@ export default function UnityTrophy({ data, sessionId, occ, named, patchLocal, s
   const squad = useMemo(() => (data.players || []).filter((p) => p && p.id != null && activeOn(p, occ)).sort((a, b) => String(labels[a.id]).localeCompare(String(labels[b.id]), undefined, { sensitivity: "base" })), [data.players, occ, labels]);
   const own = dayFor(data, sessionId, occ);
 
-  const [tab, setTab] = useState("games");
+  const [tab, setTab] = useState(readOnly && !own ? "board" : "games");
   const [pick, setPick] = useState(null);       // another day being looked at
   const [round, setRound] = useState(null);     // the round shown, null: the first without all its results
   const [sheet, setSheet] = useState(null);
@@ -415,12 +418,13 @@ export default function UnityTrophy({ data, sessionId, occ, named, patchLocal, s
             </button>
           );
         })}
-        <div className="ut-links"><button type="button" className="ut-link quiet" onClick={() => setSheet({ type: "import", text: "", map: null })}>Bring in results from the old Unity Trophy page</button></div>
+        {!readOnly && <div className="ut-links"><button type="button" className="ut-link quiet" onClick={() => setSheet({ type: "import", text: "", map: null })}>Bring in results from the old Unity Trophy page</button></div>}
       </div>
     );
   };
 
   const setupView = () => {
+    if (readOnly) return (<><div className="card"><div className="label">{niceDate(occ)}</div><div className="ut-big sm">No games at this training</div><div className="ut-sub">The teams show here once the coach has made them.</div></div>{earlierCard()}</>);
     if (!squad.length) return (<><div className="card"><div className="ut-big sm">No players yet</div><div className="ut-sub">Add the squad on the Squad tab, then come back to set up the games.</div></div>{earlierCard()}</>);
     const label = enough ? layoutLabel(sizes) : "";
     const uneven = sizes.some((x) => x % 2 === 1);
@@ -481,7 +485,7 @@ export default function UnityTrophy({ data, sessionId, occ, named, patchLocal, s
     return (
       <div className="ut-side">
         <div className="ut-shead">
-          <BibButton g={g} colour={colour} onPick={() => setSheet({ type: "bib", ctx: "day", g, side })} />
+          {readOnly ? <Bib colour={colour} /> : <BibButton g={g} colour={colour} onPick={() => setSheet({ type: "bib", ctx: "day", g, side })} />}
           {pts !== null && <span className={`ut-pts ${pts === 3 ? "w" : pts === 1 ? "d" : "l"}`} aria-label={`${plural(pts, "point")} each`}>{pts ? `+${pts}` : "0"}</span>}
         </div>
         <ul>{[...(list || [])].sort(byName).map((id) => <li key={id}>{day.nums?.[id] ? <span className="ut-num">{day.nums[id]}</span> : null}<span>{nameOf(id)}</span></li>)}</ul>
@@ -520,13 +524,13 @@ export default function UnityTrophy({ data, sessionId, occ, named, patchLocal, s
           <div className="card ut-game" key={g}>
             <div className="ut-ghead"><span className="label">Game {g + 1}</span><span className="ut-gsize">{size(gm)}</span></div>
             <div className="ut-sides">{sideView(g, "a", gm.a, res)}{sideView(g, "b", gm.b, res)}</div>
-            <div className="ut-res" role="group" aria-label={`Result of game ${g + 1}`}>
+            {readOnly ? <div className="ut-sub ut-said">{res === "D" ? "Draw" : res ? `${BIBS[res === "A" ? ka : kb]} won` : "No result yet"}</div> : <div className="ut-res" role="group" aria-label={`Result of game ${g + 1}`}>
               {[["A", `${BIBS[ka]} win`, ka], ["D", "Draw", ""], ["B", `${BIBS[kb]} win`, kb]].map(([val, text, c]) => (
                 <button type="button" key={val} className={`ut-rbtn${c ? ` c-${c}` : " d"}${res === val ? " on" : ""}`} aria-pressed={res === val} onClick={() => setResult(g, val)}>
                   {c && <span className={`ut-dot c-${c}`} />}{text}
                 </button>
               ))}
-            </div>
+            </div>}
           </div>
         );
       })}
@@ -536,21 +540,21 @@ export default function UnityTrophy({ data, sessionId, occ, named, patchLocal, s
           ? <button type="button" className={"btn" + (done ? "" : " ghost")} onClick={() => goRound(r + 1)}>Round {r + 2}<ChevronRight size={18} /></button>
           : <button type="button" className={"btn" + (done ? "" : " ghost")} onClick={() => { setTab("board"); setLb("day"); setLbDay(day.id); toTop(); }}><Trophy size={18} />Leaderboard</button>}
       </div>
-      {day.wishes?.length > 0 && (
+      {!readOnly && day.wishes?.length > 0 && (
         <div className="card">
           <div className="ut-head"><span className="label">Set pairings</span><span className="ut-count">This session</span></div>
           {day.wishes.map((w, i) => <div className="ut-body" key={i}>{pairingText(w, nameOf)}</div>)}
           <div className="ut-sub">{missed.length ? `Not kept in round${missed.length > 1 ? "s" : ""} ${joinAll(missed.map(String))}, with the players who were there.` : "Kept in every round. Rounds drawn again keep them too."}</div>
         </div>
       )}
-      <div className="card">
+      {!readOnly && <div className="card">
         <div className="label">Changes</div>
         {first < R && <button type="button" className="ut-act" disabled={busy} onClick={openPlayers}><i><Users size={18} /></i><span><b>Change who's playing</b><small>A late arrival, or someone heading home. Played rounds stay as they are.</small></span><ChevronRight size={18} /></button>}
         {status[r] === "todo" && <button type="button" className="ut-act" disabled={busy} onClick={reshuffle}><i><Shuffle size={18} /></i><span><b>Reshuffle round {r + 1}</b><small>Draw this round's teams again.{day.mode === "deck" ? " It will no longer follow the deck table." : ""}</small></span><ChevronRight size={18} /></button>}
         {R < MAX_ROUNDS && <button type="button" className="ut-act" disabled={busy} onClick={addRound}><i><Plus size={18} /></i><span><b>Add a round</b><small>One more mixed round at the end.</small></span><ChevronRight size={18} /></button>}
         {R > 1 && status[R - 1] === "todo" && <button type="button" className="ut-act" disabled={busy} onClick={removeLast}><i><Minus size={18} /></i><span><b>Remove round {R}</b><small>It has no result. For a session that stops early.</small></span><ChevronRight size={18} /></button>}
         <div className="ut-links"><button type="button" className="ut-link danger" disabled={busy} onClick={del}>{armed ? "Tap again to delete it and its results" : "Delete this session"}</button></div>
-      </div>
+      </div>}
       {earlierCard()}
     </>);
   };
@@ -620,10 +624,12 @@ export default function UnityTrophy({ data, sessionId, occ, named, patchLocal, s
       <li>Each round takes the teams that repeat the fewest team-mates and opponents, and keeps players moving between pitches.</li>
       <li>Rounds played on earlier days are remembered, so each new session favours kids who haven't been team-mates yet.</li>
       <li>With an odd number, one game has an extra player on one side. That side is shared around.</li>
-      <li>Each game keeps its two bib colours for the whole session. Tap a colour to change it. A player who stays in the same game keeps the same bib where the draw allows.</li>
+      <li>Each game keeps its two bib colours for the whole session.{readOnly ? "" : " Tap a colour to change it."} A player who stays in the same game keeps the same bib where the draw allows.</li>
       <li>With exactly 12, 16 or 24 players you can use the deck's fixture table instead.</li>
       <li>Level on points means level on the leaderboard. The deck names no tie-breaker, so none is applied.</li>
-      <li>Only coaches see any of this. Parents and players are not shown the games or the leaderboard.</li></ul></div>
+      <li>{readOnly ? "Only coaches make the teams and enter the results."
+        : parentsSee ? "Parents and players can see the games and the leaderboard, and can't change them. A coach can switch that off in Team settings, under Parents can see."
+        : "Only coaches see any of this. A coach can let parents and players see the games and the leaderboard in Team settings, under Parents can see."}</li></ul></div>
   </>);
 
   // ---- sheets ----

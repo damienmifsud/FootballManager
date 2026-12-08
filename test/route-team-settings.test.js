@@ -212,7 +212,7 @@ describe("POST /api/team-settings — parentsSee", () => {
       body: { parentsSee: { planBeforeKickoff: "yes", liveScore: 0, ownChildMinutes: 1, secretKey: true } }
     }));
     expect(res.status).toBe(200);
-    const expected = { planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: true, everyoneMinutes: false };
+    const expected = { planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: true, everyoneMinutes: false, unityTrophy: false };
     const [slug, saved] = setData.mock.calls[0];
     expect(slug).toBe("a");
     expect(saved.team.parentsSee).toEqual(expected);
@@ -235,7 +235,7 @@ describe("POST /api/team-settings — parentsSee", () => {
     const { POST } = await loadRoute({ authOn: true });
     const res = await POST(fakeRequest({ body: { parentsSee: { everyoneMinutes: true } } }));
     expect(res.status).toBe(200);
-    const expected = { planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: false, everyoneMinutes: true };
+    const expected = { planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: false, everyoneMinutes: true, unityTrophy: false };
     expect(setData.mock.calls[0][1].team.parentsSee).toEqual(expected);
     // The answer has every switch, as stored.
     expect((await res.json()).team).toEqual({ parentsSee: expected });
@@ -247,7 +247,7 @@ describe("POST /api/team-settings — parentsSee", () => {
     const res = await POST(fakeRequest({ body: { parentsSee: "everything" } }));
     expect(res.status).toBe(200);
     expect(setData.mock.calls[0][1].team.parentsSee).toEqual({
-      planBeforeKickoff: false, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false
+      planBeforeKickoff: false, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false, unityTrophy: false
     });
   });
 });
@@ -485,7 +485,7 @@ describe("POST /api/team-settings — narrow write", () => {
     expect(res.status).toBe(200);
     const saved = setData.mock.calls[0][1];
     // The setting went through...
-    expect(saved.team.parentsSee).toEqual({ planBeforeKickoff: true, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false });
+    expect(saved.team.parentsSee).toEqual({ planBeforeKickoff: true, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false, unityTrophy: false });
     // ...and the late RSVP is still there, unchanged, alongside the earlier one.
     expect(saved.fixtures[0].availability.p2).toEqual(rsvp);
     expect(saved.fixtures[0].availability.p1).toEqual({ status: "in", by: "coach@a.com", at: 1 });

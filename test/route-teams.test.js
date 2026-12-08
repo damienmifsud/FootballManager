@@ -938,7 +938,7 @@ describe("PATCH — the name and age group the team shows", () => {
 });
 
 describe("parentsSee — what parents see of match day", () => {
-  const DEFAULTS = { planBeforeKickoff: false, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false };
+  const DEFAULTS = { planBeforeKickoff: false, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false, unityTrophy: false };
 
   it("POST without parentsSee seeds the defaults into the starter doc", async () => {
     const { POST } = await asAdmin();
@@ -973,7 +973,7 @@ describe("parentsSee — what parents see of match day", () => {
     const [slug, doc] = setData.mock.calls[0];
     expect(slug).toBe("wiz-b");
     // The live score a coach switched off stays off: it wasn't sent.
-    expect(doc.team.parentsSee).toEqual({ ...DEFAULTS, liveScore: false, ownChildMinutes: true, everyoneMinutes: true });
+    expect(doc.team.parentsSee).toEqual({ ...DEFAULTS, liveScore: false, ownChildMinutes: true, everyoneMinutes: true, unityTrophy: false });
     // Untouched team keys and the rest of the document survive the write.
     expect(doc.team).toMatchObject({ name: "Wiz B", coachPin: "9", division: "K1", features: { gkDuty: false } });
     expect(doc.players).toEqual([{ id: "p1" }]);

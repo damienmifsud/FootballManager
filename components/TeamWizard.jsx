@@ -31,7 +31,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from "react";
 import { Plus, RefreshCw, X, Check, ExternalLink, ChevronLeft, ChevronRight, AlertTriangle } from "lucide-react";
 import { parsePlayerImport, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
-import { DEFAULT_FEATURES, FEATURE_LABELS, DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, STAFF_ROLES, STAFF_MAX, seasonLabel, teamKits, sanitizeKit, SEASON_YEAR } from "@/lib/teamSetup";
+import { DEFAULT_FEATURES, FEATURE_LABELS, DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, parentsSeeGroups, STAFF_ROLES, STAFF_MAX, seasonLabel, teamKits, sanitizeKit, SEASON_YEAR } from "@/lib/teamSetup";
 import { KIT_COLOURS, searchClubs, clubEntry, clubName, clubCrest } from "@/lib/clubDirectory";
 import { clubCrestOrOurs } from "@/lib/clubs";
 import { MAX_COMPETITIONS, websiteLink, websiteLinkProblem, SEASON_NAME_MAX, GROUND_MAX, formatWords, squadiReady } from "@/lib/competitions";
@@ -1716,7 +1716,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
               <div className="adm-note">What this team uses: anything off is hidden for everyone on the team. Only club admins can change these later.</div>
             </Sub>
             <Sub title="What parents see">
-              {PARENTS_SEE_GROUPS.flatMap((g) => g.keys).map((k) => {
+              {parentsSeeGroups(form.features).flatMap((g) => g.keys).map((k) => {
                 const on = !!form.parentsSee[k];
                 return (
                   <div key={k} className="adm-swrow">
@@ -1725,7 +1725,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                   </div>
                 );
               })}
-              <div className="adm-note">What families see of match day. The coach can change these any time in Team settings.</div>
+              <div className="adm-note">What families see of match day{form.features.unityTrophy ? " and the Unity Trophy" : ""}. The coach can change these any time in Team settings.</div>
             </Sub>
             {/* With the club's crest built in and no logo of the team's own, there is nothing to choose: the team shows the crest. */}
             {!logoFromClub && (
