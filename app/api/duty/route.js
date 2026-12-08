@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { updateData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { teamFeatures } from "@/lib/teamSetup";
+import { autoAssign, withDuty } from "@/lib/dutyRotation";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,12 @@ export const dynamic = "force-dynamic";
 //
 // Body: { fixtureId, duty: "fruit" | "gk" | "jersey", playerId }  — "" clears
 // Response: { ok: true, fixture: { id, fruit, gk, jersey } }
+//
+// Auto-assign (coach hat only): { duty, auto: true, fixtureIds: [...] } fills
+// the empty slots of those games by squad-order rotation (lib/dutyRotation.js),
+// keeping every slot that already holds someone. Games already played or
+// scored are left alone.
+// Response: { ok: true, assigned: [{ fixtureId, playerId }] }
 
 const DUTY_FEATURE = { fruit: "fruitDuty", gk: "gkDuty", jersey: "jerseyDuty" };
 
@@ -35,11 +42,50 @@ export const OWN_CHILD_ONLY = "You can only claim a duty for your own family.";
 export const ALREADY_TAKEN = "That duty is already taken.";
 
 const refuse = (message) => NextResponse.json({ error: message }, { status: 403 });
+export const COACH_ONLY_AUTO = "Only coaches can auto-assign duties.";
+
+// Drops the "handed on after an Out reply" flag for one duty.
+function settle(f, duty) {
+  if (!f.dutyMoved?.[duty]) return f;
+  const { [duty]: _done, ...rest } = f.dutyMoved;
+  const out = { ...f, dutyMoved: rest };
+  if (!Object.keys(rest).length) delete out.dutyMoved;
+  return out;
+}
+
+async function auto(req, body) {
+  const { duty, fixtureIds } = body;
+  if (!Array.isArray(fixtureIds) || fixtureIds.length > 500 || !fixtureIds.every((id) => typeof id === "string" && id)) {
+    return NextResponse.json({ error: "bad request" }, { status: 400 });
+  }
+  const v = await resolveViewer(req, { write: true });
+  if (v.error) return viewerError(v);
+  if (v.mode === "account" && v.hat?.role !== "coach") return refuse(COACH_ONLY_AUTO);
+  const { reply } = await updateData(v.team.slug, (data) => {
+    if (!data) return { reply: NextResponse.json({ error: "no data" }, { status: 404 }) };
+    if (!teamFeatures(data.team)[DUTY_FEATURE[duty]]) {
+      return { reply: NextResponse.json({ error: "duty turned off" }, { status: 400 }) };
+    }
+    const open = new Set((data.fixtures || [])
+      .filter((f) => fixtureIds.includes(f.id) && f.status !== "played" && !(f.us != null && f.them != null))
+      .map((f) => f.id));
+    const assigned = autoAssign(data, duty, [...open]);
+    if (!assigned.length) return { reply: NextResponse.json({ ok: true, assigned }) };
+    const pick = new Map(assigned.map((a) => [a.fixtureId, a.playerId]));
+    const next = { ...data, fixtures: data.fixtures.map((f) => (pick.has(f.id) ? settle(withDuty(f, duty, pick.get(f.id)), duty) : f)) };
+    return { write: next, reply: NextResponse.json({ ok: true, assigned }) };
+  });
+  return reply;
+}
 
 export async function POST(req) {
   let body;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "bad json" }, { status: 400 }); }
   const { fixtureId, duty, playerId } = body || {};
+  if (body?.auto === true) {
+    if (!Object.prototype.hasOwnProperty.call(DUTY_FEATURE, duty)) return NextResponse.json({ error: "bad duty" }, { status: 400 });
+    return auto(req, body);
+  }
   if (!fixtureId || typeof fixtureId !== "string" || typeof playerId !== "string") {
     return NextResponse.json({ error: "bad request" }, { status: 400 });
   }
@@ -88,11 +134,8 @@ export async function POST(req) {
       ...data,
       fixtures: data.fixtures.map((f) => {
         if (f.id !== fixtureId) return f;
-        const merged = { ...f, [duty]: playerId };
-        const first = Array.isArray(f.plan?.assignments) ? f.plan.assignments[0] : null;
-        if (duty === "gk" && playerId && first && typeof first === "object" && !Array.isArray(first) && "GK" in first) {
-          merged.plan = { ...f.plan, assignments: f.plan.assignments.map((b, i) => (i === 0 ? { ...b, GK: playerId } : b)) };
-        }
+        // Any new choice settles a duty that was handed on after an Out reply.
+        const merged = settle(withDuty(f, duty, playerId), duty);
         saved = merged;
         return merged;
       })

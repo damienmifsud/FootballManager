@@ -1,0 +1,152 @@
+import { describe, it, expect } from "vitest";
+import { autoAssign, squadOrder, standIn, handOnForOut, withDuty } from "@/lib/dutyRotation";
+import { dutyMessages, familyEmails, coachEmails } from "@/lib/dutyNotify";
+
+// Made-up squad: shirt numbers out of list order, one with no number.
+const P = [
+  { id: "c", name: "Cara", number: 3, guardians: [{ name: "Cara's mum", email: "cara.mum@example.test" }] },
+  { id: "a", name: "Abe", number: 1, guardians: [{ name: "Abe's dad", email: "abe.dad@example.test" }] },
+  { id: "z", name: "Zed" },
+  { id: "b", name: "Bea", number: 2, parentEmails: ["bea.home@example.test"] }
+];
+const game = (id, dateISO, extra = {}) => ({ id, dateISO, opponent: "Rovers", ...extra });
+const doc = (fixtures, extra = {}) => ({ team: { name: "Test FC", features: { fruitDuty: true, gkDuty: true, jerseyDuty: true } }, players: P, fixtures, ...extra });
+const ids = (fs) => fs.map((f) => f.id);
+
+describe("squad order", () => {
+  it("is shirt-number order, players with no number last", () => {
+    expect(squadOrder(P).map((p) => p.id)).toEqual(["a", "b", "c", "z"]);
+  });
+});
+
+describe("autoAssign", () => {
+  it("fills every empty game in squad order and wraps round", () => {
+    const fs = [1, 2, 3, 4, 5, 6].map((n) => game(`g${n}`, `2027-04-0${n}`));
+    const got = autoAssign(doc(fs), "fruit", ids(fs));
+    expect(got.map((x) => x.playerId)).toEqual(["a", "b", "c", "z", "a", "b"]);
+  });
+
+  it("keeps slots already taken and carries on after them", () => {
+    const fs = [game("g1", "2027-04-01", { fruit: "c" }), game("g2", "2027-04-02"), game("g3", "2027-04-03")];
+    const got = autoAssign(doc(fs), "fruit", ids(fs));
+    expect(got).toEqual([{ fixtureId: "g2", playerId: "z" }, { fixtureId: "g3", playerId: "a" }]);
+  });
+
+  it("starts after whoever had the duty in an earlier game it isn't filling", () => {
+    const fs = [game("old", "2027-03-01", { fruit: "b" }), game("g1", "2027-04-01")];
+    expect(autoAssign(doc(fs), "fruit", ["g1"])).toEqual([{ fixtureId: "g1", playerId: "c" }]);
+  });
+
+  it("skips a player who replied Out, a guest outside their dates, and anyone not in the game's squad", () => {
+    const players = [...P, { id: "g", name: "Guest", number: 0, guest: true, fromISO: "2027-06-01" }];
+    const fs = [game("g1", "2027-04-01", { availability: { a: { status: "out" } } }), game("g2", "2027-04-02", { comp: "cup" })];
+    const d = doc(fs, { players, competitionSquads: { cup: ["c", "z"] } });
+    expect(autoAssign(d, "fruit", ids(fs))).toEqual([{ fixtureId: "g1", playerId: "b" }, { fixtureId: "g2", playerId: "c" }]);
+  });
+
+  it("passes over a player already ahead on turns once (brought forward earlier)", () => {
+    // z stood in early at g1; the rotation then runs a, b, c, and z waits.
+    const fs = [game("g1", "2027-04-01", { fruit: "z" }), game("g2", "2027-04-02", { fruit: "a" }), game("g3", "2027-04-03"), game("g4", "2027-04-04"), game("g5", "2027-04-05"), game("g6", "2027-04-06")];
+    const got = autoAssign(doc(fs), "fruit", ids(fs));
+    expect(got.map((x) => x.playerId)).toEqual(["b", "c", "z", "a"]);
+  });
+
+  it("leaves out cancelled games and returns nothing with no squad", () => {
+    const fs = [game("g1", "2027-04-01", { status: "cancelled" })];
+    expect(autoAssign(doc(fs), "fruit", ids(fs))).toEqual([]);
+    expect(autoAssign(doc([game("g1", "2027-04-01")], { players: [] }), "fruit", ["g1"])).toEqual([]);
+  });
+});
+
+describe("standIn: the end of the rotation, brought forward", () => {
+  const TODAY = "2027-04-01";
+  it("picks the player due after the last planned game, leaving every other turn as it is", () => {
+    // Planned a, b, c, z, a. b replies Out for g2. After the last planned
+    // turn (a) comes b, who is out; then c, who has as few turns ahead as
+    // anyone (one), so c stands in. Nobody's planned game changes.
+    const fs = [
+      game("g1", "2027-04-02", { fruit: "a" }), game("g2", "2027-04-03", { fruit: "b", availability: { b: { status: "out" } } }),
+      game("g3", "2027-04-04", { fruit: "c" }), game("g4", "2027-04-05", { fruit: "z" }), game("g5", "2027-04-06", { fruit: "a" })
+    ];
+    const d = doc(fs);
+    expect(standIn(d, fs[1], "fruit", "b", TODAY)).toBe("c");
+  });
+
+  it("brings forward the next player not yet down for a game", () => {
+    // Six players, games planned for a, b, c only. b drops out of g2: z's
+    // turn (next after c) comes early; d stays where it would be.
+    const players = [...P, { id: "d", name: "Dee", number: 9 }];
+    const fs = [
+      game("g1", "2027-04-02", { fruit: "a" }), game("g2", "2027-04-03", { fruit: "b", availability: { b: { status: "out" } } }),
+      game("g3", "2027-04-04", { fruit: "c" })
+    ];
+    expect(standIn(doc(fs, { players }), fs[1], "fruit", "b", TODAY)).toBe("d");
+  });
+
+  it("gives '' when nobody else can", () => {
+    const fs = [game("g1", "2027-04-02", { fruit: "a", availability: { a: { status: "out" }, b: { status: "out" }, c: { status: "out" }, z: { status: "out" } } })];
+    expect(standIn(doc(fs), fs[0], "fruit", "a", TODAY)).toBe("");
+  });
+});
+
+describe("handOnForOut", () => {
+  const TODAY = "2027-04-01";
+  it("moves only that player's duties on games still to come, flags them, and changes no other game", () => {
+    const fs = [
+      game("past", "2027-03-20", { fruit: "a" }),
+      game("g1", "2027-04-02", { fruit: "a", gk: "a", jersey: "b", availability: { a: { status: "out" } } }),
+      game("g2", "2027-04-09", { fruit: "b", gk: "c" }),
+      game("g3", "2027-04-16", { fruit: "c", gk: "b" })
+    ];
+    const { data, moves } = handOnForOut(doc(fs), ["g1", "past"], "a", { todayISO: TODAY, at: 5 });
+    const g1 = data.fixtures.find((f) => f.id === "g1");
+    expect(moves.map((m) => m.duty).sort()).toEqual(["fruit", "gk"]);
+    expect(g1.fruit).not.toBe("a");
+    expect(g1.gk).not.toBe("a");
+    expect(g1.jersey).toBe("b");
+    expect(g1.dutyMoved.fruit).toEqual({ from: "a", to: g1.fruit, at: 5 });
+    // Fruit: after c (last planned) comes z, who has no turn yet.
+    expect(g1.fruit).toBe("z");
+    expect(data.fixtures.find((f) => f.id === "past").fruit).toBe("a");
+    expect(data.fixtures.find((f) => f.id === "g2")).toEqual(fs[2]);
+    expect(data.fixtures.find((f) => f.id === "g3")).toEqual(fs[3]);
+  });
+
+  it("does nothing for a game already played or scored, or a duty that's turned off", () => {
+    const fs = [game("g1", "2027-04-02", { fruit: "a", us: 1, them: 0 })];
+    expect(handOnForOut(doc(fs), ["g1"], "a", { todayISO: TODAY }).moves).toEqual([]);
+    const off = doc([game("g1", "2027-04-02", { jersey: "a" })]);
+    off.team.features = { fruitDuty: false, gkDuty: false, jerseyDuty: false };
+    expect(handOnForOut(off, ["g1"], "a", { todayISO: TODAY }).moves).toEqual([]);
+  });
+
+  it("sets the planner's block-1 keeper with the in-goal duty", () => {
+    const f = game("g1", "2027-04-02", { plan: { assignments: [{ GK: "a" }, { GK: "b" }] } });
+    expect(withDuty(f, "gk", "c").plan.assignments).toEqual([{ GK: "c" }, { GK: "b" }]);
+    expect(withDuty(f, "fruit", "c").plan).toBe(f.plan);
+  });
+});
+
+describe("the emails", () => {
+  const fs = [game("g1", "2027-04-03", { time: "9:00" })];
+  it("tells the new family, the family who replied Out, and the coaches", () => {
+    const msgs = dutyMessages({ teamName: "Test FC", data: doc(fs), moves: [{ fixtureId: "g1", duty: "fruit", from: "a", to: "b" }], coaches: ["coach@example.test"], link: "https://example.test" });
+    expect(msgs.map((m) => m.to)).toEqual([["bea.home@example.test"], ["abe.dad@example.test"], ["coach@example.test"]]);
+    expect(msgs[0].subject).toMatch(/you're on fruit duty/);
+    expect(msgs[0].text).toMatch(/Abe can't make the game on Sat 3 Apr at 9:00 vs Rovers/);
+    expect(msgs[0].text).toMatch(/Bea's family/);
+    expect(msgs[1].text).toMatch(/nothing more you need to do/);
+    expect(msgs[2].text).toMatch(/moved to Bea's family/);
+  });
+
+  it("asks the coaches to pick someone when nobody could take it", () => {
+    const msgs = dutyMessages({ teamName: "Test FC", data: doc(fs), moves: [{ fixtureId: "g1", duty: "gk", from: "a", to: "" }], coaches: ["coach@example.test"], link: "x" });
+    expect(msgs.map((m) => m.to)).toEqual([["abe.dad@example.test"], ["coach@example.test"]]);
+    expect(msgs[1].text).toMatch(/please pick someone/);
+  });
+
+  it("finds family and coach addresses, once each", () => {
+    expect(familyEmails({ guardians: [{ email: "X@Example.test" }], parentEmails: ["x@example.test", "bad"] })).toEqual(["x@example.test"]);
+    expect(coachEmails({ coachEmails: ["c@example.test"] }, { staff: [{ email: "C@example.test" }, { email: "m@example.test" }] })).toEqual(["c@example.test", "m@example.test"]);
+  });
+});

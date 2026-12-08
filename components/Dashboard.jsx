@@ -33,6 +33,7 @@ import { seasonICS } from "@/lib/ics";
 // above is not a meeting point for every change to this file.
 import { competitionOf, countsForSeason, inSeason, roundLabel, hasSeveralDraws, byKickOff, competitionSquad, inSquad, playersFor, nextFixtureFor, squadSaveNote, SQUAD_NEEDS_SOMEONE, SQUAD_STILL_SAVING } from "@/lib/dashboardData";
 import { fieldOf, sharedGround, roundShort } from "@/lib/dashboardData";
+import { autoAssign, withDuty } from "@/lib/dutyRotation";
 import { roundNameText, roundTag } from "@/lib/rounds";
 import {
   FORMATION_PRESETS, fallbackFormation, defaultFormatForAgeGroup, resolveFormat, parseFormation,
@@ -722,6 +723,11 @@ const CSS = `
 .du-val{font-size:14px;font-weight:800;}
 .du-val.none{color:var(--muted);}
 .du-hint{font-size:11px;color:var(--muted);}
+.du-moved{font-size:11px;font-weight:700;color:var(--amber-strong);background:var(--amber-tint);border-radius:6px;padding:2px 6px;margin-top:3px;display:inline-block;}
+.du-auto{padding:12px 16px;}
+.du-auto .dc-label{margin-bottom:2px;}
+.du-auto-note{font-size:12px;color:var(--muted);line-height:1.4;}
+.du-auto-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
 .du-claim{border:none;border-radius:999px;padding:8px 12px;font:inherit;font-size:12px;font-weight:800;cursor:pointer;min-height:34px;flex-shrink:0;
   background:var(--pitch);color:#fff;}
 .ds-body{font-size:14px;color:var(--ink);margin-top:14px;line-height:1.5;}
@@ -1668,6 +1674,24 @@ export default function App({ view } = {}) {
           </div>
         )}
 
+        {isCoach && screen === "home" && (() => {
+          // Duties handed on after an Out reply, in games still to come: the
+          // coach is told here until they set that duty themselves.
+          const flagged = (data.fixtures || []).filter((f) => !fixtureState(f).past && f.status !== "cancelled")
+            .flatMap((f) => enabledDuties(data.team).filter((k) => f.dutyMoved?.[k]).map((k) => ({ f, k, m: f.dutyMoved[k] })));
+          if (!flagged.length) return null;
+          const empty = flagged.filter((x) => !x.m.to).length;
+          return (
+            <div className="banner" role="status">
+              <Info size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+              <span>{flagged.length === 1
+                ? `${movedNote(data, flagged[0].k, flagged[0].m)} (${DUTY_DEFS[flagged[0].k].label.toLowerCase()}, ${fmtDate(flagged[0].f.dateISO)}).`
+                : `${flagged.length} duties moved after Out replies${empty ? `, ${empty} with nobody on ${empty === 1 ? "it" : "them"} yet` : ""}.`}</span>
+              <button className="bbtn" onClick={() => push("duties")}>Review</button>
+            </div>
+          );
+        })()}
+
         {screen === "home" && <HomeTab {...{ data, stats, next, setModal, viewer, me, isCoach, openMatch, onOpen: push, onTab: goTab }} />}
         {screen === "calendar" && <CalendarTab {...{ data, isCoach, viewer, me, setModal, openMatch, openPlayer, season, months: calMonths, month: calMonth, setMonth: setCalMonth }} />}
         {screen === "results" && <ResultsTab {...{ data, stats, isCoach, setModal, openMatch, onOpen: push }} />}
@@ -1769,7 +1793,7 @@ const replyCounts = (players, av, iso) => players.filter(p => activeOn(p, iso)).
 // writes session.availability[occ] (D5). `quiet` skips the success toast (a
 // reason change on a reply that already exists). `self` says the reply is the
 // signed-in player's own, for the wording of the toast.
-async function sendReply({ kind = "game", fixture, session, occ, playerId, status, reason, by, first, self = false, patchLocal, showToast, quiet = false, named }) {
+async function sendReply({ kind = "game", fixture, session, occ, playerId, status, reason, by, first, self = false, players = [], patchLocal, showToast, quiet = false, named }) {
   const isSession = kind === "session";
   const prev = (isSession ? session.availability?.[occ] : fixture.availability) || {};
   const nextAv = { ...prev };
@@ -1811,6 +1835,19 @@ async function sendReply({ kind = "game", fixture, session, occ, playerId, statu
       body: JSON.stringify(body)
     }, named);
     if (!res.ok) throw Object.assign(new Error("rsvp " + res.status), { status: res.status, said: await refusalOf(res) });
+    // An Out reply hands on that player's duties for the game (/api/rsvp).
+    const j = await res.json().catch(() => ({}));
+    const moves = Array.isArray(j?.handedOn) ? j.handedOn : [];
+    if (moves.length) {
+      patchLocal((d) => ({ ...d, fixtures: (d.fixtures || []).map((x) => {
+        const mine = moves.filter((m) => m.fixtureId === x.id);
+        if (!mine.length) return x;
+        const out = { ...x, dutyMoved: { ...(x.dutyMoved || {}) } };
+        for (const m of mine) { out[m.duty] = m.to; out.dutyMoved[m.duty] = { from: m.from, to: m.to, at: Date.now() }; }
+        return out;
+      }) }));
+      showToast(`${self ? "You're" : `${first}'s`} out · ${handedOnToast(moves, players)}`);
+    }
   } catch (e) {
     console.error("Could not save availability:", e);
     setAv(prev, true);
@@ -2099,6 +2136,8 @@ async function saveDuty({ fixture, duty, playerId, self = false, data, patchLoca
       if (x.id !== fixture.id) return x;
       const out = { ...x, [duty]: val };
       if (plan !== undefined) out.plan = plan;
+      // A new choice settles a duty handed on after an Out reply (/api/duty).
+      if (out.dutyMoved?.[duty]) { const { [duty]: _done, ...rest } = out.dutyMoved; out.dutyMoved = rest; }
       return out;
     })
   }));
@@ -2118,6 +2157,25 @@ async function saveDuty({ fixture, duty, playerId, self = false, data, patchLoca
     apply(prevVal, planNext !== undefined ? prevPlan : undefined);
     showToast(e?.status === 403 && e.message ? e.message : "Couldn't save — your change was undone.");
   }
+}
+
+// The flag on a duty handed on after its holder replied Out:
+// "Moved from Sam S.'s family (replied Out)" / "Sam S. replied Out: pick someone".
+function movedNote(data, key, m) {
+  const from = dutyWho(data, key, m?.from) || "The player who had it";
+  return m?.to ? `Moved from ${from}, who replied Out` : `${from} replied Out: pick someone`;
+}
+
+// The toast after an Out reply handed on duties (/api/rsvp handedOn):
+// "Fruit duty moved to Alex B.'s family" / "Nobody else can take in goal: the coach will pick".
+function handedOnToast(moves, players) {
+  const data = { players: players || [] };
+  return moves.map((m) => {
+    const def = DUTY_DEFS[m.duty];
+    if (!def) return "";
+    const who = dutyWho(data, m.duty, m.to);
+    return who ? `${def.label} moved to ${who}` : `${def.label} is empty now: the coach will pick someone`;
+  }).filter(Boolean).join(" · ");
 }
 
 // Duties card (S2): one slot per duty feature that's on, who has it ("Sam S.'s
@@ -2361,7 +2419,7 @@ function ReplySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast,
   const self = !isCoach && selfIdsOf(me).includes(payload.playerId);
   const choose = (val) => {
     const status = cur === val ? null : val;
-    sendReply({ kind: isSession ? "session" : "game", fixture, session, occ, playerId: payload.playerId, status, reason: note.trim(), by, first, self, patchLocal, showToast, named });
+    sendReply({ kind: isSession ? "session" : "game", fixture, session, occ, playerId: payload.playerId, status, reason: note.trim(), by, first, self, players: data.players, patchLocal, showToast, named });
     close();
   };
   return (
@@ -2776,6 +2834,7 @@ const dutiesIntro = (keys) => {
 // fade and lose their controls. The server enforces the same rules (/api/duty).
 function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast }) {
   const named = useContext(PageNamed);
+  const [busy, setBusy] = useState("");
   const keys = enabledDuties(data.team);
   if (!keys.length) {
     return (
@@ -2787,6 +2846,33 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
     .sort(inSideOrder(data, hasSeveralDraws(data.fixtures) ? byKickOff : (a, b) => (a.round || 0) - (b.round || 0)));
   const own = ownPlayers(data, { isCoach, me, viewer });
   const openSheet = (f, duty) => setModal({ type: "duty", payload: { fixtureId: f.id, duty } });
+  // Auto-assign (coach): one duty at a time, over the games still to come on
+  // this screen; the server works out the rotation (lib/dutyRotation.js).
+  const upcoming = fixtures.filter((f) => !fixtureState(f).past);
+  const autoFill = async (key) => {
+    const def = DUTY_DEFS[key];
+    if (!autoAssign(data, key, upcoming.map((f) => f.id)).length) { showToast(`${def.label}: every game to come already has someone`); return; }
+    setBusy(key);
+    try {
+      const j = await fetchJson("/api/duty", { duty: key, auto: true, fixtureIds: upcoming.map((f) => f.id) }, { named });
+      const got = Array.isArray(j?.assigned) ? j.assigned : [];
+      const pick = new Map(got.map((a) => [a.fixtureId, a.playerId]));
+      if (got.length) {
+        patchLocal((d) => ({ ...d, fixtures: (d.fixtures || []).map((x) => {
+          if (!pick.has(x.id)) return x;
+          const out = withDuty(x, key, pick.get(x.id));
+          if (out.dutyMoved?.[key]) { const { [key]: _done, ...rest } = out.dutyMoved; out.dutyMoved = rest; }
+          return out;
+        }) }));
+      }
+      showToast(got.length ? `${def.label} assigned for ${got.length} game${got.length === 1 ? "" : "s"}, in squad order` : `${def.label}: every game to come already has someone`);
+    } catch (e) {
+      console.error("Could not auto-assign:", e);
+      showToast(e?.status === 403 && e.message ? e.message : "Couldn't auto-assign. Try again.");
+    } finally {
+      setBusy("");
+    }
+  };
 
   const slot = (f, key, past) => {
     const def = DUTY_DEFS[key];
@@ -2818,6 +2904,7 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
         <div className="du-body">
           <div className="dc-label">{def.label}</div>
           <div className={"du-val" + (who ? "" : " none")}>{who || "Not assigned yet"}</div>
+          {!past && f.dutyMoved?.[key] && <div className="du-moved">{movedNote(data, key, f.dutyMoved[key])}</div>}
           {hint && <div className="du-hint">{hint}</div>}
         </div>
         {control}
@@ -2828,6 +2915,19 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
   return (
     <div className="duties">
       <div className="du-intro">{dutiesIntro(keys)}</div>
+      {isCoach && upcoming.length > 0 && (
+        <div className="card du-auto">
+          <div className="dc-label">Auto-assign</div>
+          <div className="du-auto-note">Fills every empty slot in the games still to come, down the squad in shirt-number order, skipping anyone who replied Out. Slots already taken stay as they are.</div>
+          <div className="du-auto-row">
+            {keys.map((key) => (
+              <button key={key} className="ds-chip" disabled={busy === key} onClick={() => autoFill(key)}>
+                {busy === key ? "Assigning…" : DUTY_DEFS[key].label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {fixtures.length === 0 && <div className="card quiet">No games on the calendar yet.</div>}
       {fixtures.map((f) => {
         const past = fixtureState(f).past;
@@ -5003,7 +5103,7 @@ function WhosInScreen({ data, events, setShow, isCoach, viewer, me, setModal, pa
   const noReply = rows.filter(p => !avail[p.id]?.status);
 
   const target = isSession ? { kind: "session", session: s, occ } : { kind: "game", fixture: f };
-  const mark = (p, status, reason, quiet) => sendReply({ ...target, playerId: p.id, status, reason, by: "Coach", first: firstName(p.name), patchLocal, showToast, quiet, named });
+  const mark = (p, status, reason, quiet) => sendReply({ ...target, playerId: p.id, status, reason, by: "Coach", first: firstName(p.name), players: data.players, patchLocal, showToast, quiet, named });
   const openSheet = (p) => setModal({ type: "reply", payload: { ...target, playerId: p.id } });
 
   // D7: nothing is sent from here. The reminder is copied and WhatsApp opened

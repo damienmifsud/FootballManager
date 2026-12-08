@@ -1305,7 +1305,10 @@ describe("what round 2's checks found that was serious", () => {
     await saves(h, "set_duty", { action: "clear", duty: "gk", player: "Sam S.", event: "game:f1" }, ["u8:f1.fruit=p1"]);
     const ev = await h.call("get_event", { event: "game:f1" });
     expect(ev.text).toContain("Sam S.: no reply yet");
-    await saves(h, "set_availability", { replies: [{ player: "Sam S.", event: "game:f1", status: "out", reason: "Sick" }] }, ["u8:f1.fruit=p1", "u8:f1.p1"]);
+    // Out for a game they're on fruit for: the duty passes to the end of the
+    // rotation (Sam, #8, with no turn ahead), and the reply says so.
+    const out = await saves(h, "set_availability", { replies: [{ player: "Sam S.", event: "game:f1", status: "out", reason: "Sick" }] }, ["u8:f1.fruit=p6", "u8:f1.p1"]);
+    expect(out.text).toContain("Fruit duty went to Sam's family");
     // Their own Zoe S. beside another family's Zoë K.: "Zoë" is asked about.
     const zoe = U8();
     zoe.players = [{ ...zoe.players[0], name: "Zoe S.", parentEmails: ["cp@example.com"] }, ...zoe.players.slice(1), { id: "p6", name: "Zoë K.", number: 8, parentEmails: [] }];

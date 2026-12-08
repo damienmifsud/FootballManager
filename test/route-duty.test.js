@@ -354,3 +354,62 @@ describe("POST /api/duty — a player signed in with their own email", () => {
     expect(setData).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /api/duty — auto-assign", () => {
+  const AUTO = () => ({
+    team: { name: "A" },
+    players: [{ id: "p3", name: "Leo", number: 3 }, { id: "p1", name: "Sam", number: 1 }, { id: "p2", name: "Ella", number: 2 }],
+    fixtures: [
+      { id: "f1", dateISO: "2027-04-01", fruit: "", availability: {} },
+      { id: "f2", dateISO: "2027-04-08", fruit: "p3" },
+      { id: "f3", dateISO: "2027-04-15", availability: { p1: { status: "out" } } },
+      { id: "f4", dateISO: "2027-04-22", us: 1, them: 1 },
+      { id: "f5", dateISO: "2027-04-29", dutyMoved: { fruit: { from: "p2", to: "", at: 1 } } }
+    ]
+  });
+
+  it("fills the empty slots of the games named in squad order, keeping taken ones and skipping Out", async () => {
+    coachSession();
+    getData.mockResolvedValue(AUTO());
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await post(POST, { duty: "fruit", auto: true, fixtureIds: ["f1", "f2", "f3", "f4", "f5"] });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    // f1 → p1; f2 keeps p3; f3: after p3 wraps to p1, who is Out, so p2; f4 is scored; f5 → p3? p1 has 1, p2 1, p3 1: after p2 comes p3.
+    expect(body.assigned).toEqual([{ fixtureId: "f1", playerId: "p1" }, { fixtureId: "f3", playerId: "p2" }, { fixtureId: "f5", playerId: "p3" }]);
+    expect(savedFixture("f2").fruit).toBe("p3");
+    expect(savedFixture("f4").fruit).toBeUndefined();
+    expect(savedFixture("f5").dutyMoved).toBeUndefined();
+  });
+
+  it("is refused for a parent, and 400s on a bad list", async () => {
+    parentSession();
+    getData.mockResolvedValue(AUTO());
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await post(POST, { duty: "fruit", auto: true, fixtureIds: ["f1"] });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/Only coaches/);
+    coachSession();
+    expect((await post(POST, { duty: "fruit", auto: true, fixtureIds: "f1" })).status).toBe(400);
+    expect((await post(POST, { duty: "snacks", auto: true, fixtureIds: [] })).status).toBe(400);
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing when every slot is already taken", async () => {
+    coachSession();
+    getData.mockResolvedValue(AUTO());
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await post(POST, { duty: "fruit", auto: true, fixtureIds: ["f2"] });
+    expect(await res.json()).toEqual({ ok: true, assigned: [] });
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("a coach's own choice clears the handed-on flag", async () => {
+    coachSession();
+    getData.mockResolvedValue(AUTO());
+    const { POST } = await loadRoute({ authOn: true });
+    await post(POST, { fixtureId: "f5", duty: "fruit", playerId: "p1" });
+    expect(savedFixture("f5").dutyMoved).toBeUndefined();
+    expect(savedFixture("f5").fruit).toBe("p1");
+  });
+});

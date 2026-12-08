@@ -6797,3 +6797,32 @@ describe("Ask — the club sees the questions asked, and who asked them", () => 
     expect([init.method, JSON.parse(init.body)]).toEqual(["POST", { question: "When and where is our next game?" }]);
   });
 });
+
+describe("App — duty auto-assign and duties handed on after an Out reply", () => {
+  const flagged = () => makeData({
+    players: [{ id: "p1", name: "Sam Smith", number: 7 }, { id: "p2", name: "Ava Jones", number: 3 }],
+    fixtures: [{ id: "f1", status: "upcoming", dateISO: daysFromNow(7), time: "09:00", opponent: "Wests", homeAway: "H", venue: "Perry Park",
+      fruit: "p2", dutyMoved: { fruit: { from: "p1", to: "p2", at: 1 } }, availability: { p1: { status: "out", reason: "Sick" } } }]
+  });
+
+  it("a coach gets a Home banner and an Auto-assign card; the slot says who replied Out", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(flagged()) });
+    render(<App />);
+    await waitForLoaded();
+    await enterCoachMode();
+    expect(await screen.findByText(/Moved from Sam S\.'s family, who replied Out \(fruit duty/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(await screen.findByText("Auto-assign")).toBeTruthy();
+    expect(screen.getAllByText("Moved from Sam S.'s family, who replied Out").length).toBe(1);
+  });
+
+  it("a family sees the flag but no banner and no Auto-assign", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(flagged()) });
+    render(<App />);
+    await waitForLoaded();
+    expect(screen.queryByText(/who replied Out \(fruit duty/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Duties" }));
+    expect(await screen.findByText("Moved from Sam S.'s family, who replied Out")).toBeTruthy();
+    expect(screen.queryByText("Auto-assign")).toBeNull();
+  });
+});

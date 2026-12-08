@@ -517,3 +517,42 @@ describe("account mode — a reply that names its team", () => {
     expect(setData).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /api/rsvp — an Out reply hands on that player's duties", () => {
+  const future = "2999-01-02";
+  const DUTY_DATA = () => ({
+    team: { name: "Team A" },
+    players: [{ id: "p1", name: "Sam", number: 1, parentEmails: ["mum@a.com"] }, { id: "p2", name: "Other", number: 2 }, { id: "p3", name: "Third", number: 3 }],
+    fixtures: [
+      { id: "f1", dateISO: future, fruit: "p1", gk: "p2", availability: {} },
+      { id: "f2", dateISO: "2999-01-09", fruit: "p2", availability: {} },
+      { id: "old", dateISO: "2000-01-01", fruit: "p1", availability: {} }
+    ],
+    sessions: []
+  });
+
+  it("moves the duty to the end of the rotation, flags it, and leaves the next game alone", async () => {
+    happyPath();
+    getData.mockResolvedValue(DUTY_DATA());
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { kind: "game", id: "f1", playerId: "p1", status: "out", reason: "Sick" } }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.handedOn).toEqual([{ fixtureId: "f1", duty: "fruit", from: "p1", to: "p3" }]);
+    const saved = setData.mock.calls[0][1].fixtures;
+    expect(saved[0].fruit).toBe("p3");
+    expect(saved[0].gk).toBe("p2");
+    expect(saved[0].dutyMoved.fruit).toMatchObject({ from: "p1", to: "p3" });
+    expect(saved[1].fruit).toBe("p2");
+  });
+
+  it("an In reply, or Out for a past game, moves nothing", async () => {
+    happyPath();
+    getData.mockResolvedValue(DUTY_DATA());
+    const { POST } = await loadRoute({ authOn: true });
+    let body = await (await POST(fakeRequest({ body: { kind: "game", id: "f1", playerId: "p1", status: "in" } }))).json();
+    expect(body.handedOn).toBeUndefined();
+    body = await (await POST(fakeRequest({ body: { kind: "game", id: "old", playerId: "p1", status: "out" } }))).json();
+    expect(body.handedOn).toBeUndefined();
+  });
+});

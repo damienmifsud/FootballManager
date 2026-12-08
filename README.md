@@ -970,6 +970,25 @@ Dribl is refreshed when a coach visits); only the manual "sync now" is coach-lev
 jersey duty for their own family (never the goalkeeper) and can hand it back. Every duty write goes
 through its own narrow route (`/api/duty`), so a claim never touches the rest of the fixture.
 
+**Auto-assign.** On the Duties screen a coach has an Auto-assign button for each duty
+that's on. It fills every empty slot in the games still to come, down the squad in
+shirt-number order (players with no number last), wrapping round, carrying on from
+whoever had that duty last. It skips a player who replied Out, a guest outside their
+dates, and anyone not in that game's competition squad. Slots already taken stay as
+they are (`lib/dutyRotation.js`).
+
+**When someone on duty replies Out.** An Out reply for a game still to come hands on any
+duty that player holds there, without moving anyone else's planned turn: the stand-in is
+the player due at the end of the rotation (next in squad order after whoever has the
+last planned game), brought forward early. A later auto-assign passes over them once, so
+the rotation stays even. The Duties screen flags the slot ("Moved from Sam S.'s family,
+who replied Out") and a coach sees a banner on Home until they set that duty
+themselves. If nobody can take it, the slot is left empty and flagged for the coach.
+The site emails the family now holding the duty, the family who replied Out, and the
+coaches (`coachEmails` and staff with an email), through the site's email settings
+(`lib/dutyNotify.js`). A development site never emails, so on dev the flag, the banner
+and the toast show it.
+
 ### My teams, roles, and running the club
 
 One email can hold more than one role on the same team (a coach whose child plays

@@ -182,7 +182,10 @@ export default function FamilyWeek() {
       if (!r.ok) throw new Error(j.error && j.error !== "forbidden" ? j.error : "Couldn't save that reply. Try again.");
       const who = reply.isSelf ? "You're" : `${firstName(reply.name)}'s`;
       const day = DAYS[dateOf(item.dateISO).getDay()];
-      setSaid(status === "in" ? `${who} in for ${day}` : status === "out" ? `${who} out for ${day}` : reply.isSelf ? "Your reply is cleared" : `${firstName(reply.name)}'s reply cleared`);
+      // An Out reply passes on that player's duties for the game (/api/rsvp).
+      const passed = status === "out" && Array.isArray(j.handedOn) && j.handedOn.length
+        ? ` · ${j.handedOn.length === 1 ? "their duty" : "their duties"} for that game passed on to someone else, and the coach is told` : "";
+      setSaid((status === "in" ? `${who} in for ${day}` : status === "out" ? `${who} out for ${day}` : reply.isSelf ? "Your reply is cleared" : `${firstName(reply.name)}'s reply cleared`) + passed);
       // The row shows the reply at once, and the next sheet can be used straight
       // away: the list is read again from the server in the background.
       saved.current += 1;

@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { updateData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { twinOf } from "@/lib/dashboardData";
+import { handOnForOut } from "@/lib/dutyRotation";
+import { brisbaneClock } from "@/lib/mcp/when";
+import { notifyHandedOn } from "@/lib/dutyNotify";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +34,11 @@ export const dynamic = "force-dynamic";
 // A two-team squad plays two games a round (lib/dashboardData twinOf) and
 // collects availability once: a game reply is written to the fixture and to
 // its twin in the same merge, and clearing clears both.
+//
+// An Out reply for a game still to come also hands on any duty that player
+// holds there (fruit, jerseys, in goal) to a stand-in from the end of the rotation (nobody else's turn moves), and
+// flags the game so the Duties screen says so (lib/dutyRotation.js). The reply
+// then carries `handedOn: [{ fixtureId, duty, from, to }]` ("" for nobody).
 
 // Legacy mode: the per-device whoami_<slug> cookie says who is responding.
 function whoamiFromCookies(req, slug) {
@@ -38,6 +46,8 @@ function whoamiFromCookies(req, slug) {
   if (!raw) return null;
   try { return JSON.parse(decodeURIComponent(raw)); } catch { return null; }
 }
+
+const data0Name = (d) => d?.team?.name || "Your team";
 
 export async function POST(req) {
   let body;
@@ -66,7 +76,7 @@ export async function POST(req) {
 
   // Made over the document as stored, and again over a write that lands
   // meanwhile (lib/store.js updateData), so neither undoes the other.
-  const { reply } = await updateData(team.slug, (data) => {
+  const out = await updateData(team.slug, (data) => {
     if (!data) return { reply: NextResponse.json({ error: "no data" }, { status: 404 }) };
 
     const player = (data.players || []).find((p) => p.id === playerId);
@@ -97,6 +107,7 @@ export async function POST(req) {
 
     // Merge just this one player's entry into the right availability map.
     let next;
+    let handedOn = [];
     if (kind === "game") {
       const twinId = twinOf(data, (data.fixtures || []).find((f) => f.id === id))?.id;
       next = {
@@ -108,6 +119,11 @@ export async function POST(req) {
           return { ...f, availability: avail };
         })
       };
+      if (status === "out") {
+        const moved = handOnForOut(next, [id, twinId].filter(Boolean), playerId, { todayISO: brisbaneClock().todayISO });
+        next = moved.data;
+        handedOn = moved.moves;
+      }
     } else {
       next = {
         ...data,
@@ -122,7 +138,17 @@ export async function POST(req) {
       };
     }
 
-    return { write: next, reply: NextResponse.json({ ok: true, entry }) };
+    return { write: next, handedOn, written: next, reply: NextResponse.json({ ok: true, entry, ...(handedOn.length ? { handedOn } : {}) }) };
   });
-  return reply;
+  // The coach and both families hear about a duty that moved. The reply is
+  // saved whatever the email does.
+  if (out.handedOn?.length) {
+    try {
+      const status = await notifyHandedOn({ teamName: team.name || data0Name(out.written), teamConfig: team, data: out.written, moves: out.handedOn, link: new URL(req.url).origin });
+      console.log(`[rsvp] ${team.slug}: duty handed on, ${status}`);
+    } catch (e) {
+      console.error("[rsvp] duty email failed:", e?.message || e);
+    }
+  }
+  return out.reply;
 }
