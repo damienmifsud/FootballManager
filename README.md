@@ -1922,7 +1922,7 @@ most 10 plans a day. **Have a plan data file?** under the PDF still takes a data
 made outside the site.
 
 **Session plans by email.** With the site sending through Microsoft 365 ("Email from
-Microsoft 365") and `PLANS_INBOX_ADDRESS` set (an alias of that mailbox, like
+Microsoft 365") and `PLANS_INBOX_ADDRESS` set (a shared mailbox of its own, like
 `sessions@footballmgr.au`), a plan's PDF can be emailed to that address instead of being
 chosen at Club admin. The site reads it as **Read the plan from this PDF** does, and it
 waits under **Received by email** in Club admin → Session plans.
@@ -1945,16 +1945,19 @@ waits under **Received by email** in Club admin → Session plans.
 - **The email's words are never acted on.** Its PDFs are the plans (up to 5 an email,
   3.5 MB and 20 pages each). The first 300 characters of the message are shown to the
   club admin as a note and go nowhere else: not to the assistant.
-- **Only mail addressed to the plans address is touched.** It is read, marked read and
-  moved to the mailbox's "Session plans" folder. Everything else in the mailbox is
-  left unread and unmoved. Each email is read once.
+- **Only the plans mailbox is read.** Its mail is read, marked read and moved to its
+  "Session plans" folder, each email once. The mailbox the site sends from is never
+  read: the site isn't allowed to. (The plans address is a mailbox and not an alias
+  of the sending one because Exchange shows mail sent to an alias from inside the
+  organisation as sent to the main address, so it couldn't be told apart.)
 - **What is kept.** The PDF, until its plan is added (its pages are then pictures, as
   for any plan) or dismissed, and for 30 days at most. A dismissed item keeps nothing.
 - **Setting it up.** Run `scripts/m365/setup-mail.ps1` again with
-  `-PlansAddress sessions@footballmgr.au` added: it puts the alias on the mailbox and
-  lets the app read that one mailbox as well as send from it (Exchange's "Application
-  Mail.ReadWrite" role over the same one-mailbox scope; without the switch the script
-  goes on refusing anything but sending). Set `PLANS_INBOX_ADDRESS` on the host, then
+  `-PlansAddress sessions@footballmgr.au` added: it makes the plans address a shared
+  mailbox of its own (free, and shown in the owner's Outlook) and lets the app read
+  that one mailbox (Exchange's "Application Mail.ReadWrite" role over a scope that
+  holds it alone; without the switch the script goes on refusing anything but
+  sending). It runs in PowerShell 7 on a computer or in Azure Cloud Shell. Set `PLANS_INBOX_ADDRESS` on the host, then
   tap **Check for new email** once at Club admin → Session plans: that also asks
   Microsoft to tell the site when mail arrives (a subscription, which lasts under a week and is renewed by the
   scheduled sync, `/api/sync` with `CRON_SECRET`; it needs `AUTH_URL` to be the site's

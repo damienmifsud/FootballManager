@@ -130,13 +130,13 @@ describe("the sweep", () => {
     expect(h.graph).not.toHaveBeenCalled();
   });
 
-  it("leaves mail that wasn't sent to the plans address alone: unread and unmoved", async () => {
-    box = [message("m1", { to: "hello@club.test" })];
+  it("reads the plans mailbox only, never the one the site sends from", async () => {
+    box = [message("m1")];
     const { sweep } = await lib();
-    expect(await sweep()).toMatchObject({ ok: true, read: 0, items: 0 });
-    expect(calls.every((c) => c[0] === "GET")).toBe(true);
-    expect(box[0].read || box[0].moved).toBeFalsy();
-    expect(h.sent).toEqual([]);
+    await sweep();
+    const users = calls.map((c) => /^\/users\/([^/]+)/.exec(c[1])?.[1]).filter(Boolean);
+    expect(users.length).toBeGreaterThan(3);
+    expect([...new Set(users)]).toEqual(["sessions%40club.test"]);
   });
 
   it("reads a manager's PDF into an item that waits, replies with its link, and files the email", async () => {
@@ -236,11 +236,15 @@ describe("the subscription", () => {
     const t0 = Date.parse("2026-12-08T02:00:00Z");
     expect(await ensureSubscription(ENV, t0)).toBe("made");
     const made = calls.find((c) => c[0] === "POST" && c[1] === "/subscriptions")[2];
-    expect(made).toMatchObject({ changeType: "created", notificationUrl: "https://club.test/api/session-plan/inbox/notify", resource: "users/hello@club.test/mailFolders('inbox')/messages", clientState: notifySecret(ENV) });
+    expect(made).toMatchObject({ changeType: "created", notificationUrl: "https://club.test/api/session-plan/inbox/notify", resource: "users/sessions@club.test/mailFolders('inbox')/messages", clientState: notifySecret(ENV) });
     expect((Date.parse(made.expirationDateTime) - t0) / 60000).toBeLessThan(10080);
     expect(await ensureSubscription(ENV, t0 + 3600e3)).toBe("kept");
     expect(await ensureSubscription(ENV, t0 + 2 * 86400e3)).toBe("renewed");
     expect(await ensureSubscription({ ...ENV, AUTH_URL: "http://localhost:3000" }, t0)).toMatch(/https/);
+    // One made for another mailbox is let go and made again for this one.
+    h.db.set("sub", { id: "old", expires: new Date(t0 + 6 * 86400e3).toISOString(), resource: "users/hello@club.test/mailFolders('inbox')/messages" });
+    expect(await ensureSubscription(ENV, t0)).toBe("made");
+    expect(calls.some((c) => c[0] === "DELETE" && c[1] === "/subscriptions/old")).toBe(true);
   });
 });
 
