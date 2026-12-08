@@ -13,6 +13,7 @@ export default defineConfig({
     // Default to node; component tests opt into jsdom via a
     // `// @vitest-environment jsdom` directive at the top of the file.
     environment: "node",
-    include: ["test/**/*.test.{js,jsx}"]
+    include: ["test/**/*.test.{js,jsx}"],
+    setupFiles: ["test/setup.js"]
   }
 });
