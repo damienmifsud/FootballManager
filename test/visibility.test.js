@@ -656,3 +656,17 @@ describe("redactForViewer — the session plan on a training", () => {
     expect(redactForViewer(src, { role: "coach", todayISO: TODAY }).sessions[0].plans).toEqual({ "2027-01-12": { plan: "pabc", session: 1 } });
   });
 });
+
+describe("redactForViewer — the Unity Trophy", () => {
+  const UNITY = { days: [{ id: "u20270112-abcde", dateISO: "2027-01-12", rounds: [{ games: [{ a: ["p1"], b: ["p2"] }] }], results: { "0_0": "A" } }] };
+  const data = () => ({ team: { name: "A" }, players: [{ id: "p1", name: "Sam" }, { id: "p2", name: "Ali" }], fixtures: [], sessions: [], unity: UNITY });
+
+  it("a parent's or viewer's copy has no games, results or leaderboard; a coach's has them", () => {
+    for (const role of NON_COACH) {
+      const src = data();
+      expect("unity" in redactForViewer(src, { role, playerIds: ["p1"], todayISO: TODAY })).toBe(false);
+      expect(src.unity).toEqual(UNITY);
+    }
+    expect(redactForViewer(data(), { role: "coach", todayISO: TODAY }).unity).toEqual(UNITY);
+  });
+});

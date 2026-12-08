@@ -1966,6 +1966,75 @@ out), `/api/session-plan/draft` (a session drafted from a coach's answers; it sa
 nothing) and `/api/session-plan/convert` (a club plan copied from its PDF, for a club
 admin; it saves nothing).
 
+## The Unity Trophy on a training
+
+The club's in-house small-sided games, run from the coach's phone at training: teams
+that change every round, a result per game, and each player earning their own points
+(win 3, draw 1, loss 0). It is off until **Unity Trophy** is switched on for a team:
+Club admin → the team → **Edit** → **Extras** → **Duties and features**. Only coaches
+see any of it: a parent's or player's browser is never sent the games, the results or
+the leaderboard (`lib/visibility.js` takes `unity` off the document for anyone who is
+not a coach, and `/api/unity` answers 403 to them).
+
+**What a coach does.** On a training, the **Unity Trophy** card sits under the session
+plan and opens the trophy for that training, full screen, with three tabs:
+
+1. **Games.** *Who's here* starts with everyone ticked except those who replied that
+   they are out. Choose the games at once (one pitch each), the rounds and each game's
+   two bib colours (blue, green, white, orange, yellow, red), then **Make the teams**.
+   Each round shows every game's two sides by bib colour and first name, with
+   *[colour] win / Draw / [colour] win* under it; a second tap on a result takes it
+   off. With exactly 12, 16 or 24 players the club deck's own fixture table can be
+   used instead (**Deck table**), with numbers handed out at random.
+2. **Leaderboard.** **One session** (points per round) or **Running total** (a column
+   for each session that has a result; a blank is a session the player missed). Level
+   on points share a place: the deck names no tie-breaker. **Copy the results** gives
+   text for a message.
+3. **Rules.** The deck's purpose, format, restarts, scoring and coach notes.
+
+Mid-session, under **Changes**: **Change who's playing** (a late arrival or someone
+leaving: rounds with a result stay, and those from the round chosen under *New teams
+from* are drawn again for the new group; if a round is being played, start from the one
+after it), **Reshuffle round N** (always different teams), **Add a round** (up to 8),
+**Remove round N** (the last round, while it has no result, for a session that stops
+early) and **Delete this session** (two taps; it takes the day's results with it).
+Tapping a bib changes its colour for the whole session; picking the other side's
+colour swaps the two.
+
+**How the teams are picked** (`makeRounds` in `lib/unity.js`). Round by round it takes
+the teams that repeat the fewest team-mates, then the fewest opponents, keeps players
+moving between pitches, and shares out the extra-player side of an uneven game (nobody
+sits out: 19 players is 4v3, 3v3 and 3v3). Rounds played on earlier days count, so a
+new session favours players who have not been team-mates yet; rounds drawn but never
+played do not. The draw is made in the browser; the server checks what it is sent
+(only this team's players, nobody twice in a round, no round with a result changed).
+
+**Names.** First names, with the first letter of the last name where two players share
+one ("Leo G", "Leo K").
+
+**Results from the page this came from.** The trophy began as a page outside the site.
+**Bring in results from the old Unity Trophy page**, under *Other sessions*, takes that
+page's data as a file (`footballmgr-unity-trophy`: its players' names and its
+sessions), matches each name to one of the team's players for the coach to check, and
+adds the sessions with their own dates and results. A session already here is left
+alone, so bringing the same file in twice adds nothing. A name matched to nobody comes
+out of the games it was in.
+
+**Where it is kept.** On the team's own document, as `unity: { days: [...] }`: one day
+for each training's games, with its date, the training it was made on, who was there,
+the rounds, the results and the bibs. A day is not on the training itself, so deleting
+a training leaves its results on the leaderboard. `/api/unity` is its only writer, one
+narrow write per action (make, result, redraw, bibs, delete, import), each made over
+the document as stored, so two coaches entering results at once both land; the
+whole-document save never writes it (`lib/protect.js`). At most 120 days are kept.
+
+**Honest limits.** A training has one set of games. A player can't be moved from one
+team to another by hand: draw the round again. A set pairing (one player kept with
+some team-mates and away from others) that a brought-in session carries is shown and
+kept when that session's rounds are drawn again, but one can't be made in the site. In
+team-code mode there are no roles, so anyone with the team code sees and can change
+all of it, as with everything else in that mode.
+
 ## Saving on a slow connection
 
 Some screens save on every tap. Each sends one save at a time for each thing saved, so
@@ -2030,6 +2099,10 @@ In account mode a child can be given a login of their own (see "Player logins").
 off unless a coach types the child's own email onto their record, it shows the child
 nothing a parent would not see, and clearing the field removes it. Decide with the
 family before adding one.
+
+The Unity Trophy (see "The Unity Trophy on a training") keeps each child's points from
+the club's in-house games. Only coaches are sent them; parents and players are not
+shown the games or the leaderboard.
 
 A session plan (see "Session plans on a training") holds no child's details: it is
 coaching material. Nothing about a child is stored with a plan. When a coach asks the
