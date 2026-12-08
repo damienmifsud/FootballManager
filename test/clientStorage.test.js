@@ -148,7 +148,8 @@ describe("clientStorage: the page's own team", () => {
 
   it("names nothing on a page that set no view, as before", async () => {
     await storage.set("k", "{}");
-    expect(global.fetch).toHaveBeenCalledWith("/api/data", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    // The page that saved, for the save guard (lib/saveGuard.js), and no team or hat.
+    expect(global.fetch).toHaveBeenCalledWith("/api/data", { method: "POST", headers: { "Content-Type": "application/json" }, body: expect.stringMatching(/^\{"_page":"p[a-z0-9]+"\}$/) });
   });
 
   it("a refused read carries the server's words and status, for the page to show", async () => {
@@ -179,5 +180,39 @@ describe("clientStorage: the page's own team", () => {
     window.identitySet({ kind: "parent", playerId: "pb2" }, "b");
     expect(window.identityGet("b")).toEqual({ kind: "parent", playerId: "pb2" });
     expect(window.identityGet()).toEqual({ kind: "parent", playerId: "pa" }); // A's, untouched
+  });
+});
+
+// lib/saveGuard.js: a save names the page that made it, says the number the
+// document was saved as, and a save the server refuses as out of date
+// throws with `stale`, so the dashboard loads the team again.
+describe("clientStorage set", () => {
+  let storage, sent;
+  beforeEach(async () => {
+    sent = [];
+    vi.resetModules();
+    storage = (await import("@/lib/clientStorage")).default;
+  });
+  afterEach(() => { delete global.fetch; });
+
+  it("names this page on every save, the same page each time, and passes on the number", async () => {
+    global.fetch = vi.fn(async (url, opts) => { sent.push(JSON.parse(opts.body)); return json(true, 200, { ok: true, rev: 7 }); });
+    expect(await storage.set("k", JSON.stringify({ team: { name: "U9" }, _rev: 6 }), true)).toEqual({ ok: true, rev: 7 });
+    await storage.set("k", { team: { name: "U9" } }, true);
+    expect(sent[0]).toMatchObject({ team: { name: "U9" }, _rev: 6 });
+    expect(sent[0]._page).toMatch(/^p[a-z0-9]+$/);
+    expect(sent[1]._page).toBe(sent[0]._page);
+  });
+
+  it("a save refused as out of date throws with stale and the server's words", async () => {
+    global.fetch = vi.fn(async () => json(false, 412, { error: "Someone else changed this team", stale: true }));
+    await expect(storage.set("k", "{}", true)).rejects.toMatchObject({ stale: true, message: "Someone else changed this team" });
+  });
+
+  it("any other refusal is not stale", async () => {
+    global.fetch = vi.fn(async () => json(false, 500, { error: "boom" }));
+    const e = await storage.set("k", "{}", true).catch((x) => x);
+    expect(e.message).toBe("boom");
+    expect(e.stale).toBeUndefined();
   });
 });

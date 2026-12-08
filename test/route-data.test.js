@@ -155,6 +155,55 @@ describe("account mode (AUTH_SECRET set)", () => {
       expect(setData).toHaveBeenCalledWith("a", body);
     });
 
+    // lib/saveGuard.js: each whole-document save is numbered and marked with
+    // the page that made it; a page that loaded an older number is refused
+    // unless the last save was its own.
+    describe("a page out of date", () => {
+      const stored = { team: { name: "A" }, fixtures: [{ id: "f1" }, { id: "f2" }], _rev: 4, _page: "pB" };
+      it("is refused when another page saved since it loaded, and nothing is written", async () => {
+        signedIn({ email: "coach@a.com", role: "coach" });
+        getData.mockResolvedValue(stored);
+        const { POST, STALE } = await loadRoute({ authOn: true });
+        const res = await POST(fakeRequest({ body: { team: { name: "A" }, fixtures: [{ id: "f1" }], _rev: 3, _page: "pA" } }));
+        expect(res.status).toBe(412);
+        expect(await res.json()).toMatchObject({ stale: true });
+        expect(setData).not.toHaveBeenCalled();
+      });
+      it("saves, numbered one on, when it loaded the latest", async () => {
+        signedIn({ email: "coach@a.com", role: "coach" });
+        getData.mockResolvedValue(stored);
+        setData.mockResolvedValue();
+        const { POST } = await loadRoute({ authOn: true });
+        const res = await POST(fakeRequest({ body: { team: { name: "A" }, fixtures: [{ id: "f1" }], _rev: 4, _page: "pA" } }));
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ ok: true, rev: 5 });
+        expect(setData.mock.calls[0][1]).toMatchObject({ fixtures: [{ id: "f1" }], _rev: 5, _page: "pA" });
+      });
+      it("its own saves one after another never refuse each other", async () => {
+        signedIn({ email: "coach@a.com", role: "coach" });
+        getData.mockResolvedValue(stored);
+        setData.mockResolvedValue();
+        const { POST } = await loadRoute({ authOn: true });
+        const res = await POST(fakeRequest({ body: { team: { name: "A" }, fixtures: [], _rev: 2, _page: "pB" } }));
+        expect(res.status).toBe(200);
+      });
+      it("a page that says no number is taken as before", async () => {
+        signedIn({ email: "coach@a.com", role: "coach" });
+        getData.mockResolvedValue(stored);
+        setData.mockResolvedValue();
+        const { POST } = await loadRoute({ authOn: true });
+        expect((await POST(fakeRequest({ body: { team: { name: "A" }, fixtures: [] } }))).status).toBe(200);
+      });
+      it("a reader never gets which page saved", async () => {
+        signedIn({ email: "coach@a.com", role: "coach" });
+        getData.mockResolvedValue(stored);
+        const { GET } = await loadRoute({ authOn: true });
+        const got = await (await GET(fakeRequest())).json();
+        expect(got._rev).toBe(4);
+        expect("_page" in got).toBe(false);
+      });
+    });
+
     it("keeps an RSVP written between the coach's GET and their POST", async () => {
       signedIn({ email: "coach@a.com", role: "coach" });
       // What is stored now: a parent replied to f1 after the coach's page loaded.

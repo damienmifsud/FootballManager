@@ -1257,8 +1257,27 @@ export default function App({ view } = {}) {
     setData(next);
     const docChanged = changedKeys(prev, next), teamChanged = changedKeys(prev?.team, next?.team);
     const body = { ...next, docChanged, teamChanged };
-    try { await window.storage.set(KEY, JSON.stringify(body), true, pageNamed); return true; }
-    catch (e) { console.error(e); setData((cur) => undoChanges(cur, prev, next, docChanged, teamChanged)); saveFailed(e); return false; }
+    try {
+      const saved = await window.storage.set(KEY, JSON.stringify(body), true, pageNamed);
+      // The number it was saved as, for this page's next save (lib/saveGuard.js).
+      if (Number.isInteger(saved?.rev)) setData((cur) => (cur && typeof cur === "object" ? { ...cur, _rev: saved.rev } : cur));
+      return true;
+    } catch (e) {
+      console.error(e);
+      // Another page or an AI assistant saved the team since this page
+      // loaded it: this save would have undone that, so it was refused. The
+      // page loads the team again, and the coach makes the change again.
+      if (e?.stale) {
+        try {
+          const r = await window.storage.get(KEY, true, pageNamed);
+          if (r && r.value && !(view?.team && r.team && r.team !== view.team)) setData(JSON.parse(r.value));
+          else setData((cur) => undoChanges(cur, prev, next, docChanged, teamChanged));
+        } catch { setData((cur) => undoChanges(cur, prev, next, docChanged, teamChanged)); }
+        setNotice(e.message);
+        return false;
+      }
+      setData((cur) => undoChanges(cur, prev, next, docChanged, teamChanged)); saveFailed(e); return false;
+    }
   }, [me, view, pageNamed]);
 
   // Local-only patch: the narrow routes have already written the field, so

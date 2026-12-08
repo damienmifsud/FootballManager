@@ -5,6 +5,7 @@ import { redactForViewer, brisbaneTodayISO } from "@/lib/visibility";
 import { preserveNarrowFields } from "@/lib/protect";
 import { withCrestsSafely, withoutCrests } from "@/lib/clubLogoStore";
 import { withCompetitionFormats, withoutCompetitionFormats } from "@/lib/competitions";
+import { saveMarks, isStale, stamp, withoutPage, STALE_SAVE } from "@/lib/saveGuard";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +40,7 @@ export async function GET(req) {
   // lib/clubLogoStore.js), and the format each competition is played in from
   // the club's set-up (competitionFormats, lib/competitions.js): worked out on
   // every read, never stored.
-  const shown = redactForViewer(doc, { role: v.hat.role, playerIds: v.hat.playerIds, todayISO: brisbaneTodayISO() });
+  const shown = redactForViewer(withoutPage(doc), { role: v.hat.role, playerIds: v.hat.playerIds, todayISO: brisbaneTodayISO() });
   return NextResponse.json(await withCrestsSafely(withCompetitionFormats(shown, v.team)), { headers });
 }
 
@@ -68,8 +69,14 @@ export async function POST(req) {
   let body;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "bad json" }, { status: 400 }); }
   const stored = await getData(v.team.slug);
+  // A page that loaded the document before another whole-document save would
+  // undo it (games, players, training added or changed since): refused, and
+  // the page loads the document again (lib/saveGuard.js).
+  const marks = saveMarks(body);
+  if (isStale(stored, marks)) return NextResponse.json({ error: STALE_SAVE, stale: true }, { status: 412 });
   // The crests and competition formats a read added are the library's and the
   // set-up's, not the team document's: never saved.
-  await setData(v.team.slug, preserveNarrowFields(stored, withoutCompetitionFormats(withoutCrests(body))));
-  return NextResponse.json({ ok: true });
+  const next = stamp(preserveNarrowFields(stored, withoutCompetitionFormats(withoutCrests(marks.doc))), stored, marks);
+  await setData(v.team.slug, next);
+  return NextResponse.json({ ok: true, ...(Number.isInteger(next?._rev) ? { rev: next._rev } : {}) });
 }
