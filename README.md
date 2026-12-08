@@ -627,9 +627,20 @@ draw keeps the draw's day, time, opponent and venue), record a result with score
 assists and a report, add a player or change a name, number or position, change the
 division or WhatsApp link, rate players and write their private note, pick who is in a
 competition's squad, change team settings (what parents see, the match format, the season,
-the usual kit), set the league page's draw link and fetch the fixtures again. Deleting a
-game, training or player, changing anyone's email, training sessions, lineups and match
-day, and club admin are still done on the site.
+the usual kit), set the league page's draw link and fetch the fixtures again. Adding or
+changing training sessions, lineups and match day, and club admin are still done on the
+site.
+
+**Deleting, and sign-in emails, wait for you on the site.** A coach's assistant can ask
+to delete a game, a training (a weekly one goes for every week) or a player, or to add or
+remove a parent's email or set a player's own, since those decide who can sign in. It
+never does these from the chat: they wait, for 30 minutes, under "Waiting for you" on
+/connect, and are made only when you choose Approve there, signed in as yourself. Text
+other people wrote reaches an assistant, and a model can be talked into things, so the
+yes for these comes from you on the site, not from the chat. If the game, training or
+player has changed since it was asked, or the connection that asked has ended, nothing
+is changed. A game from the league's draw can't be deleted (the next fetch would bring it
+back): it can be cancelled.
 
 These changes save the team's whole record, as the dashboard does, with its save number:
 a dashboard page opened before the assistant's change can't then undo it. Its next save
