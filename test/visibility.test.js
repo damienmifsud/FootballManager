@@ -657,7 +657,7 @@ describe("redactForViewer — the session plan on a training", () => {
   });
 });
 
-describe("redactForViewer — the Unity Trophy", () => {
+describe("redactForViewer — the Unity Cup", () => {
   const UNITY = { days: [{ id: "u20270112-abcde", dateISO: "2027-01-12", rounds: [{ games: [{ a: ["p1"], b: ["p2"] }] }], results: { "0_0": "A" } }] };
   const data = () => ({ team: { name: "A" }, players: [{ id: "p1", name: "Sam" }, { id: "p2", name: "Ali" }], fixtures: [], sessions: [], unity: UNITY });
 

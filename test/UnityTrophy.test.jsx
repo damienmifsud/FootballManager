@@ -7,7 +7,7 @@ import App from "@/components/Dashboard";
 import { isoLocal } from "@/lib/dashboardData";
 import { roundPlayers, cleanDay, UNITY_FORMAT } from "@/lib/unity";
 
-// The Unity Trophy screens (components/UnityTrophy.jsx): set-up from who's at
+// The Unity Cup screens (components/UnityTrophy.jsx): set-up from who's at
 // training, the teams and a result per game, the leaderboards, the changes a
 // coach makes mid-session, bringing in the old page's results, and the card on
 // a training in the real dashboard. The server is a stand-in that keeps what
@@ -69,7 +69,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete window.storage; });
 describe("setting up a training's games", () => {
   it("starts from who's at training: everyone ticked but the one who said they're out, by first name", async () => {
     show();
-    expect(screen.getByText("Unity Trophy", { selector: ".hname" })).toBeTruthy();
+    expect(screen.getByText("Unity Cup", { selector: ".hname" })).toBeTruthy();
     expect(screen.getByText("Tue, 12 Jan · 16:30 – 17:30")).toBeTruthy();
     expect(chip("Albie").getAttribute("aria-pressed")).toBe("false");
     expect(chip("Alfie").getAttribute("aria-pressed")).toBe("true");
@@ -218,7 +218,7 @@ describe("the leaderboard", () => {
     tab("Leaderboard");
     fireEvent.click(screen.getByRole("button", { name: "Copy the results" }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith("Copied. Paste it into a message."));
-    expect(writeText.mock.calls[0][0].split("\n").slice(0, 2)).toEqual(["Unity Trophy, Tue 12 Jan (1 of 2 rounds played)", "1. Alfie 6"]);
+    expect(writeText.mock.calls[0][0].split("\n").slice(0, 2)).toEqual(["Unity Cup, Tue 12 Jan (1 of 2 rounds played)", "1. Alfie 6"]);
   });
 
   it("Rules shows the deck's scoring", () => {
@@ -238,7 +238,7 @@ describe("bringing in the old page's results", () => {
   };
   it("matches the names to this team's players, says who isn't matched, and sends the days with this team's ids", async () => {
     show();
-    fireEvent.click(screen.getByRole("button", { name: "Bring in results from the old Unity Trophy page" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bring in results from the old Unity Cup page" }));
     const dlg = within(screen.getByRole("dialog", { name: "Bring in results" }));
     fireEvent.change(dlg.getByLabelText("Or paste it here"), { target: { value: "{ not json" } });
     expect(dlg.getByRole("alert").textContent).toBe("That file couldn't be read.");
@@ -264,7 +264,7 @@ describe("the card on a training", () => {
     rerender(<UnityCard data={makeData({ unity: { days: [{ ...PLAYED(), dateISO: OCC }] } })} s={s} occ={OCC} setModal={setModal} />);
     expect(screen.getByText("1 of 2 rounds played")).toBeTruthy();
     expect(screen.getByText("12 players · Leading: Alfie, 6")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Unity Trophy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unity Cup" }));
     expect(setModal).toHaveBeenCalledWith({ type: "unity", payload: { sessionId: "tue", occ: OCC } });
   });
 
@@ -290,7 +290,7 @@ describe("the card on a training", () => {
     await screen.findByText(label, { selector: ".label" });
     await act(async () => {});
   };
-  const card = () => screen.queryByRole("button", { name: "Unity Trophy" });
+  const card = () => screen.queryByRole("button", { name: "Unity Cup" });
 
   it("a coach sees it on a training with the switch on, and it opens the full screen and comes back", async () => {
     await load(dash(), true);
@@ -333,7 +333,7 @@ describe("the card on a training", () => {
     expect(screen.queryByText("Changes")).toBeNull();
     expect(screen.queryByText("Set pairings")).toBeNull();
     expect(screen.queryByText("Delete this session")).toBeNull();
-    expect(screen.queryByText("Bring in results from the old Unity Trophy page")).toBeNull();
+    expect(screen.queryByText("Bring in results from the old Unity Cup page")).toBeNull();
     expect(screen.queryByRole("button", { name: /bib, now/ })).toBeNull();
     tab("Leaderboard");
     expect(screen.getByRole("button", { name: /Copy the results/ })).toBeTruthy();

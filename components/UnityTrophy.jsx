@@ -1,5 +1,5 @@
 "use client";
-// The Unity Trophy on a training (lib/unity.js), for coaches:
+// The Unity Cup on a training (lib/unity.js), for coaches:
 //
 //   UnityCard     the card on a training's sheet: how far its games have got
 //   UnityTrophy   the full-screen takeover: Games (who's here, the teams for
@@ -30,7 +30,7 @@ async function readJson(res) { try { return await res.json(); } catch { return n
 const said = (j, fallback) => (typeof j?.error === "string" && j.error && !/^(forbidden|unauthorized|bad request|bad json)$/.test(j.error) ? j.error : fallback);
 
 export const UNITY_CSS = `
-/* Unity Trophy (coach only): the Team Hub's cards, hairline rows and tracked
+/* Unity Cup (coach only): the Team Hub's cards, hairline rows and tracked
    labels, Anton for numbers. The bib colours are the squad's own six. */
 .ut{--bib-blue:#1E63C8;--bib-green:#17874A;--bib-white:#FFFFFF;--bib-orange:#F58220;--bib-yellow:#F7D117;--bib-red:#C8102E;--bib-navy:#2D3A4C;}
 .ut-wrap{display:flex;flex-direction:column;gap:var(--card-gap);padding:16px 16px 48px}
@@ -170,12 +170,12 @@ export function UnityCard({ data, s, occ, setModal, readOnly }) {
     meta = `${plural(dayPlayers(day).length, "player")}${top.length ? ` · ${top.length > 1 ? "Level at the top" : "Leading"}: ${joinSome(top.map((x) => x.name))}, ${top[0].total}` : ""}`;
   }
   return (
-    <div className="card dutycard" role="button" tabIndex={0} aria-label="Unity Trophy"
+    <div className="card dutycard" role="button" tabIndex={0} aria-label="Unity Cup"
       onClick={open} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } }}>
       <div className="dc-slot">
         <span className="dc-ic fruit"><Trophy size={16} /></span>
         <div className="dc-txt">
-          <div className="dc-label">Unity Trophy</div>
+          <div className="dc-label">Unity Cup</div>
           <div className={"dc-val" + (day ? "" : " none")}>{val}</div>
           <div className="dc-meta">{meta}</div>
         </div>
@@ -394,10 +394,10 @@ export default function UnityTrophy({ data, sessionId, occ, named, patchLocal, s
   }, [days, data.players, labels]);
   const copy = async () => {
     let text;
-    if (lb === "season") text = resultsText(`Unity Trophy, running total after ${plural(season.cols.length, "session")}`, season.rows);
+    if (lb === "season") text = resultsText(`Unity Cup, running total after ${plural(season.cols.length, "session")}`, season.rows);
     else {
       const done = boardDay.rounds.filter((_, i) => roundStatus(boardDay, i) === "done").length;
-      text = resultsText(`Unity Trophy, ${niceDate(boardDay.dateISO)} (${done} of ${plural(boardDay.rounds.length, "round")} played)`, dayRows(boardDay));
+      text = resultsText(`Unity Cup, ${niceDate(boardDay.dateISO)} (${done} of ${plural(boardDay.rounds.length, "round")} played)`, dayRows(boardDay));
     }
     try { await navigator.clipboard.writeText(text); showToast("Copied. Paste it into a message."); } catch { setSheet({ type: "copy", text }); }
   };
@@ -418,7 +418,7 @@ export default function UnityTrophy({ data, sessionId, occ, named, patchLocal, s
             </button>
           );
         })}
-        {!readOnly && <div className="ut-links"><button type="button" className="ut-link quiet" onClick={() => setSheet({ type: "import", text: "", map: null })}>Bring in results from the old Unity Trophy page</button></div>}
+        {!readOnly && <div className="ut-links"><button type="button" className="ut-link quiet" onClick={() => setSheet({ type: "import", text: "", map: null })}>Bring in results from the old Unity Cup page</button></div>}
       </div>
     );
   };
@@ -685,12 +685,12 @@ export default function UnityTrophy({ data, sessionId, occ, named, patchLocal, s
         <header className="head">
           <button className="backbtn" aria-label="Back" onClick={close}><ChevronLeft size={18} /></button>
           <div className="hbody">
-            <div className="hname sub">Unity Trophy</div>
+            <div className="hname sub">Unity Cup</div>
             <div className="hkick">{niceDate(occ).replace(" ", ", ")}{training?.time ? ` · ${training.time}${training.endTime ? ` – ${training.endTime}` : ""}` : ""}</div>
           </div>
         </header>
         <div className="ut-wrap">
-          <div className="wi-seg" role="tablist" aria-label="Unity Trophy">
+          <div className="wi-seg" role="tablist" aria-label="Unity Cup">
             {[["games", "Games"], ["board", "Leaderboard"], ["rules", "Rules"]].map(([k, t]) => <button type="button" key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => { setTab(k); toTop(); }}>{t}</button>)}
           </div>
           {tab === "board" ? boardView() : tab === "rules" ? rulesView() : day ? dayView() : setupView()}
@@ -710,7 +710,7 @@ function ImportSheet({ sheet, setSheet, shut, data, days, labels, busy, act, sho
     if (!sheet.text.trim()) return null;
     try {
       const f = JSON.parse(sheet.text);
-      if (f?.format !== UNITY_FORMAT || !f.players || typeof f.players !== "object" || !Array.isArray(f.sessions)) return { error: "That isn't a Unity Trophy results file." };
+      if (f?.format !== UNITY_FORMAT || !f.players || typeof f.players !== "object" || !Array.isArray(f.sessions)) return { error: "That isn't a Unity Cup results file." };
       return { file: f };
     } catch { return { error: "That file couldn't be read." }; }
   }, [sheet.text]);
@@ -727,7 +727,7 @@ function ImportSheet({ sheet, setSheet, shut, data, days, labels, busy, act, sho
   const go = () => act({ action: "import", days: fresh }, { then: (j) => { shut(); showToast(`${plural(j?.added ?? fresh.length, "session")} brought in.`); } });
   return (
     <Sheet title="Bring in results" close={shut}>
-      <div className="note" style={{ marginBottom: 12 }}>For the sessions played on the old Unity Trophy page. Choose the results file, check each name is matched to the right player, then bring them in. Nothing already here is changed.</div>
+      <div className="note" style={{ marginBottom: 12 }}>For the sessions played on the old Unity Cup page. Choose the results file, check each name is matched to the right player, then bring them in. Nothing already here is changed.</div>
       <label className="btn ghost ut-wide" style={{ width: "100%", cursor: "pointer" }}><Upload size={18} />Choose the results file
         <input type="file" accept=".json,application/json" style={{ display: "none" }} aria-label="Results file" onChange={(e) => read(e.target.files?.[0])} /></label>
       <div className="field" style={{ marginTop: 12 }}><label htmlFor="ut-imp">Or paste it here</label>

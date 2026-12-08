@@ -696,7 +696,7 @@ describe("a team's club and the colours of its two kits", () => {
   });
 });
 
-describe("parents see: the Unity Trophy", () => {
+describe("parents see: the Unity Cup", () => {
   it("the switch is offered only to a team that uses the trophy", () => {
     expect(parentsSeeGroups({}).flatMap((g) => g.keys)).not.toContain("unityTrophy");
     expect(parentsSeeGroups({}).map((g) => g.title)).toEqual(["Before kick-off", "During the game", "After the game"]);

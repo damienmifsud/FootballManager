@@ -65,8 +65,8 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-const openPlan = async ({ session = 1, ageGroup, close = vi.fn(), change = vi.fn() } = {}) => {
-  render(<SessionPlan data={makeData({ ageGroup, plans: ON(session) })} sessionId="tue" occ="2027-01-12" named={{}} close={close} change={change} />);
+const openPlan = async ({ session = 1, ageGroup, close = vi.fn(), change = vi.fn(), unity } = {}) => {
+  render(<SessionPlan data={makeData({ ageGroup, plans: ON(session) })} sessionId="tue" occ="2027-01-12" named={{}} close={close} change={change} unity={unity} />);
   await screen.findByText("Start session");
   return { close, change };
 };
@@ -249,6 +249,19 @@ describe("game day", () => {
     const lists = [...document.querySelectorAll(".sp-list")].map((ul) => [...ul.querySelectorAll("li")].map((li) => li.textContent));
     expect(lists).toEqual([g.lookFor, g.conditions]);
     expect([...document.querySelectorAll(".sp-row .sp-name")].map((e) => e.textContent)).toEqual(["Skill carousel", "Fun competition", "Internal games", "Tournament finish"]);
+  });
+
+  it("offers the Unity Cup on a game day, on a team that uses it, and on no other session", async () => {
+    const unity = vi.fn();
+    await openPlan({ session: 3, unity });
+    fireEvent.click(screen.getByRole("button", { name: "Unity Cup" }));
+    expect(unity).toHaveBeenCalledTimes(1);
+    cleanup();
+    await openPlan({ session: 3 });
+    expect(screen.queryByRole("button", { name: "Unity Cup" })).toBeNull();
+    cleanup();
+    await openPlan({ session: 1, unity });
+    expect(screen.queryByRole("button", { name: "Unity Cup" })).toBeNull();
   });
 
   it("a game day block: conditions to set up, ticks to look for, and the coaching style", async () => {

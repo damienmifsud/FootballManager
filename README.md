@@ -2009,27 +2009,31 @@ out), `/api/session-plan/draft` (a session drafted from a coach's answers; it sa
 nothing) and `/api/session-plan/convert` (a club plan copied from its PDF, for a club
 admin; it saves nothing).
 
-## The Unity Trophy on a training
+## The Unity Cup on a training
 
 The club's in-house small-sided games, run from the coach's phone at training: teams
 that change every round, a result per game, and each player earning their own points
-(win 3, draw 1, loss 0). It is off until **Unity Trophy** is switched on for a team:
+(win 3, draw 1, loss 0). It is off until **Unity Cup** is switched on for a team:
 Club admin → the team → **Edit** → **Extras** → **Duties and features**.
 
 **Who sees it.** Coaches, to begin with: a parent's or player's browser is not sent the
 games, the results or the leaderboard (`lib/visibility.js` takes `unity` off the
 document for anyone who is not a coach). A coach can let them look: **Team settings** →
-**Parents can see** → **At training** → **The Unity Trophy's games and leaderboard**
+**Parents can see** → **At training** → **The Unity Cup's games and leaderboard**
 (`team.parentsSee.unityTrophy`, off by default, offered only while the team uses the
 trophy; a club admin has the same switch under *What parents see*). With it on, a
-training shows parents and players the Unity Trophy card once any games have been made,
+training shows parents and players the Unity Cup card once any games have been made,
 and it opens the same three tabs to look at only: the teams and each game's result in
 words, the leaderboards, the rules. Nothing there can be changed, set pairings are not
 sent, and `/api/unity` still answers 403 to anyone who is not a coach. Switching it off
 takes it away again at their next load.
 
-**What a coach does.** On a training, the **Unity Trophy** card sits under the session
-plan and opens the trophy for that training, full screen, with three tabs:
+**From a session plan.** On a team that also uses Session plans, a plan's **Game day**
+session has a **Unity Cup** button under **Start session**: it opens the cup for that
+training, and Back returns to the plan.
+
+**What a coach does.** On a training, the **Unity Cup** card sits under the session
+plan and opens the cup for that training, full screen, with three tabs:
 
 1. **Games.** *Who's here* starts with everyone ticked except those who replied that
    they are out. Choose the games at once (one pitch each), the rounds and each game's
@@ -2064,8 +2068,8 @@ played do not. The draw is made in the browser; the server checks what it is sen
 **Names.** First names, with the first letter of the last name where two players share
 one ("Leo G", "Leo K").
 
-**Results from the page this came from.** The trophy began as a page outside the site.
-**Bring in results from the old Unity Trophy page**, under *Other sessions*, takes that
+**Results from the page this came from.** The cup began as a page outside the site.
+**Bring in results from the old Unity Cup page**, under *Other sessions*, takes that
 page's data as a file (`footballmgr-unity-trophy`: its players' names and its
 sessions), matches each name to one of the team's players for the coach to check, and
 adds the sessions with their own dates and results. A session already here is left
@@ -2152,9 +2156,9 @@ off unless a coach types the child's own email onto their record, it shows the c
 nothing a parent would not see, and clearing the field removes it. Decide with the
 family before adding one.
 
-The Unity Trophy (see "The Unity Trophy on a training") keeps each child's points from
+The Unity Cup (see "The Unity Cup on a training") keeps each child's points from
 the club's in-house games. Only coaches are sent them, unless the team's coach switches
-on *The Unity Trophy's games and leaderboard* under *Parents can see*: then the team's
+on *The Unity Cup's games and leaderboard* under *Parents can see*: then the team's
 parents and players see every player's first name and points.
 
 A session plan (see "Session plans on a training") holds no child's details: it is

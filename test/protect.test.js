@@ -727,8 +727,8 @@ describe("Suggest stays the super admin's", () => {
   });
 });
 
-// unity (the Unity Trophy's games and results) has one writer too, /api/unity.
-describe("preserveNarrowFields — the Unity Trophy (unity)", () => {
+// unity (the Unity Cup's games and results) has one writer too, /api/unity.
+describe("preserveNarrowFields — the Unity Cup (unity)", () => {
   const UNITY = { days: [{ id: "u20270112-abcde", dateISO: "2027-01-12", rounds: [{ games: [{ a: ["p1"], b: ["p2"] }] }], results: { "0_0": "A" } }] };
 
   it("keeps the stored games and results when a stale copy saves a score, whatever it sends", () => {

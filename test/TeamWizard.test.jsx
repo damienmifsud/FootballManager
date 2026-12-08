@@ -460,7 +460,7 @@ describe("TeamWizard — creating a team", () => {
     expect(screen.queryByRole("button", { name: "New code" })).toBeNull();
     expect(screen.queryByRole("heading", { level: 5, name: "Site admin" })).toBeNull();
     // The team's own switches, Suggest not among them.
-    expect(sub("Duties and features").getAllByRole("switch").map((s) => s.getAttribute("aria-label"))).toEqual(["Fruit duty", "Jersey duty", "Goalkeeper duty", "Focus of the week", "Session plans", "Unity Trophy"]);
+    expect(sub("Duties and features").getAllByRole("switch").map((s) => s.getAttribute("aria-label"))).toEqual(["Fruit duty", "Jersey duty", "Goalkeeper duty", "Focus of the week", "Session plans", "Unity Cup"]);
     expect(screen.queryByRole("switch", { name: "Suggest (AI lineup)" })).toBeNull();
     goTo("Check and create");
     expect(screen.getByRole("button", { name: "Create team" }).disabled).toBe(false);

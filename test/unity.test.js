@@ -5,7 +5,7 @@ import {
   kidLabels, cleanDay, cleanRounds, cleanBibs, matchNames, mapDays, resultsText, DAY_ID, MAX_ROUNDS
 } from "@/lib/unity";
 
-// The Unity Trophy's own rules (lib/unity.js): how a headcount is split over
+// The Unity Cup's own rules (lib/unity.js): how a headcount is split over
 // the pitches, the draw, the scoring and leaderboards, bibs, what the server
 // keeps of a day, and bringing days in from the page this came from.
 const ids = (n) => Array.from({ length: n }, (_, i) => `p${String(i + 1).padStart(2, "0")}`);
@@ -135,7 +135,7 @@ describe("scoring and the leaderboards", () => {
     const t = dayTable(DAY());
     const rows = rank(Object.keys(t).map((id) => ({ id, name: id, total: t[id].total })));
     expect(rows.map((x) => [x.name, x.total, x.pos])).toEqual([["a", 4, 1], ["b", 4, 1], ["c", 1, 3], ["d", 1, 3]]);
-    expect(resultsText("Unity Trophy, Tue 12 Jan", rows)).toBe("Unity Trophy, Tue 12 Jan\n1. a 4\n1. b 4\n3. c 1\n3. d 1\nWin 3, draw 1, loss 0. Level on points share a place.");
+    expect(resultsText("Unity Cup, Tue 12 Jan", rows)).toBe("Unity Cup, Tue 12 Jan\n1. a 4\n1. b 4\n3. c 1\n3. d 1\nWin 3, draw 1, loss 0. Level on points share a place.");
   });
   it("the running total has a column for each day with a result, and a blank for a day a kid missed", () => {
     const later = { ...DAY(), id: "u20270119-bbbbb", dateISO: "2027-01-19", rounds: [{ games: [{ a: ["a", "e"], b: ["c", "d"] }] }], results: { "0_0": "B" } };

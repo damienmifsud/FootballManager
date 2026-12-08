@@ -15,7 +15,7 @@
 // Every write goes through its own narrow route (app/api/session-plan). The
 // words shown are the plan's own; nothing here shortens or rewrites a line.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ClipboardList, ChevronRight, ChevronLeft, ChevronDown, X, Play, Pause, RotateCcw, Check, Upload, Plus, ArrowDown, ArrowUp, ZoomIn, ZoomOut, Trash2, Sparkles, FileText } from "lucide-react";
+import { ClipboardList, ChevronRight, ChevronLeft, ChevronDown, X, Play, Pause, RotateCcw, Check, Upload, Plus, ArrowDown, ArrowUp, ZoomIn, ZoomOut, Trash2, Sparkles, FileText, Trophy } from "lucide-react";
 import { apiFetch } from "@/lib/pageView";
 import { readPlanFromPdf, PlanCheck, checkedPlan } from "@/components/SessionPlanRead";
 import { sanitizePlan, valueForAge, planFor, offerFor, cropStyle, sessionMeta, addDaysISO, nth, focusList, focusFor, focusOf, plansForFocus, planHoldsWeek, isClubPlan, isISODate, PLAN_FORMAT } from "@/lib/sessionPlan";
@@ -937,7 +937,9 @@ function BlockScreen({ plan, session, at, ageGroup, pages, back, go }) {
 
 // The full-screen plan for one training. `close` goes back to the training;
 // `change` opens the chooser.
-export default function SessionPlan({ data, sessionId, occ, named, close, change }) {
+// `unity`, on a team that uses the Unity Cup, opens it for this
+// training: offered on a plan's game day, whose games it can run.
+export default function SessionPlan({ data, sessionId, occ, named, close, change, unity }) {
   const s = (data.sessions || []).find((x) => x.id === sessionId);
   const at = s?.plans?.[occ];
   // undefined while the plan is read, null when it could not be.
@@ -1027,6 +1029,10 @@ export default function SessionPlan({ data, sessionId, occ, named, close, change
         </div>
 
         <button className="btn sp-start" onClick={() => show(0)}>Start session</button>
+        {session.kind === "Game day" && unity && (<>
+          <button className="btn ghost sp-start" style={{ marginTop: 0 }} onClick={unity}><Trophy size={18} />Unity Cup</button>
+          <div className="note" style={{ margin: "-4px 2px 0" }}>Run today's games as the Unity Cup: teams that change every round, and points for every player.</div>
+        </>)}
 
         {(f.principle || f.points?.length > 0) && (
           <div className="card focuscard">

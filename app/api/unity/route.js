@@ -6,8 +6,8 @@ import { cleanDay, cleanRounds, cleanBibs, isISODate, isRes, resKey, roundStatus
 
 export const dynamic = "force-dynamic";
 
-// The Unity Trophy on a training (lib/unity.js). Coaches only, on a team with
-// Unity Trophy switched on (lib/unityGuard.js). Each action is its own narrow
+// The Unity Cup on a training (lib/unity.js). Coaches only, on a team with
+// Unity Cup switched on (lib/unityGuard.js). Each action is its own narrow
 // write to data.unity and nothing else in the team's document, made over the
 // document as stored (lib/store.js updateData), so two coaches entering
 // results at once both land. Every answer carries the team's `unity` as kept.
@@ -60,7 +60,7 @@ export async function POST(req) {
       }
       const day = cleanDay(body.day, known);
       if (!day || roundPlayers(day.rounds[0]).length < MIN_PLAYERS) return bad("Those teams couldn't be saved. Make them again.");
-      if (days.length >= MAX_DAYS) return bad(`The trophy holds ${MAX_DAYS} sessions. Delete an old one to make room.`, 409);
+      if (days.length >= MAX_DAYS) return bad(`The cup holds ${MAX_DAYS} sessions. Delete an old one to make room.`, 409);
       let id = newId(occ);
       while (days.some((x) => x.id === id)) id = newId(occ);
       return done([...days, { id, dateISO: occ, sessionId, createdAt: Date.now(), ...day, results: {} }], { id });
@@ -78,7 +78,7 @@ export async function POST(req) {
         next.push({ id: d.id, dateISO: d.dateISO, createdAt: Number.isFinite(d.createdAt) ? d.createdAt : Date.now(), ...day });
         added++;
       }
-      if (next.length > MAX_DAYS) return bad(`The trophy holds ${MAX_DAYS} sessions.`, 409);
+      if (next.length > MAX_DAYS) return bad(`The cup holds ${MAX_DAYS} sessions.`, 409);
       return done(next, { added });
     }
 

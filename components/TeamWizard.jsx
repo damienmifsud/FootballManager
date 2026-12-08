@@ -1725,7 +1725,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                   </div>
                 );
               })}
-              <div className="adm-note">What families see of match day{form.features.unityTrophy ? " and the Unity Trophy" : ""}. The coach can change these any time in Team settings.</div>
+              <div className="adm-note">What families see of match day{form.features.unityTrophy ? " and the Unity Cup" : ""}. The coach can change these any time in Team settings.</div>
             </Sub>
             {/* With the club's crest built in and no logo of the team's own, there is nothing to choose: the team shows the crest. */}
             {!logoFromClub && (

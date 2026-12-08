@@ -1683,17 +1683,19 @@ export default function App({ view } = {}) {
           const toTraining = () => setModal(training ? { type: "session", payload: training, occ: sp.occ } : null);
           return isCoach && teamFeatures(data.team).sessionPlans
             ? <SessionPlan data={data} sessionId={sp.sessionId} occ={sp.occ} named={pageNamed} close={toTraining}
-                change={(edit) => setModal({ type: "sessionPlans", payload: typeof edit === "string" ? { ...sp, edit } : sp })} />
+                change={(edit) => setModal({ type: "sessionPlans", payload: typeof edit === "string" ? { ...sp, edit } : sp })}
+                unity={teamFeatures(data.team).unityTrophy ? () => setModal({ type: "unity", payload: { sessionId: sp.sessionId, occ: sp.occ, from: "plan" } }) : undefined} />
             : null;
         })()
       ) : modal && modal.type === "unity" ? (
-        // The Unity Trophy for one training, full screen. Back goes to the training.
+        // The Unity Cup for one training, full screen. Back goes to the training,
+        // or to the session plan whose game day it was opened from.
         (() => {
           const up = modal.payload || {};
           const training = (data.sessions || []).find((x) => x.id === up.sessionId);
           return training && (isCoach ? teamFeatures(data.team).unityTrophy : parentsSeeUnity(data.team))
             ? <UnityTrophy readOnly={!isCoach} parentsSee={parentsSeeUnity(data.team)} data={data} sessionId={up.sessionId} occ={up.occ} named={pageNamed} patchLocal={patchLocal} showToast={showToast}
-                close={() => setModal({ type: "session", payload: training, occ: up.occ })} />
+                close={() => setModal(up.from === "plan" ? { type: "sessionPlan", payload: { sessionId: up.sessionId, occ: up.occ } } : { type: "session", payload: training, occ: up.occ })} />
             : null;
         })()
       ) : modal ? (
@@ -5858,7 +5860,7 @@ function SessionSheet({ data, persist, patchLocal, showToast, payload, occ, isCo
       <SessionPlanCard {...{ data, s, occ: showISO, named, setModal, patchLocal, showToast }} />
     )}
 
-    {/* The Unity Trophy, on the same kind of training: the coach's, and to look
+    {/* The Unity Cup, on the same kind of training: the coach's, and to look
         at for parents and players once the coach has switched that on and
         there are games to show. */}
     {showISO && !carnival && (s.kind || "training") === "training" && (isCoach ? teamFeatures(data.team).unityTrophy : parentsSeeUnity(data.team) && unityDays(data).length > 0) && (

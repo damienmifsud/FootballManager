@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { fakeRequest } from "./helpers/fakeRequest";
 
-// The Unity Trophy route (app/api/unity): the narrow writes that make a
+// The Unity Cup route (app/api/unity): the narrow writes that make a
 // training's games, record a result, draw rounds again, change bibs, delete a
-// day and bring days in. Coaches only, on a team with Unity Trophy switched
+// day and bring days in. Coaches only, on a team with Unity Cup switched
 // on. The store is an in-memory stand-in with the real functions' names.
 const { auth, db, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), db: { data: {} }, teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
@@ -64,7 +64,7 @@ describe("who may use it", () => {
     expect((await post(r, { action: "make", sessionId: "tue", occ: "2027-01-12", day: DAY() })).status).toBe(401);
     expect("unity" in db.data.a).toBe(false);
   });
-  it("a coach is refused while Unity Trophy is switched off for the team", async () => {
+  it("a coach is refused while Unity Cup is switched off for the team", async () => {
     db.data.a = TEAM_DOC(false);
     session();
     const res = await post(await load(), { action: "make", sessionId: "tue", occ: "2027-01-12", day: DAY() });
