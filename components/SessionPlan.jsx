@@ -7,7 +7,8 @@
 //                      the club's sessions for it and coaches' own, a plan
 //                      opened, Make my own (drafted from the coach's answers)
 //                      and a PDF kept for reference. Whoever looks after the
-//                      club's plans can add one from its PDF and data file.
+//                      club's plans can add one from its PDF (read and checked:
+//                      components/SessionPlanRead.jsx) or with a data file.
 //   SessionPlan        the full-screen takeover: the plan for the training,
 //                      then each block's Set up and Coach with its clock
 //
@@ -16,7 +17,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ClipboardList, ChevronRight, ChevronLeft, ChevronDown, X, Play, Pause, RotateCcw, Check, Upload, Plus, ArrowDown, ArrowUp, ZoomIn, ZoomOut, Trash2, Sparkles, FileText } from "lucide-react";
 import { apiFetch } from "@/lib/pageView";
-import { sanitizePlan, valueForAge, planFor, offerFor, cropStyle, sessionMeta, addDaysISO, nth, focusList, focusFor, focusOf, plansForFocus, planHoldsWeek, isClubPlan, PLAN_FORMAT } from "@/lib/sessionPlan";
+import { readPlanFromPdf, PlanCheck, checkedPlan } from "@/components/SessionPlanRead";
+import { sanitizePlan, valueForAge, planFor, offerFor, cropStyle, sessionMeta, addDaysISO, nth, focusList, focusFor, focusOf, plansForFocus, planHoldsWeek, isClubPlan, isISODate, PLAN_FORMAT } from "@/lib/sessionPlan";
 
 const PAGE_W = 1600;            // a page is drawn this wide
 const PAGE_MAX_BYTES = 350_000; // and kept under this as a JPEG
@@ -317,10 +319,11 @@ function AddPlan({ named, loadPdf, back, done }) {
   const [state, setState] = useState("idle"); // idle | reading | sending
   const [sent, setSent] = useState(0);
   const [found, setFound] = useState(false); // the site had the data for this PDF itself
+  const [read, setRead] = useState(null);    // the plan was read from the PDF: { pagesText }
 
   const onData = async (e) => {
     const f = e.target.files?.[0];
-    setErr(""); setPlan(null); setFound(false); setPlanName(f?.name || "");
+    setErr(""); setPlan(null); setFound(false); setRead(null); setPlanName(f?.name || "");
     if (!f) return;
     let raw = null;
     try { raw = JSON.parse(await f.text()); } catch {}
@@ -334,7 +337,7 @@ function AddPlan({ named, loadPdf, back, done }) {
     if (!f) return;
     setState("reading");
     // A plan the site knows needs no data file: it is found by the PDF's name.
-    if (!planName) { const known = await knownPlan(f.name); setPlan(known); setFound(!!known); }
+    if (!planName) { const known = await knownPlan(f.name); setPlan(known); setFound(!!known); setRead(null); }
     try { setPages(await pagesOf(f, loadPdf)); }
     catch (x) { setErr(x?.message && /Page \d+ is too/.test(x.message) ? x.message : "Couldn't read that PDF."); }
     finally { setState("idle"); }
@@ -345,14 +348,26 @@ function AddPlan({ named, loadPdf, back, done }) {
   // A data file that names a page the PDF doesn't have is refused.
   const missing = plan && pages ? blocks.find((b) => b.page && b.page > pages.length) : null;
 
+  // The site's copy of the plan in the PDF, to check before it is added.
+  const readIt = async () => {
+    setErr(""); setState("copying");
+    try { const got = await readPlanFromPdf(pdfFile, loadPdf, named); setPlan(got.plan); setRead({ pagesText: got.pagesText }); }
+    catch (x) { setErr(x.message); }
+    finally { setState("idle"); }
+  };
+  const canRead = !!pages && !plan && !planName;
+
   const add = async () => {
     // Say what is missing, so the button never does nothing.
     if (!pages) return setErr(pdfFile ? "That PDF couldn't be read. Choose it again." : "Choose the plan's PDF first.");
-    if (!plan) return setErr("The site doesn't have the data for this PDF yet, so it needs its data file too. Without one, a coach can still keep the PDF with “Add a PDF for reference”.");
+    if (!plan) return setErr("The site doesn't have the data for this PDF yet. Tap “Read the plan from this PDF”, or choose its data file.");
     if (missing) return;
+    const checked = read ? checkedPlan(plan, read.pagesText, read.sure) : { plan };
+    if (checked.amber) setRead({ ...read, sure: checked.amber });
+    if (checked.error) return setErr(checked.error);
     setErr(""); setState("sending"); setSent(0);
     try {
-      done(await sendPlan({ plan, pages, owner: "club", named, onPage: setSent }));
+      done(await sendPlan({ plan: checked.plan, pages, owner: "club", named, onPage: setSent }));
     } catch (x) { setErr(x.message); setState("idle"); }
   };
 
@@ -361,26 +376,35 @@ function AddPlan({ named, loadPdf, back, done }) {
       <button className="lib-back" aria-label="Back" onClick={back}><ChevronLeft size={18} /></button>
       <h2>Add a club plan</h2>
     </div>
-    <div className="note" style={{ marginBottom: 12 }}>Choose the plan the club sent as a PDF. For a plan the site already knows, that is all it needs; for any other, choose its data file too. Every team with Session plans on will see it.</div>
+    <div className="note" style={{ marginBottom: 12 }}>Choose the plan the club sent as a PDF. For a plan the site already knows, that is all it needs. For any other, the site reads the plan from the PDF and you check it before it is added. Every team with Session plans on will see it.</div>
     <label className="filebtn">
       <Upload size={16} aria-hidden="true" />{pdfFile ? "Plan PDF: " + pdfFile.name : "Plan PDF"}
       <input type="file" accept="application/pdf,.pdf" aria-label="Plan PDF" onChange={onPdf} />
     </label>
-    <label className="filebtn" style={{ marginTop: 8 }}>
-      <Upload size={16} aria-hidden="true" />{planName ? "Plan data file: " + planName : found ? "Plan data file (not needed)" : "Plan data file"}
-      <input type="file" accept="application/json,.json" aria-label="Plan data file" onChange={onData} />
-    </label>
     {state === "reading" && <div className="note" style={{ marginTop: 10 }}>Reading the PDF…</div>}
+    {canRead && state !== "reading" && (<>
+      <div className="note" style={{ marginTop: 10 }}>The site doesn't have the data for this PDF. It can read the plan from the PDF: you check every line before it is added.</div>
+      <button className="btn ghost" style={{ width: "100%", marginTop: 8 }} disabled={state !== "idle"} onClick={readIt}>{state === "copying" ? "Reading the plan… this can take a minute or two" : "Read the plan from this PDF"}</button>
+    </>)}
+    <details style={{ marginTop: 10 }} open={!!planName}>
+      <summary className="lib-note" style={{ cursor: "pointer" }}>Have a plan data file?</summary>
+      <label className="filebtn" style={{ marginTop: 8 }}>
+        <Upload size={16} aria-hidden="true" />{planName ? "Plan data file: " + planName : found ? "Plan data file (not needed)" : "Plan data file"}
+        <input type="file" accept="application/json,.json" aria-label="Plan data file" onChange={onData} />
+      </label>
+    </details>
     {found && plan && <div className="note" style={{ marginTop: 10 }} role="status">The site has the data for {plan.title}, so no data file is needed.</div>}
     {missing && <div className="lib-err" role="alert">The data file puts “{missing.name}” on page {missing.page}, and this PDF has {pages.length} {pages.length === 1 ? "page" : "pages"}. Check they are the same plan.</div>}
     {err && <div className="lib-err" role="alert">{err}</div>}
     {plan && pages && !missing && (<>
       <div className="sp-title" style={{ marginTop: 14 }}>{plan.title}</div>
       <div className="sp-kind">{plan.sessions.length} {plan.sessions.length === 1 ? "session" : "sessions"} · {blocks.length} blocks · {diagrams.length} diagrams · {pages.length} {pages.length === 1 ? "page" : "pages"}</div>
-      {plan.weekOf && <div className="sp-kind">Week of {weekLabel(plan.weekOf)}</div>}
-      <div className="lib-crops">
-        {diagrams.map((b, i) => <div key={i}><Crop box={b.box} page={pages[b.page - 1]} alt={`Diagram for ${b.name}`} /><small>{b.name}</small></div>)}
-      </div>
+      {plan.weekOf && isISODate(plan.weekOf) && <div className="sp-kind">Week of {weekLabel(plan.weekOf)}</div>}
+      {read ? <PlanCheck plan={plan} onChange={setPlan} pages={pages} pagesText={read.pagesText} /> : (
+        <div className="lib-crops">
+          {diagrams.map((b, i) => <div key={i}><Crop box={b.box} page={pages[b.page - 1]} alt={`Diagram for ${b.name}`} /><small>{b.name}</small></div>)}
+        </div>
+      )}
     </>)}
     <button className="btn ds-btn" style={{ width: "100%" }} disabled={state !== "idle"} onClick={add}>
       {state === "sending" ? `Adding… page ${Math.min(sent + 1, pages.length)} of ${pages.length}` : "Add plan"}

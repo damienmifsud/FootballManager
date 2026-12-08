@@ -432,6 +432,40 @@ describe("the chooser", () => {
     vi.restoreAllMocks();
   });
 
+  it("a club plan the site doesn't know is read from its PDF, checked in a form, then added", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 8));
+    const { weekOf, ...copied } = WEEK2;
+    copied.sessions = JSON.parse(JSON.stringify(copied.sessions));
+    const was = copied.sessions[0].blocks[0].rules[0];
+    copied.sessions[0].blocks[0].rules[0] = "A line the plan never wrote.";
+    const words = [WEEK2.title, WEEK2.ages, ...WEEK2.kit, JSON.stringify(WEEK2.focus), JSON.stringify(WEEK2.sessions)].join(" ");
+    const page = { getViewport: ({ scale }) => ({ width: 800 * scale, height: 450 * scale }), render: () => ({ promise: Promise.resolve() }), getTextContent: async () => ({ items: [{ str: words, transform: [1, 0, 0, 1, 0, 0] }] }) };
+    const loadPdf = async () => ({ getDocument: () => ({ promise: Promise.resolve({ numPages: 5, getPage: async () => page }) }) });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ fillRect() {} });
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,/9j/AAAA");
+    const add = vi.fn(() => json({ id: ID2, pages: 5 }));
+    stubFetch({ index: [], manage: true, add });
+    const base = fetch.getMockImplementation();
+    const convert = vi.fn(() => json({ plan: copied, weekLabel: "18 Jan" }));
+    fetch.mockImplementation((url, init) => (String(url).startsWith("/api/session-plan/convert") ? convert(init) : base(url, init)));
+    sheet({ loadPdf });
+    fireEvent.click(await screen.findByRole("button", { name: "Add a club plan" }));
+    const pdf = new File(["%PDF-"], "skills night.pdf");
+    pdf.arrayBuffer = async () => new ArrayBuffer(1);
+    fireEvent.change(screen.getByLabelText("Plan PDF"), { target: { files: [pdf] } });
+    fireEvent.click(await screen.findByRole("button", { name: "Read the plan from this PDF" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/^1 line is not on the page as written/);
+    expect(convert.mock.calls[0][0].body.get("pdf").name).toBe("skills night.pdf");
+    expect(screen.getByLabelText("Week beginning (the Monday)").value).toBe("2027-01-18");
+    fireEvent.change(screen.getByDisplayValue("A line the plan never wrote."), { target: { value: was } });
+    expect(screen.getByRole("status").textContent).toMatch(/^Every line is on its page/);
+    fireEvent.click(screen.getByRole("button", { name: "Add plan" }));
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+    expect(add.mock.calls[0][0]).toEqual({ plan: WEEK2, owner: "club" });
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  }, 30000);
+
   it("a plan opens on the session this training is offered, and Use puts it on", async () => {
     stubFetch({ attach: attached });
     const { setModal } = sheet();
