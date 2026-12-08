@@ -3323,27 +3323,44 @@ function KitCard({ team, patchLocal }) {
     }
   };
   const pick = (strip) => { if (strip !== cur) save({ strip }); };
-  // A kit's colour: only that kit's is sent, and the server puts it over the
-  // team's as stored, so the other kit keeps a colour another coach has given
-  // it since this page loaded. The answer is both as stored.
-  // Only that kit is shown changed, put back on a failure, or taken from
-  // the answer, so another kit's tap still on its way is left as it is.
+  // A kit's colour: only that kit's is sent (kitChanges), and the server puts
+  // it over the team's as stored, so the other kit keeps a colour another
+  // coach has given it since this page loaded. The answer is both as stored.
+  // Each kit's taps are counted: while one is on its way, the coach's latest
+  // colour stays on the screen, and once the last of them is answered (or
+  // fails) the kit shows what the server last said it has. A kit with nothing
+  // on its way takes its colour from any answer.
+  const taps = useRef({});
+  const setSide = (side, colour) => patchLocal((d) => {
+    const kit = { ...sanitizeKit(d.team?.kit) };
+    if (colour) kit[side] = colour; else delete kit[side];
+    return { ...d, team: { ...d.team, kit } };
+  });
   const paint = (side, key) => {
-    const was = sanitizeKit(team?.kit)[side] || "";
-    const setSide = (colour) => patchLocal((d) => {
-      const kit = { ...sanitizeKit(d.team?.kit) };
-      if (colour) kit[side] = colour; else delete kit[side];
-      return { ...d, team: { ...d.team, kit } };
-    });
+    const t = taps.current[side] || (taps.current[side] = { n: 0, out: 0, stored: "" });
+    if (!t.out) t.stored = sanitizeKit(team?.kit)[side] || "";
+    const me = ++t.n;
+    t.out += 1;
     setErr("");
-    setSide(key);
+    setSide(side, key);
     (async () => {
       try {
-        const res = await fetchJson("/api/team-settings", { kit: { [side]: key } }, { named });
-        if (res?.team && "kit" in res.team) setSide(sanitizeKit(res.team.kit)[side] || "");
+        const res = await fetchJson("/api/team-settings", { kitChanges: { [side]: key } }, { named });
+        const answered = res?.team && "kit" in res.team ? sanitizeKit(res.team.kit) : null;
+        if (answered) {
+          t.stored = answered[side] || "";
+          if (me === t.n || t.out === 1) setSide(side, t.stored);
+          for (const other of ["home", "away"]) {
+            if (other === side || taps.current[other]?.out) continue;
+            if (taps.current[other]) taps.current[other].stored = answered[other] || "";
+            setSide(other, answered[other] || "");
+          }
+        } else t.stored = key; // saved, the answer saying no more
       } catch (e) {
-        setSide(was);
+        if (me === t.n || t.out === 1) setSide(side, t.stored);
         setErr(saveErrorText(e));
+      } finally {
+        t.out -= 1;
       }
     })();
   };

@@ -627,7 +627,7 @@ describe("POST /api/team-settings — kit (the colours of the two kits)", () => 
   it("saves the home and away colours, keeps every other team key and echoes only what was saved", async () => {
     coachSession();
     const { POST } = await loadRoute({ authOn: true });
-    const res = await POST(fakeRequest({ body: { kit: { home: "sky", away: "navy" } } }));
+    const res = await POST(fakeRequest({ body: { kitChanges: { home: "sky", away: "navy" } } }));
     expect(res.status).toBe(200);
     const [, saved] = setData.mock.calls[0];
     const original = DATA();
@@ -641,7 +641,7 @@ describe("POST /api/team-settings — kit (the colours of the two kits)", () => 
     const { POST } = await loadRoute({ authOn: true });
     for (const [kit, kept] of [[{ home: "teal", away: "navy" }, { away: "navy" }], [{ home: "Red" }, {}], ["sky", {}], [null, {}], [["sky"], {}]]) {
       setData.mockClear();
-      const res = await POST(fakeRequest({ body: { kit } }));
+      const res = await POST(fakeRequest({ body: { kitChanges: kit } }));
       expect(res.status).toBe(200);
       expect(setData.mock.calls[0][1].team.kit).toEqual(kept);
     }
@@ -651,7 +651,7 @@ describe("POST /api/team-settings — kit (the colours of the two kits)", () => 
     coachSession();
     getData.mockResolvedValue({ ...DATA(), team: { ...DATA().team, strip: "Blue", kit: { home: "sky" } } });
     const { POST } = await loadRoute({ authOn: true });
-    await POST(fakeRequest({ body: { kit: { home: "green", away: "white" } } }));
+    await POST(fakeRequest({ body: { kitChanges: { home: "green", away: "white" } } }));
     expect(setData.mock.calls[0][1].team).toMatchObject({ strip: "Blue", kit: { home: "green", away: "white" } });
     setData.mockClear();
     await POST(fakeRequest({ body: { strip: "Red" } }));
@@ -663,14 +663,24 @@ describe("POST /api/team-settings — kit (the colours of the two kits)", () => 
     // Another coach made the away kit white after this page loaded it as navy.
     getData.mockResolvedValue({ ...DATA(), team: { ...DATA().team, kit: { home: "sky", away: "white" } } });
     const { POST } = await loadRoute({ authOn: true });
-    const res = await POST(fakeRequest({ body: { kit: { home: "green" } } }));
+    const res = await POST(fakeRequest({ body: { kitChanges: { home: "green" } } }));
     expect(setData.mock.calls[0][1].team.kit).toEqual({ home: "green", away: "white" });
     // The answer is both kits as stored.
     expect(await res.json()).toEqual({ ok: true, team: { kit: { home: "green", away: "white" } } });
     // "" takes one kit's colour away and leaves the other.
     setData.mockClear();
-    await POST(fakeRequest({ body: { kit: { away: "" } } }));
+    await POST(fakeRequest({ body: { kitChanges: { away: "" } } }));
     expect(setData.mock.calls[0][1].team.kit).toEqual({ home: "sky" });
+  });
+
+  it("both kits sent together, as a page opened before colours went kit by kit sends them, are refused with words to reload", async () => {
+    coachSession();
+    getData.mockResolvedValue({ ...DATA(), team: { ...DATA().team, kit: { home: "sky", away: "white" } } });
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { kit: { home: "green", away: "navy" } } }));
+    expect(res.status).toBe(403); // the status whose words such a page shows
+    expect(await res.json()).toEqual({ error: "Team settings has been updated. Reload the page, then change the colour again." });
+    expect(setData).not.toHaveBeenCalled();
   });
 
   it("is a coach's to set, never a parent's", async () => {
@@ -678,7 +688,7 @@ describe("POST /api/team-settings — kit (the colours of the two kits)", () => 
     membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", teamName: "A", role: "parent", playerId: "p1", playerName: "Sam" }] });
     teamBySlug.mockResolvedValue({ slug: "a", name: "A" });
     const { POST } = await loadRoute({ authOn: true });
-    expect((await POST(fakeRequest({ body: { kit: { home: "sky" } } }))).status).toBe(403);
+    expect((await POST(fakeRequest({ body: { kitChanges: { home: "sky" } } }))).status).toBe(403);
     expect(setData).not.toHaveBeenCalled();
   });
 });
