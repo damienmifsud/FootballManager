@@ -149,7 +149,7 @@ describe("clientStorage: the page's own team", () => {
   it("names nothing on a page that set no view, as before", async () => {
     await storage.set("k", "{}");
     // The page that saved, for the save guard (lib/saveGuard.js), and no team or hat.
-    expect(global.fetch).toHaveBeenCalledWith("/api/data", { method: "POST", headers: { "Content-Type": "application/json" }, body: expect.stringMatching(/^\{"_page":"p[a-z0-9]+"\}$/) });
+    expect(global.fetch).toHaveBeenCalledWith("/api/data", { method: "POST", headers: { "Content-Type": "application/json" }, body: expect.stringMatching(/^\{"_rev":0,"_page":"p[a-z0-9]+"\}$/) });
   });
 
   it("a refused read carries the server's words and status, for the page to show", async () => {
