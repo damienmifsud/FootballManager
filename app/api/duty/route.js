@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getData, setData } from "@/lib/store";
+import { updateData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { teamFeatures } from "@/lib/teamSetup";
 
@@ -53,51 +53,57 @@ export async function POST(req) {
   if (v.error) return viewerError(v);
   const team = v.team;
 
-  const data = await getData(team.slug);
-  if (!data) return NextResponse.json({ error: "no data" }, { status: 404 });
-  const fixture = (data.fixtures || []).find((f) => f.id === fixtureId);
-  if (!fixture) return NextResponse.json({ error: "no such fixture" }, { status: 404 });
-  if (!teamFeatures(data.team)[DUTY_FEATURE[duty]]) {
-    return NextResponse.json({ error: "duty turned off" }, { status: 400 });
-  }
-  if (playerId && !(data.players || []).some((p) => p.id === playerId)) {
-    return NextResponse.json({ error: "no such player" }, { status: 400 });
-  }
-
-  // Permission: the worn hat decides.
-  if (v.mode === "account") {
-    const hat = v.hat || {};
-    if (hat.role === "parent") {
-      if (duty === "gk") return refuse(GK_COACH_ONLY);
-      const own = hat.playerIds || [];
-      const current = fixture[duty] || "";
-      if (playerId && !own.includes(playerId)) return refuse(OWN_CHILD_ONLY);
-      if (current && !own.includes(current)) return refuse(playerId ? ALREADY_TAKEN : OWN_CHILD_ONLY);
-    } else if (hat.role !== "coach") {
-      return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  // Made over the document as stored, and again over a write that lands
+  // meanwhile (lib/store.js updateData), so neither undoes the other.
+  const { reply } = await updateData(team.slug, (data) => {
+    if (!data) return { reply: NextResponse.json({ error: "no data" }, { status: 404 }) };
+    const fixture = (data.fixtures || []).find((f) => f.id === fixtureId);
+    if (!fixture) return { reply: NextResponse.json({ error: "no such fixture" }, { status: 404 }) };
+    if (!teamFeatures(data.team)[DUTY_FEATURE[duty]]) {
+      return { reply: NextResponse.json({ error: "duty turned off" }, { status: 400 }) };
     }
-  }
+    if (playerId && !(data.players || []).some((p) => p.id === playerId)) {
+      return { reply: NextResponse.json({ error: "no such player" }, { status: 400 }) };
+    }
 
-  // Merge just this one fixture's duty (and, for a newly set keeper, the
-  // plan's block-1 GK slot when the plan already has one); every other field
-  // on the fixture and every other record in the document is preserved.
-  let saved;
-  const next = {
-    ...data,
-    fixtures: data.fixtures.map((f) => {
-      if (f.id !== fixtureId) return f;
-      const merged = { ...f, [duty]: playerId };
-      const first = Array.isArray(f.plan?.assignments) ? f.plan.assignments[0] : null;
-      if (duty === "gk" && playerId && first && typeof first === "object" && !Array.isArray(first) && "GK" in first) {
-        merged.plan = { ...f.plan, assignments: f.plan.assignments.map((b, i) => (i === 0 ? { ...b, GK: playerId } : b)) };
+    // Permission: the worn hat decides.
+    if (v.mode === "account") {
+      const hat = v.hat || {};
+      if (hat.role === "parent") {
+        if (duty === "gk") return { reply: refuse(GK_COACH_ONLY) };
+        const own = hat.playerIds || [];
+        const current = fixture[duty] || "";
+        if (playerId && !own.includes(playerId)) return { reply: refuse(OWN_CHILD_ONLY) };
+        if (current && !own.includes(current)) return { reply: refuse(playerId ? ALREADY_TAKEN : OWN_CHILD_ONLY) };
+      } else if (hat.role !== "coach") {
+        return { reply: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
       }
-      saved = merged;
-      return merged;
-    })
-  };
-  await setData(team.slug, next);
-  return NextResponse.json({
-    ok: true,
-    fixture: { id: saved.id, fruit: saved.fruit || "", gk: saved.gk || "", jersey: saved.jersey || "" }
+    }
+
+    // Merge just this one fixture's duty (and, for a newly set keeper, the
+    // plan's block-1 GK slot when the plan already has one); every other field
+    // on the fixture and every other record in the document is preserved.
+    let saved;
+    const next = {
+      ...data,
+      fixtures: data.fixtures.map((f) => {
+        if (f.id !== fixtureId) return f;
+        const merged = { ...f, [duty]: playerId };
+        const first = Array.isArray(f.plan?.assignments) ? f.plan.assignments[0] : null;
+        if (duty === "gk" && playerId && first && typeof first === "object" && !Array.isArray(first) && "GK" in first) {
+          merged.plan = { ...f.plan, assignments: f.plan.assignments.map((b, i) => (i === 0 ? { ...b, GK: playerId } : b)) };
+        }
+        saved = merged;
+        return merged;
+      })
+    };
+    return {
+      write: next,
+      reply: NextResponse.json({
+        ok: true,
+        fixture: { id: saved.id, fruit: saved.fruit || "", gk: saved.gk || "", jersey: saved.jersey || "" }
+      })
+    };
   });
+  return reply;
 }

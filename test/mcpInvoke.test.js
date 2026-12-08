@@ -13,7 +13,7 @@ const { nextAuthAuth, getData, setData, teamBySlug, teamFromCookieHeader, member
 vi.mock("next-auth", () => ({ default: () => ({ handlers: {}, auth: nextAuthAuth, signIn: vi.fn(), signOut: vi.fn() }) }));
 vi.mock("next-auth/providers/resend", () => ({ default: vi.fn() }));
 vi.mock("@auth/upstash-redis-adapter", () => ({ UpstashRedisAdapter: vi.fn() }));
-vi.mock("@/lib/store", () => ({ getData, setData }));
+vi.mock("@/lib/store", async () => ({ getData, setData, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
 vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 vi.mock("@/app/api/me/route", () => ({

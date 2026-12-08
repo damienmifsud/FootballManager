@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getData, setData } from "@/lib/store";
+import { updateData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { twinOf } from "@/lib/dashboardData";
 
@@ -64,62 +64,65 @@ export async function POST(req) {
   if (v.error) return viewerError(v);
   const team = v.team;
 
-  const data = await getData(team.slug);
-  if (!data) return NextResponse.json({ error: "no data" }, { status: 404 });
+  // Made over the document as stored, and again over a write that lands
+  // meanwhile (lib/store.js updateData), so neither undoes the other.
+  const { reply } = await updateData(team.slug, (data) => {
+    if (!data) return { reply: NextResponse.json({ error: "no data" }, { status: 404 }) };
 
-  const player = (data.players || []).find((p) => p.id === playerId);
-  if (!player) return NextResponse.json({ error: "no such player" }, { status: 404 });
+    const player = (data.players || []).find((p) => p.id === playerId);
+    if (!player) return { reply: NextResponse.json({ error: "no such player" }, { status: 404 }) };
 
-  // Permission + attribution: the worn hat decides.
-  let label;
-  if (v.mode === "account") {
-    const hat = v.hat || {};
-    if (hat.role === "coach") {
-      label = "Coach";
-    } else if (hat.role === "parent" && (hat.playerIds || []).includes(playerId)) {
-      label = player.name || "Parent";
+    // Permission + attribution: the worn hat decides.
+    let label;
+    if (v.mode === "account") {
+      const hat = v.hat || {};
+      if (hat.role === "coach") {
+        label = "Coach";
+      } else if (hat.role === "parent" && (hat.playerIds || []).includes(playerId)) {
+        label = player.name || "Parent";
+      } else {
+        return { reply: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
+      }
     } else {
-      return NextResponse.json({ error: "forbidden" }, { status: 403 });
+      // Anyone with the code may write; attribute from the device identity:
+      // this child's parent, or otherwise the coach.
+      const who = whoamiFromCookies(req, team.slug);
+      label = who?.kind === "parent" && who.pid === playerId ? (player.name || "Parent") : "Coach";
     }
-  } else {
-    // Anyone with the code may write; attribute from the device identity:
-    // this child's parent, or otherwise the coach.
-    const who = whoamiFromCookies(req, team.slug);
-    label = who?.kind === "parent" && who.pid === playerId ? (player.name || "Parent") : "Coach";
-  }
 
-  // Build the single entry. Stamp who/when for coach tools + display.
-  const entry = status == null
-    ? null
-    : { status, ...(status === "out" ? { reason: reason || "Away" } : {}), by: label, at: Date.now() };
+    // Build the single entry. Stamp who/when for coach tools + display.
+    const entry = status == null
+      ? null
+      : { status, ...(status === "out" ? { reason: reason || "Away" } : {}), by: label, at: Date.now() };
 
-  // Merge just this one player's entry into the right availability map.
-  let next;
-  if (kind === "game") {
-    const twinId = twinOf(data, (data.fixtures || []).find((f) => f.id === id))?.id;
-    next = {
-      ...data,
-      fixtures: (data.fixtures || []).map((f) => {
-        if (f.id !== id && f.id !== twinId) return f;
-        const avail = { ...(f.availability || {}) };
-        if (entry == null) delete avail[playerId]; else avail[playerId] = entry;
-        return { ...f, availability: avail };
-      })
-    };
-  } else {
-    next = {
-      ...data,
-      sessions: (data.sessions || []).map((s) => {
-        if (s.id !== id) return s;
-        const dayMap = { ...(s.availability || {}) };
-        const day = { ...(dayMap[occ] || {}) };
-        if (entry == null) delete day[playerId]; else day[playerId] = entry;
-        dayMap[occ] = day;
-        return { ...s, availability: dayMap };
-      })
-    };
-  }
+    // Merge just this one player's entry into the right availability map.
+    let next;
+    if (kind === "game") {
+      const twinId = twinOf(data, (data.fixtures || []).find((f) => f.id === id))?.id;
+      next = {
+        ...data,
+        fixtures: (data.fixtures || []).map((f) => {
+          if (f.id !== id && f.id !== twinId) return f;
+          const avail = { ...(f.availability || {}) };
+          if (entry == null) delete avail[playerId]; else avail[playerId] = entry;
+          return { ...f, availability: avail };
+        })
+      };
+    } else {
+      next = {
+        ...data,
+        sessions: (data.sessions || []).map((s) => {
+          if (s.id !== id) return s;
+          const dayMap = { ...(s.availability || {}) };
+          const day = { ...(dayMap[occ] || {}) };
+          if (entry == null) delete day[playerId]; else day[playerId] = entry;
+          dayMap[occ] = day;
+          return { ...s, availability: dayMap };
+        })
+      };
+    }
 
-  await setData(team.slug, next);
-  return NextResponse.json({ ok: true, entry });
+    return { write: next, reply: NextResponse.json({ ok: true, entry }) };
+  });
+  return reply;
 }

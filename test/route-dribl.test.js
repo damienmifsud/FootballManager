@@ -16,7 +16,7 @@ const { auth, getData, setData, getMeta, setMeta, takeLock, dropLock, teamBySlug
   membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/store", () => ({ getData, setData, getMeta, setMeta, takeLock, dropLock }));
+vi.mock("@/lib/store", async () => ({ getData, setData, getMeta, setMeta, takeLock, dropLock, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
 vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader, getTeams }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 

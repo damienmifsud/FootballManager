@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getData, setData } from "@/lib/store";
+import { updateData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { OPPOSITION } from "@/lib/lineup";
 import { sanitizePlanShapes } from "@/lib/planner";
@@ -66,27 +66,30 @@ export async function POST(req) {
   }
   const team = v.team;
 
-  const data = await getData(team.slug);
-  if (!data) return NextResponse.json({ error: "no data" }, { status: 404 });
-  if (!(data.fixtures || []).some((f) => f.id === fixtureId)) {
-    return NextResponse.json({ error: "no such fixture" }, { status: 404 });
-  }
-  if (gk && !(data.players || []).some((p) => p.id === gk)) {
-    return NextResponse.json({ error: "no such player" }, { status: 400 });
-  }
+  // Made over the document as stored, and again over a write that lands
+  // meanwhile (lib/store.js updateData), so neither undoes the other.
+  const { reply } = await updateData(team.slug, (data) => {
+    if (!data) return { reply: NextResponse.json({ error: "no data" }, { status: 404 }) };
+    if (!(data.fixtures || []).some((f) => f.id === fixtureId)) {
+      return { reply: NextResponse.json({ error: "no such fixture" }, { status: 404 }) };
+    }
+    if (gk && !(data.players || []).some((p) => p.id === gk)) {
+      return { reply: NextResponse.json({ error: "no such player" }, { status: 400 }) };
+    }
 
-  // Merge just this one fixture's plan (and, when it actually changed, its
-  // in-goal duty); every other field is preserved. An unset duty and "" both
-  // mean "nobody yet", so sending "" to a fixture with no gk is not a change.
-  const next = {
-    ...data,
-    fixtures: data.fixtures.map((f) => {
-      if (f.id !== fixtureId) return f;
-      const merged = { ...f, plan };
-      if (gk !== undefined && (f.gk ?? "") !== gk) merged.gk = gk;
-      return merged;
-    })
-  };
-  await setData(team.slug, next);
-  return NextResponse.json({ ok: true });
+    // Merge just this one fixture's plan (and, when it actually changed, its
+    // in-goal duty); every other field is preserved. An unset duty and "" both
+    // mean "nobody yet", so sending "" to a fixture with no gk is not a change.
+    const next = {
+      ...data,
+      fixtures: data.fixtures.map((f) => {
+        if (f.id !== fixtureId) return f;
+        const merged = { ...f, plan };
+        if (gk !== undefined && (f.gk ?? "") !== gk) merged.gk = gk;
+        return merged;
+      })
+    };
+    return { write: next, reply: NextResponse.json({ ok: true }) };
+  });
+  return reply;
 }
