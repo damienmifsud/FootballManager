@@ -12,12 +12,13 @@ import {
 // tested; everything below (ICS export, components) uses them from here.
 import {
   isoLocal, addDays, computeStats, nextFixture, isPastGame, fmtDate,
-  countdown, ytId, videoKind, mapsUrl, activeOn, intlPhone, recentChanges,
+  countdown, ytId, videoKind, mapsUrl, placeUrl, mapLink, activeOn, intlPhone, recentChanges,
   initials, secToClock, clockToSec, occurrences, monthItems, upcomingItems,
   nextBirthdays, isCarnival, carnivalOf, isCarnivalGame, carnivalGameRows, carnivalMeta, carnivalDescription, pitchLabel,
   playerFullName, timeWindow, twinOf, sideOf, teamSides, sideName, inSideOrder
 } from "@/lib/dashboardData";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
+import { themeCss } from "@/lib/clubTheme";
 import { saveQueue, giveUpAfter, SAVE_TIMEOUT_MS } from "@/lib/saveQueue";
 import { changedKeys, undoChanges } from "@/lib/protect";
 import { apiFetch, answerTeam, headersFor } from "@/lib/pageView";
@@ -274,10 +275,13 @@ const CSS = `
   --green-tint:#E6F6EC; --green-strong:#1F8A4C;
   --blue-tint:#E6F0FF; --blue-strong:#2563A8; --pink-tint:#FCE7F3; --pink-strong:#BE185D;
   --ev-birthday:#BE185D; --chart-against:#D9D3D4; --row-mine:#FFF7F8;
+  /* --pitch-tint: the brand colour's light shade. A team of another club gets
+     its own --pitch, --pitch-d, --pitch-tint and --row-mine (lib/clubTheme.js). */
+  --pitch-tint:#FDEAEC;
   --card-gap:14px;
   --header-bg:rgba(255,255,255,.96); --header-blur:10px;
   --nav-bg:rgba(255,255,255,.96); --nav-blur:12px; --nav-inset:14px;
-  --nav-active-bg:#FDEAEC; --nav-active-fg:var(--pitch); --nav-idle-fg:var(--muted);
+  --nav-active-bg:var(--pitch-tint); --nav-active-fg:var(--pitch); --nav-idle-fg:var(--muted);
   --shadow-nav:0 10px 30px rgba(26,16,18,.14);
   --sheet-overlay:rgba(26,16,18,.38); --shadow-sheet:0 -10px 30px rgba(26,16,18,.18);
   --toast-bg:var(--ink); --shadow-toast:0 10px 30px rgba(20,6,10,.3);
@@ -369,7 +373,7 @@ const CSS = `
 .dutycard{padding:12px 16px;display:flex;align-items:center;gap:12px;cursor:pointer;text-align:left;color:var(--ink);}
 .dc-slot{display:flex;align-items:center;gap:9px;flex:1;min-width:0;}
 .dc-ic{width:30px;height:30px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
-.dc-ic.fruit{background:var(--amber-tint);color:var(--amber-strong);} .dc-ic.gk{background:var(--red-tint);color:var(--pitch);}
+.dc-ic.fruit{background:var(--amber-tint);color:var(--amber-strong);} .dc-ic.gk{background:var(--pitch-tint);color:var(--pitch);}
 .dc-ic.jersey{background:var(--blue-tint);color:var(--blue-strong);}
 .dc-txt{min-width:0;}
 .dc-label{font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);}
@@ -387,7 +391,7 @@ const CSS = `
 .wk-dow{font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);}
 .wk-num{font-family:'Anton',sans-serif;font-weight:400;font-size:20px;line-height:1;margin-top:1px;}
 .wk-ic{width:32px;height:32px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
-.wk-ic.game{background:var(--red-tint);color:var(--pitch);} .wk-ic.training{background:var(--amber-tint);color:var(--amber-strong);}
+.wk-ic.game{background:var(--pitch-tint);color:var(--pitch);} .wk-ic.training{background:var(--amber-tint);color:var(--amber-strong);}
 .wk-ic.birthday{background:var(--pink-tint);color:var(--pink-strong);} .wk-ic.event{background:var(--blue-tint);color:var(--blue-strong);}
 .wk-ic.carnival{background:var(--red-tint);color:var(--red-strong);}
 .wk-ic.opp{background:none;border-radius:0;}
@@ -402,7 +406,7 @@ const CSS = `
 .tile{background:var(--paper);border-radius:14px;padding:10px 6px;text-align:center;}
 .tile .v{font-family:'Anton',sans-serif;font-weight:400;font-size:24px;line-height:1;}
 .tile .k{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-top:4px;}
-.tile.pts{background:var(--red-tint);} .tile.pts .v,.tile.pts .k{color:var(--pitch);}
+.tile.pts{background:var(--pitch-tint);} .tile.pts .v,.tile.pts .k{color:var(--pitch);}
 .formrow{display:flex;gap:6px;margin-top:12px;align-items:center;}
 .formrow .label{margin-right:6px;}
 .pip{width:24px;height:24px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;color:#fff;}
@@ -450,7 +454,7 @@ const CSS = `
 .fx .score.w{color:var(--win);} .fx .score.l{color:var(--red);} .fx .score.d{color:var(--muted);}
 .fx .upc{font-size:11px;font-weight:700;color:var(--amber);text-transform:uppercase;letter-spacing:.06em;}
 .hatag{display:inline-block;font-size:9px;font-weight:800;padding:2px 5px;border-radius:5px;margin-left:6px;vertical-align:middle;}
-.hatag.H{background:#fdeaec;color:var(--pitch);} .hatag.A{background:#eef0f2;color:#5b6b61;}
+.hatag.H{background:var(--pitch-tint);color:var(--pitch);} .hatag.A{background:#eef0f2;color:#5b6b61;}
 .numbadge{position:absolute;bottom:-4px;right:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;
   background:var(--pitch);color:#fff;font-family:'Anton';font-size:11px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;}
 /* squad (S5, Direction C): Players card rows and the Coaches card */
@@ -577,7 +581,7 @@ const CSS = `
 .st-tiles .tile{background:var(--card);border:1px solid var(--line);padding:10px 4px;}
 .st-tiles .tile .k{font-size:9px;}
 .st-tiles .tile.won .v{color:var(--win);} .st-tiles .tile.drew .v{color:#9AA3A6;} .st-tiles .tile.lost .v{color:var(--red);}
-.st-tiles .tile.pts{background:var(--red-tint);border-color:var(--red-tint);}
+.st-tiles .tile.pts{background:var(--pitch-tint);border-color:var(--pitch-tint);}
 .st-fad{padding:12px 16px 14px;}
 .st-fad .row{display:flex;align-items:center;gap:14px;}
 .st-fad .k{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);}
@@ -733,6 +737,8 @@ const CSS = `
 .ds-name{flex:1;min-width:0;font-weight:800;font-size:14px;}
 .ds-sub{font-size:12px;color:var(--muted);white-space:nowrap;}
 .note{font-size:12px;color:var(--muted);line-height:1.5;}
+.note.bad{color:var(--red-strong);}
+.place-link{color:inherit;text-decoration:underline;text-underline-offset:2px;}
 .squadnote{margin-top:10px;}
 .sq-comp{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);}
 .sq-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
@@ -768,7 +774,7 @@ const CSS = `
 .cal-cell{height:54px;border:none;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
   padding:0;cursor:pointer;background:transparent;color:var(--ink);font:inherit;}
 .cal-cell .n{font-size:13px;line-height:1;font-weight:500;}
-.cal-cell.today{background:var(--red-tint);color:var(--pitch);}
+.cal-cell.today{background:var(--pitch-tint);color:var(--pitch);}
 .cal-cell.sel{background:var(--pitch);color:#fff;}
 .cal-cell.today .n,.cal-cell.sel .n{font-weight:800;}
 .cal-blank{height:54px;}
@@ -798,7 +804,7 @@ const CSS = `
 .sub-links{display:flex;gap:16px;flex-wrap:wrap;}
 .sub-links .ghostlink{padding:8px 0 0;min-height:32px;display:inline-flex;align-items:center;gap:6px;}
 .kpill{font-size:9px;font-weight:800;padding:2px 6px;border-radius:5px;text-transform:uppercase;letter-spacing:.04em;}
-.kpill.game{background:#fdeaec;color:var(--pitch);} .kpill.training{background:#fff1da;color:#b3760a;} .kpill.event{background:#e6f0ff;color:#2563a8;} .kpill.birthday{background:#fde7f3;color:#d6409f;}
+.kpill.game{background:var(--pitch-tint);color:var(--pitch);} .kpill.training{background:#fff1da;color:#b3760a;} .kpill.event{background:#e6f0ff;color:#2563a8;} .kpill.birthday{background:#fde7f3;color:#d6409f;}
 .kpill.carnival{background:var(--red-tint);color:var(--red-strong);}
 /* Carnival sheet: the day's games (time · crest · opponent · pitch). */
 .cv-game{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);}
@@ -908,7 +914,7 @@ const CSS = `
   flex-shrink:0;display:inline-flex;align-items:center;gap:5px;min-height:32px;}
 .mpills{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;}
 .mpill{border-radius:999px;padding:5px 10px;font-size:12px;font-weight:800;background:var(--soft);color:var(--muted);}
-.mpill.kit{background:var(--red-tint);color:var(--pitch);}
+.mpill.kit{background:var(--pitch-tint);color:var(--pitch);}
 .kitsw{display:flex;flex-wrap:wrap;gap:8px;}
 .kitsw-b{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);padding:0;cursor:pointer;flex-shrink:0;}
 .kitsw-b.on{box-shadow:0 0 0 2px var(--card,#fff),0 0 0 4px var(--ink);}
@@ -922,7 +928,7 @@ const CSS = `
 .gr-n{font-size:12px;color:var(--muted);}
 .card.quiet{padding:14px 16px;font-size:13px;color:var(--muted);line-height:1.45;}
 .linkcard{padding:12px 16px;display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink);cursor:pointer;width:100%;text-align:left;font:inherit;}
-.lc-ic{width:36px;height:36px;border-radius:11px;background:var(--red-tint);color:var(--pitch);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
+.lc-ic{width:36px;height:36px;border-radius:11px;background:var(--pitch-tint);color:var(--pitch);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
 .lc-body{flex:1;min-width:0;}
 .lc-title{display:block;font-weight:800;font-size:14px;}
 .lc-sub{display:block;font-size:12px;color:var(--muted);}
@@ -1584,6 +1590,8 @@ export default function App({ view } = {}) {
     <div className={"fqd" + (me?.viewingAs ? " va" : "")} onFocus={onFocusIn} onBlur={onFocusOut}>
       <style>{CSS}</style>
       <style>{SESSION_PLAN_CSS}</style>
+      {/* The team's club colours over Olympic red, for a club we know (lib/clubTheme.js). */}
+      {themeCss(data.team) && <style>{themeCss(data.team)}</style>}
 
       {/* Sits above the header rather than over it, so the team, the role chip
           and its sheet stay usable while a super admin views as someone. */}
@@ -1919,11 +1927,15 @@ function EventRow({ data, it, isCoach, own, onOpen, noDay = false }) {
 
 // Where it is, with the way there: a pin, the place, and Directions when
 // there is a place to find.
-function PlaceLine({ text, link }) {
+// `map` is a Google Maps link the coach saved for the place; without one the
+// place is searched for by name. The name is a link too, for a tap; it is out
+// of the tab order, as Directions goes to the same place.
+function PlaceLine({ text, link, map }) {
+  const href = link || map ? placeUrl(link, map) : "";
   return (
     <div className="gb-place">
-      <span className="ng-place"><MapPin size={12} /><span>{text}</span></span>
-      {link && <a className="dirpill" href={mapsUrl(link)} target="_blank" rel="noopener noreferrer"><Navigation size={13} />Directions</a>}
+      <span className="ng-place"><MapPin size={12} />{href ? <a tabIndex={-1} className="place-link" href={href} target="_blank" rel="noopener noreferrer">{text}</a> : <span>{text}</span>}</span>
+      {href && <a className="dirpill" href={href} target="_blank" rel="noopener noreferrer"><Navigation size={13} />Directions</a>}
     </div>
   );
 }
@@ -1983,7 +1995,7 @@ function SessionBrief({ s, occ }) {
           <div className="gb-meta">{[fmtDate(occ), timeWindow(s)].filter(Boolean).join(" · ")}</div>
         </div>
       </div>
-      {s.location && <PlaceLine text={s.location} link={s.location} />}
+      {s.location && <PlaceLine text={s.location} link={s.location} map={s.mapUrl} />}
     </div>
   );
 }
@@ -5792,7 +5804,7 @@ function SessionSheet({ data, persist, patchLocal, showToast, payload, occ, isCo
       <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 10 }}><CalendarDays size={15} color="var(--pitch)" /><b>{fmtDate(showISO)}</b></div>
       <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 10 }}><Clock size={15} color="var(--pitch)" />{s.time}{s.endTime ? ` – ${s.endTime}` : ""}</div>
       <div style={{ display: "flex", alignItems: "center", gap: 9 }}><MapPin size={15} color="var(--pitch)" />{s.location
-        ? <a href={mapsUrl(s.location)} target="_blank" rel="noopener noreferrer" style={{ color: "var(--pitch)", fontWeight: 700, textDecoration: "underline" }}>{s.location}</a>
+        ? <a href={placeUrl(s.location, s.mapUrl)} target="_blank" rel="noopener noreferrer" style={{ color: "var(--pitch)", fontWeight: 700, textDecoration: "underline" }}>{s.location}</a>
         : "—"}</div>
       {s.recur === "weekly" && (
         <div className="recur-line"><Repeat size={14} />Every {FULLDAYS[s.weekday]} during the season</div>
@@ -5863,7 +5875,7 @@ function SessionSheet({ data, persist, patchLocal, showToast, payload, occ, isCo
 
 function SessionEditSheet({ data, persist, payload, close }) {
   // Blank From/Until means "the whole season": the team's window bounds every weekly session.
-  const blank = { id: uid(), title: "Training", kind: "training", recur: "weekly", weekday: 2, startISO: "", untilISO: "", dateISO: "", time: "17:30", endTime: "19:00", location: "", notes: "" };
+  const blank = { id: uid(), title: "Training", kind: "training", recur: "weekly", weekday: 2, startISO: "", untilISO: "", dateISO: "", time: "17:30", endTime: "19:00", location: "", mapUrl: "", notes: "" };
   const [s, setS] = useState(payload ? { ...blank, ...payload } : blank);
   const carnival = isCarnival(s);
   // Default titles follow the kind until the coach types their own.
@@ -5878,7 +5890,10 @@ function SessionEditSheet({ data, persist, payload, close }) {
   // list on an existing carnival passes through untouched (it still shows
   // until games are linked); a new carnival never gets one.
   const save = () => {
-    const out = carnival ? { ...s, recur: "once" } : s;
+    // A Google Maps link is kept only when it is one (lib/dashboardData.js mapLink).
+    const base = { ...s, mapUrl: mapLink(s.mapUrl) };
+    if (!base.mapUrl) delete base.mapUrl;
+    const out = carnival ? { ...base, recur: "once" } : base;
     const exists = (data.sessions || []).some(x => x.id === out.id);
     const sessions = exists ? data.sessions.map(x => x.id === out.id ? out : x) : [...(data.sessions || []), out];
     persist({ ...data, sessions, isSample: false }); close();
@@ -5898,6 +5913,13 @@ function SessionEditSheet({ data, persist, payload, close }) {
     {/* A carnival can fall outside the season (pre-season, end-of-season), so its date isn't bound to the window. */}
     {carnival && <div className="field"><label>Date</label><input className="inp" type="date" aria-label="Carnival date" value={s.dateISO} onChange={e => setS({ ...s, dateISO: e.target.value })} /></div>}
     <div className="field"><label>Location</label><input className="inp" value={s.location} onChange={e => setS({ ...s, location: e.target.value })} /></div>
+    <div className="field"><label>Google Maps link (optional)</label>
+      <input className="inp" type="url" inputMode="url" placeholder="https://maps.app.goo.gl/…" aria-label="Google Maps link"
+        value={s.mapUrl || ""} onChange={e => setS({ ...s, mapUrl: e.target.value })} />
+    </div>
+    {String(s.mapUrl || "").trim() && !mapLink(s.mapUrl)
+      ? <div className="note bad" style={{ marginTop: -4, marginBottom: 12 }}>That isn't a Google Maps link. In Google Maps, open the place, tap Share and copy the link.</div>
+      : <div className="note" style={{ marginTop: -4, marginBottom: 12 }}>{s.location.trim() ? `Tapping "${s.location.trim()}" opens ${mapLink(s.mapUrl) ? "this link" : "a Google Maps search for it"}.` : "Paste the place's link from Google Maps (Share → Copy link) so parents land on the right ground."}</div>}
     <div className="row2">
       <div className="field"><label>Start time</label><input className="inp" type="time" value={s.time} onChange={e => setS({ ...s, time: e.target.value })} /></div>
       <div className="field"><label>End time</label><input className="inp" type="time" value={s.endTime} onChange={e => setS({ ...s, endTime: e.target.value })} /></div>
