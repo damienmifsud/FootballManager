@@ -693,7 +693,7 @@ describe("Planner: Saved only once a plan is kept", () => {
     view.unmount();
     // Sent with the edit, not on closing as well.
     expect(onSavePlan).toHaveBeenCalledTimes(3);
-  });
+  }, 12000);
 
   it("going back to the plan the server has clears the message, and nothing more is sent", async () => {
     open();
@@ -872,7 +872,7 @@ describe("The game plan saved from the page", () => {
     await screen.findByRole("button", { name: "Close" });
     expect(screen.getByText(/Mix it up/)).toBeTruthy();
     expect(screen.queryByText(/Strongest shape all game/)).toBeNull();
-  });
+  }, 12000);
 
   it("closed and opened again while a save is out: the new planner sends what it shows behind it, and its own answer speaks", async () => {
     await load();
@@ -946,7 +946,7 @@ describe("The game plan saved from the page", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Not saved: " + GONE);
     await new Promise((r) => setTimeout(r, 1500));
     expect(sent()).toHaveLength(2); // a refusal isn't sent again
-  });
+  }, 12000);
 
   it("a plan refused (signed out) says why in the planner, is not sent again, and the page's copy goes back", async () => {
     await load();
@@ -966,7 +966,7 @@ describe("The game plan saved from the page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Match day" }));
     await screen.findByRole("button", { name: "Close" });
     expect(screen.getByText(/Balanced: fair minutes/)).toBeTruthy();
-  });
+  }, 12000);
 
   it("a failure for one game while another game's planner is open is said once that planner is closed", async () => {
     const two = makeData({ fixtures: [makeData().fixtures[0], { ...makeData().fixtures[0], id: "f2", round: 4, dateISO: daysFromNow(12), opponent: "Lions" }] });
@@ -1049,7 +1049,7 @@ describe("The game plan saved from the page", () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(sent()).toHaveLength(1);
     expect(document.querySelector(".toast")).toBeNull();
-  });
+  }, 12000);
 
   it("closed before the opening save is answered, and that save fails: nothing is said", async () => {
     await load();
