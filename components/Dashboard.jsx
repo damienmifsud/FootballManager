@@ -6,7 +6,7 @@ import {
   Settings as SettingsIcon, Star, Info,
   Calendar, ClipboardList, ChevronLeft, Dumbbell, Repeat, Play, Download,
   Send, Phone, MessageSquare, Mail, Sparkles, FileText, Cake, Shirt, GripVertical,
-  Eye, User, LogOut, Navigation, Video, MessageCircle, Medal, Upload, ArrowLeftRight
+  Eye, User, LogOut, Navigation, Video, MessageCircle, Medal, Upload, ArrowLeftRight, Bot
 } from "lucide-react";
 // Pure data/display helpers live in lib/dashboardData.js so they can be unit
 // tested; everything below (ICS export, components) uses them from here.
@@ -326,8 +326,8 @@ const CSS = `
 .wrap{padding:16px 16px 8px;}
 .banner{background:#fff8e6;border:1px solid #f3dca0;color:#7a5a12;border-radius:14px;
   padding:11px 13px;font-size:12.5px;display:flex;gap:9px;align-items:flex-start;margin-bottom:14px;}
-.banner button{margin-left:auto;background:var(--amber);color:#fff;border:none;border-radius:8px;
-  padding:6px 10px;font-weight:700;font-size:11px;cursor:pointer;white-space:nowrap;}
+.banner button,.banner .bbtn{margin-left:auto;background:var(--amber);color:#fff;border:none;border-radius:8px;
+  padding:6px 10px;font-weight:700;font-size:11px;cursor:pointer;white-space:nowrap;text-decoration:none;}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;
   box-shadow:0 1px 2px rgba(10,30,18,.04);margin-bottom:14px;}
 .label{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:700;}
@@ -1164,6 +1164,12 @@ export default function App({ view } = {}) {
   // account payload otherwise. Nothing coach-shaped renders while undefined,
   // so a slow answer can't expose the legacy PIN toggle to a parent.
   const [me, setMe] = useState(undefined);
+  // AI assistants (/connect): null while they're off on this site (or the
+  // person is viewing as someone else, or not signed in with an account),
+  // else how many changes an assistant has asked this person to approve.
+  // Read again whenever the page comes back into view: the person asks in
+  // their assistant's app, then comes back here.
+  const [aiWaiting, setAiWaiting] = useState(null);
   // Toast: one short line saying what just happened (a refused write, an
   // undone save). 2.2s, then gone. Every notice surfaces here.
   const [toast, setToast] = useState(null);
@@ -1251,6 +1257,21 @@ export default function App({ view } = {}) {
       .then((j) => setMe(j?.mode === "account" ? j : null))
       .catch(() => setMe(null));
   }, []);
+
+  useEffect(() => {
+    if (!me || me.viewingAs) { setAiWaiting(null); return; }
+    let live = true;
+    const look = () => {
+      if (document.visibilityState === "hidden") return;
+      fetch("/api/mcp-approvals", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => { if (live) setAiWaiting(Number.isInteger(j?.waiting) ? j.waiting : null); })
+        .catch(() => {});
+    };
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => { live = false; document.removeEventListener("visibilitychange", look); };
+  }, [me]);
 
   const saveFailed = (e) => {
     const msg = e && e.message ? String(e.message) : "";
@@ -1581,7 +1602,7 @@ export default function App({ view } = {}) {
   const rootKicker = tab === "calendar" ? monthYearLabel(calMonth) : tab === "squad" ? squadKicker() : [data.team.division, data.team.ageGroup].map((v) => String(v || "").trim()).filter(Boolean).join(" · ");
   // Everything the Viewing-as sheet needs from here.
   const hatSheet = {
-    isAdmin, wear, signOut: signOutEverywhere, toggleCoach,
+    isAdmin, wear, signOut: signOutEverywhere, toggleCoach, aiWaiting,
     openSettings: () => { setModal(null); push("settings"); },
     openSignin: () => setModal({ type: "signin" })
   };
@@ -1636,6 +1657,14 @@ export default function App({ view } = {}) {
           <div className="banner">
             <Info size={15} style={{ flexShrink: 0, marginTop: 1 }} />
             <span>This is example data so you can see the layout. Open <b>Viewing as</b> (top right) and choose Coach mode to edit your real squad, fixtures and duties.</span>
+          </div>
+        )}
+
+        {aiWaiting > 0 && (
+          <div className="banner" role="status">
+            <Bot size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+            <span>Your AI assistant asked to make {aiWaiting === 1 ? "a change" : `${aiWaiting} changes`}. Nothing happens unless you approve.</span>
+            <a className="bbtn" href="/connect#approve">Review</a>
           </div>
         )}
 
@@ -4349,12 +4378,13 @@ function Modal({ modal, setModal, data, persist, patchLocal, isCoach, setIsCoach
 
 // Viewing-as sheet (header hat chip). Account mode: the person's roles on
 // this team (tap one to wear it), then "This team" (Team settings, for a
-// coach) and "You" (Switch team back to My teams, Club admin for the people
+// coach) and "You" (Switch team back to My teams, the AI assistant page
+// (/connect, when AI connections are on), Club admin for the people
 // who run the club), and Sign out. Other teams are not listed here: My teams
 // is the one place for that, and it shows only the teams the person is on.
 // Legacy team-code mode: Coach mode / Leave coach mode and the per-device
 // "who's responding" identity instead of roles.
-function HatsSheet({ data, me, isCoach, viewer, isAdmin, wear, signOut, openSettings, toggleCoach, openSignin }) {
+function HatsSheet({ data, me, isCoach, viewer, isAdmin, wear, signOut, openSettings, toggleCoach, openSignin, aiWaiting = null }) {
   const hats = me ? (me.hats || []) : [];
   const hatInitials = (h) => {
     if (h.role === "coach") return "C";
@@ -4404,12 +4434,14 @@ function HatsSheet({ data, me, isCoach, viewer, isAdmin, wear, signOut, openSett
         <Row onClick={openSettings} lead={<span className="ico"><SettingsIcon size={16} /></span>} title="Team settings"
           sub="Details, match format, duties and what parents can see" right={chevron} />
       </>)}
-      {(canSwitch || isAdmin) && (<>
+      {(canSwitch || isAdmin || aiWaiting !== null) && (<>
         <div className="label hs-label">You</div>
         {canSwitch && <Row href="/teams" lead={<span className="ico"><ArrowLeftRight size={16} /></span>} title="Switch team"
           sub={`My teams: ${mine.length}`} right={chevron} />}
         {isAdmin && <Row href="/admin" lead={<span className="ico"><ShieldCheck size={16} /></span>} title="Club admin"
           sub={me.admin ? "Every team, and who can do what" : "Every team"} right={chevron} />}
+        {aiWaiting !== null && <Row href={aiWaiting > 0 ? "/connect#approve" : "/connect"} lead={<span className="ico"><Bot size={16} /></span>} title="AI assistant"
+          sub={aiWaiting > 0 ? `${aiWaiting === 1 ? "A change is" : `${aiWaiting} changes are`} waiting for your approval` : "Connect Claude, ChatGPT or another assistant"} right={chevron} />}
       </>)}
     </div>
     <button className="hs-out" onClick={signOut}><LogOut size={15} />Sign out</button>

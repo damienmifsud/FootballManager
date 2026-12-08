@@ -233,6 +233,22 @@ describe("deleting a game", () => {
   });
 });
 
+describe("the dashboard's count", () => {
+  it("says how many are waiting, for the signed-in person only", async () => {
+    const h = await setup();
+    const count = async (who) => {
+      nextAuthAuth.mockResolvedValue({ user: { email: who } });
+      const { GET } = await import("@/app/api/mcp-approvals/route");
+      const res = await GET(new Request(ORIGIN + "/api/mcp-approvals"));
+      return (await res.json()).waiting;
+    };
+    expect(await count("coach@example.com")).toBe(0);
+    await asked(h, "delete_from_team", { what: "game", which: "game:f1" });
+    expect(await count("coach@example.com")).toBe(1);
+    expect(await count("both@example.com")).toBe(0);
+  });
+});
+
 describe("deleting training and players", () => {
   it("a weekly training goes for every week", async () => {
     const h = await setup();

@@ -593,6 +593,48 @@ describe("App — account-mode roles (/api/me)", () => {
     expect(screen.getByText(/Sign-in decides who can edit/)).toBeTruthy();
     expect(screen.queryByText(/set a PIN above/)).toBeNull();
   });
+
+  // AI assistants (/connect): a row under "You" while they're on for this
+  // site, and a notice when an assistant has asked for a change only the
+  // person can approve. /api/mcp-approvals answers 404 while they're off.
+  const aiFetch = (me, waiting) => {
+    fetch.mockImplementation((url) => {
+      if (String(url).includes("/api/me")) return Promise.resolve({ ok: true, json: async () => me });
+      if (String(url).includes("/api/mcp-approvals")) return Promise.resolve(waiting === null ? { ok: false, json: async () => ({}) } : { ok: true, json: async () => ({ waiting }) });
+      return Promise.resolve({ ok: false, json: async () => ({}) });
+    });
+  };
+  it("AI assistants on, nothing waiting: a row to /connect, no notice", async () => {
+    aiFetch(account({ email: "coach@a.com" }), 0);
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await expectChip("Coach");
+    await openChip();
+    await waitFor(() => expect(sheetRows()).toEqual(["Coach", "Team settings", "AI assistant"]));
+    expect(sheetLabels()).toEqual(["This team", "You"]);
+    expect(hatRow("AI assistant").getAttribute("href")).toBe("/connect");
+    expect(rowSub("AI assistant")).toBe("Connect Claude, ChatGPT or another assistant");
+    expect(screen.queryByText(/Your AI assistant asked/)).toBeNull();
+  });
+  it("a change waiting: a notice with Review, and the row says so", async () => {
+    aiFetch(account({ email: "mum@a.com", role: "parent", hats: [parentHat(["p1"], ["Sam Smith"])] }), 2);
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    const notice = await screen.findByText("Your AI assistant asked to make 2 changes. Nothing happens unless you approve.");
+    expect(notice.closest(".banner").querySelector("a").getAttribute("href")).toBe("/connect#approve");
+    await openChip();
+    expect(hatRow("AI assistant").getAttribute("href")).toBe("/connect#approve");
+    expect(rowSub("AI assistant")).toBe("2 changes are waiting for your approval");
+  });
+  it("AI assistants off: neither", async () => {
+    aiFetch(account({ email: "coach@a.com" }), null);
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await expectChip("Coach");
+    await openChip();
+    expect(sheetRows()).toEqual(["Coach", "Team settings"]);
+    expect(screen.queryByText(/Your AI assistant asked/)).toBeNull();
+  });
 });
 
 describe("App — failed saves are undone", () => {
