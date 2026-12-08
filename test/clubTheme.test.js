@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
-import { CLUB_THEMES, DEFAULT_THEME, teamClubKey, teamColour, themeCss, themeTokens, contrast } from "@/lib/clubTheme";
+import { CLUB_THEMES, DEFAULT_THEME, teamClubKey, teamColour, themeCss, themeTokens, contrast, themeKey, pageThemeCss, rememberClub, THEME_COOKIE } from "@/lib/clubTheme";
+import { signInSite } from "@/lib/signInSite";
 import { CLUB_DIRECTORY } from "@/lib/clubDirectory";
 
 describe("club colours", () => {
@@ -22,11 +24,11 @@ describe("club colours", () => {
     expect(teamClubKey({ name: "Lions FC U8 Orange Kangaroos" })).toBe("lions-fc");
     expect(teamClubKey({ name: "Olympic FC U10 Red" })).toBe("olympic-fc");
   });
-  it("a club we don't know, or no club at all, keeps Olympic red with nothing added", () => {
+  it("a club we don't know, or no club at all, keeps Olympic red", () => {
     expect(teamColour({ club: "Nowhere FC", name: "Lions FC U8" })).toBe(DEFAULT_THEME);
     expect(teamColour({ name: "Under 9 Blue" })).toBe(DEFAULT_THEME);
-    expect(themeCss({ name: "Olympic FC U9" })).toBe("");
-    expect(themeCss(null)).toBe("");
+    // Written even so, over another club's colours from the cookie.
+    expect(themeCss({ name: "Olympic FC U9" })).toContain(`--pitch:${DEFAULT_THEME};`);
   });
   it("writes the club's tokens over :root", () => {
     const css = themeCss({ club: "gold-coast-united" });
@@ -34,5 +36,34 @@ describe("club colours", () => {
     expect(css).toMatch(/--pitch-d:#[0-9A-F]{6};/);
     expect(css).toMatch(/--pitch-tint:#[0-9A-F]{6};/);
     expect(css).toMatch(/--row-mine:#[0-9A-F]{6};/);
+  });
+});
+
+describe("club colours around the dashboard", () => {
+  it("the cookie holds only a club with colours of its own", () => {
+    expect(themeKey("eastern-suburbs")).toBe("eastern-suburbs");
+    expect(themeKey("lions-orange")).toBe("lions-fc");
+    expect(themeKey("ripley-valley")).toBe(null);
+    expect(themeKey("x;}body{display:none")).toBe(null);
+    expect(themeKey("constructor")).toBe(null);
+    expect(themeKey(undefined)).toBe(null);
+  });
+  it("club admin, My teams and the splash pages get the club's tokens; Olympic and nothing get none", () => {
+    const css = pageThemeCss("brisbane-city");
+    expect(css.startsWith("html:root,html .auth,html .adm{")).toBe(true);
+    expect(css).toContain(`--pitch:${CLUB_THEMES["brisbane-city"]};`);
+    expect(pageThemeCss("olympic-fc")).toBe("");
+    expect(pageThemeCss("")).toBe("");
+    expect(pageThemeCss("nonsense")).toBe("");
+  });
+  it("the dashboard keeps its team's club, and forgets one without colours", () => {
+    rememberClub({ club: "gold-coast-knights", name: "U10" });
+    expect(document.cookie).toContain(`${THEME_COOKIE}=gold-coast-knights`);
+    rememberClub({ name: "Under 9 Blue" });
+    expect(document.cookie).not.toContain(THEME_COOKIE + "=");
+  });
+  it("a club's own sign-in card is in its colours", () => {
+    const site = signInSite({ host: "olympicfc.footballmgr.au", env: {} });
+    expect(site.club.colour).toBe(CLUB_THEMES["olympic-fc"]);
   });
 });

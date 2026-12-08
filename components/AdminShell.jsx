@@ -17,7 +17,7 @@ export const ADMIN_CSS = `
 .adm{
   --pitch:#C8102E; --pitch-d:#7A0A1B; --ink:#1A1012; --muted:#6B5A5D; --paper:#F4F4F3; --card:#ffffff;
   --line:#E7E3E3; --soft:#F1EDEE; --red:#E5484D;
-  --red-tint:#FDEAEC; --red-strong:#C0393D; --amber-tint:#FFF1DA; --amber-strong:#B3760A; --amber-text:#8A5A00;
+  --red-tint:#FDEAEC; --pitch-tint:#FDEAEC; --red-strong:#C0393D; --amber-tint:#FFF1DA; --amber-strong:#B3760A; --amber-text:#8A5A00;
   --green-tint:#E6F6EC; --green-strong:#1F8A4C; --blue-tint:#E6F0FF; --blue-strong:#2563A8;
   --card-gap:14px; --header-bg:rgba(255,255,255,.96); --header-blur:10px;
   --r-card:18px; --r-btn:13px; --r-input:11px;
@@ -65,7 +65,7 @@ export const ADMIN_CSS = `
 .adm-picks{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;}
 .adm-pick{width:76px;height:76px;border-radius:12px;border:1px solid var(--line);background:var(--soft);padding:6px;cursor:pointer;display:flex;align-items:center;justify-content:center;}
 .adm-pick img{max-width:100%;max-height:100%;object-fit:contain;}
-.adm-pick[aria-pressed="true"]{border:2px solid var(--pitch);box-shadow:0 0 0 2px var(--red-tint);}
+.adm-pick[aria-pressed="true"]{border:2px solid var(--pitch);box-shadow:0 0 0 2px var(--pitch-tint);}
 .adm-fmt{margin-top:6px;padding:12px 14px;border-radius:14px;background:var(--soft);}
 .adm-fmt .adm-swrow{border-bottom:none;}
 .adm-fillrow{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--soft);}
@@ -277,7 +277,7 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-person-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;}
 /* a card that is one link: icon square, title, sub line, chevron */
 .adm-linkcard{padding:12px 16px;display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink);}
-.adm-lc-ic{width:36px;height:36px;border-radius:11px;background:var(--red-tint);color:var(--pitch);display:inline-flex;align-items:center;
+.adm-lc-ic{width:36px;height:36px;border-radius:11px;background:var(--pitch-tint);color:var(--pitch);display:inline-flex;align-items:center;
   justify-content:center;flex-shrink:0;}
 .adm-lc-body{flex:1;min-width:0;}
 .adm-lc-title{display:block;font-weight:800;font-size:14px;}

@@ -18,7 +18,7 @@ import {
   playerFullName, timeWindow, twinOf, sideOf, teamSides, sideName, inSideOrder
 } from "@/lib/dashboardData";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
-import { themeCss } from "@/lib/clubTheme";
+import { themeCss, rememberClub } from "@/lib/clubTheme";
 import { saveQueue, giveUpAfter, SAVE_TIMEOUT_MS } from "@/lib/saveQueue";
 import { changedKeys, undoChanges } from "@/lib/protect";
 import { apiFetch, answerTeam, headersFor } from "@/lib/pageView";
@@ -1189,6 +1189,10 @@ export default function App({ view } = {}) {
   const onFocusOut = (e) => { if (isTextField(e.target)) setTyping(false); };
   // Account mode: the server-resolved role IS coach mode.
   useEffect(() => { if (me) setIsCoach(me.role === "coach"); }, [me]);
+  // Club admin, My teams and the splash pages wear this team's club colours too
+  // (app/layout.jsx reads the cookie this keeps, lib/clubTheme.js).
+  const teamClub = data?.team?.club, teamName = data?.team?.name;
+  useEffect(() => { if (teamClub !== undefined || teamName !== undefined) rememberClub({ club: teamClub, name: teamName }); }, [teamClub, teamName]);
   const scrollTop = () => { const el = typeof document !== "undefined" && (document.scrollingElement || document.documentElement); if (el) el.scrollTop = 0; };
   // push("duties") or push("match", { fixtureId }) — a bare id is normalised.
   const push = useCallback((id, payload) => { setStack((s) => [...s, typeof id === "string" ? { id, payload } : id]); scrollTop(); }, []);
@@ -1590,8 +1594,8 @@ export default function App({ view } = {}) {
     <div className={"fqd" + (me?.viewingAs ? " va" : "")} onFocus={onFocusIn} onBlur={onFocusOut}>
       <style>{CSS}</style>
       <style>{SESSION_PLAN_CSS}</style>
-      {/* The team's club colours over Olympic red, for a club we know (lib/clubTheme.js). */}
-      {themeCss(data.team) && <style>{themeCss(data.team)}</style>}
+      {/* The team's club colours (lib/clubTheme.js): Olympic red, or its club's. */}
+      <style>{themeCss(data.team)}</style>
 
       {/* Sits above the header rather than over it, so the team, the role chip
           and its sheet stay usable while a super admin views as someone. */}

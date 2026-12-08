@@ -52,11 +52,11 @@ describe("signInSite", () => {
     }
   });
 
-  it("shows a club named by SITE_CLUB that has no address of its own at the page's address, in FootballMGR's green", () => {
+  it("shows a club named by SITE_CLUB that has no address of its own at the page's address, in its colours on the team hub", () => {
     const site = signInSite({ host: "Lions.example.com:8080", env: { ...DEV, SITE_CLUB: "lions-fc" } });
     expect(site.kind).toBe("club");
     expect(site.title).toBe("Sign in · Lions FC team hub");
-    expect(site.club).toEqual({ key: "lions-fc", name: "Lions FC", crest: "/crests/lions-fc.png", colour: null, address: "lions.example.com" });
+    expect(site.club).toEqual({ key: "lions-fc", name: "Lions FC", crest: "/crests/lions-fc.png", colour: "#C2410C", address: "lions.example.com" });
   });
 });
 
