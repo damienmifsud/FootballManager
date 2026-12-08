@@ -132,4 +132,20 @@ describe("two saves for one team at the same moment", () => {
     const ids = (await getData("a")).team.rules.map((r) => r.id);
     expect(ids).toEqual(expect.arrayContaining(["r_one", "r_two"]));
   });
+
+  it("two whole-team saves from pages that loaded the same version: one is saved, the other asked to load again", async () => {
+    const { setData, getData } = await import("@/lib/store");
+    await setData("a", { ...DOC(), _rev: 5 });
+    const data = await import("@/app/api/data/route");
+    const whole = (page, more) => () => data.POST(post("coach", { ...DOC(), ...more, _rev: 5, _page: page }));
+    const answers = await bothAtOnce(
+      whole("page-one", { sessions: [{ id: "s1" }] }),
+      whole("page-two", { sessions: [{ id: "s2" }] })
+    );
+    expect(answers.map((a) => a.status).sort()).toEqual([200, 412]);
+    const kept = answers.find((a) => a.status === 200) === answers[0] ? "s1" : "s2";
+    const doc = await getData("a");
+    expect(doc.sessions.map((x) => x.id)).toEqual([kept]);
+    expect(doc._rev).toBe(6);
+  });
 });

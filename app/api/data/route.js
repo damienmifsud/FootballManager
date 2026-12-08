@@ -5,6 +5,7 @@ import { redactForViewer, brisbaneTodayISO } from "@/lib/visibility";
 import { preserveNarrowFields } from "@/lib/protect";
 import { withCrestsSafely, withoutCrests } from "@/lib/clubLogoStore";
 import { withCompetitionFormats, withoutCompetitionFormats } from "@/lib/competitions";
+import { saveMarks, isStale, stamp, withoutPage, STALE_SAVE } from "@/lib/saveGuard";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +40,7 @@ export async function GET(req) {
   // lib/clubLogoStore.js), and the format each competition is played in from
   // the club's set-up (competitionFormats, lib/competitions.js): worked out on
   // every read, never stored.
-  const shown = redactForViewer(doc, { role: v.hat.role, playerIds: v.hat.playerIds, todayISO: brisbaneTodayISO() });
+  const shown = redactForViewer(withoutPage(doc), { role: v.hat.role, playerIds: v.hat.playerIds, todayISO: brisbaneTodayISO() });
   return NextResponse.json(await withCrestsSafely(withCompetitionFormats(shown, v.team)), { headers });
 }
 
@@ -67,11 +68,20 @@ export async function POST(req) {
 
   let body;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "bad json" }, { status: 400 }); }
+  // A page that loaded the document before another whole-document save would
+  // undo it (games, players, training added or changed since): refused, and
+  // the page loads the document again (lib/saveGuard.js). The check, and the
+  // fields kept from the document, are made against it as stored when
+  // written (lib/store.js updateData): a save or a reply landing meanwhile
+  // is seen too.
+  const marks = saveMarks(body);
   // The crests and competition formats a read added are the library's and the
-  // set-up's, not the team document's: never saved. The fields kept from the
-  // document are kept from it as stored when written (lib/store.js
-  // updateData): a reply landing meanwhile is kept too.
-  const sent = withoutCompetitionFormats(withoutCrests(body));
-  await updateData(v.team.slug, (stored) => ({ write: preserveNarrowFields(stored, sent) }));
-  return NextResponse.json({ ok: true });
+  // set-up's, not the team document's: never saved.
+  const sent = withoutCompetitionFormats(withoutCrests(marks.doc));
+  const { reply } = await updateData(v.team.slug, (stored) => {
+    if (isStale(stored, marks)) return { reply: NextResponse.json({ error: STALE_SAVE, stale: true }, { status: 412 }) };
+    const next = stamp(preserveNarrowFields(stored, sent), stored, marks);
+    return { write: next, reply: NextResponse.json({ ok: true, ...(Number.isInteger(next?._rev) ? { rev: next._rev } : {}) }) };
+  });
+  return reply;
 }

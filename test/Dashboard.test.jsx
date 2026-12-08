@@ -611,6 +611,27 @@ describe("App — failed saves are undone", () => {
     expect(toast.textContent).toMatch(/Couldn't save — your change was undone\. quota/);
     await waitFor(() => expect(container.querySelectorAll(".mrow")).toHaveLength(1));
   });
+
+  // lib/saveGuard.js: another page (or an AI assistant) saved the team since
+  // this one loaded, so its save was refused. The page loads the team again,
+  // showing what was saved meanwhile, and says to make the change again.
+  it("a save refused as out of date loads the team again and says so", async () => {
+    const loaded = makeData();
+    const meanwhile = makeData();
+    meanwhile.fixtures = [...meanwhile.fixtures, { ...meanwhile.fixtures[0], id: "added-elsewhere", round: 99, opponent: "Added Elsewhere FC" }];
+    storage.get.mockResolvedValueOnce({ value: JSON.stringify(loaded) }).mockResolvedValue({ value: JSON.stringify(meanwhile) });
+    storage.set.mockRejectedValue(Object.assign(new Error("Someone else changed this team since this page was opened."), { stale: true }));
+    const { container } = render(<App />);
+    await enterCoachMode();
+    fireEvent.click(screen.getByText("Results"));
+    await screen.findByText("Add fixture");
+    fireEvent.click(screen.getByText("Add fixture"));
+    fireEvent.click(await screen.findByRole("button", { name: "Save fixture" }));
+    const toast = await screen.findByRole("status");
+    expect(toast.textContent).toBe("Someone else changed this team since this page was opened.");
+    await waitFor(() => expect(container.querySelectorAll(".mrow")).toHaveLength(2));
+    expect(container.textContent).toContain("Added Elsewhere FC");
+  });
 });
 
 describe("App — RSVP toggle (Who's in screen)", () => {
