@@ -914,7 +914,7 @@ where there are no accounts.
 | Game plan before kick-off | Yes | If the coach allows | Yes | If the coach allows | Yes |
 | Live lineup and clock on game day | Yes | If the coach allows | Yes | If the coach allows | Yes |
 | Match record and minutes played | Yes | If the coach allows | Yes | If the coach allows | Yes |
-| The club's session plans | Yes | Yes | Yes | No | Yes |
+| Session plans on a training | Yes | No | Yes | No | Yes |
 | Ask the team assistant | Yes | Yes | Yes | Yes | Yes |
 | Calendar subscribe link | Yes | Yes | Yes | Yes | Yes |
 | **Do** | | | | | |
@@ -924,6 +924,7 @@ where there are no accounts.
 | Set the game plan and run the live match | Yes | No | Yes | No | Yes |
 | Settings: parents can see, match format, home shape, lineup rules | Yes | No | Yes | No | Yes |
 | Rate players and write coach notes | Yes | No | Yes | No | Yes |
+| Add session plans to the library and put one on a training | Yes | No | Yes | No | Yes |
 | Sync fixtures now | Yes | No | Yes | No | Yes |
 | Add web pages and PDFs to the assistant's knowledge | Yes | No | Yes | No | Yes |
 | League page setup | Yes | No | Yes | No | Yes |
@@ -1807,29 +1808,70 @@ game already saved holds them.
 
 ---
 
-## The club's session plans
+## Session plans on a training
 
-The Technical Director's plan for each week (the focus, two training sessions and game
-day) is in the team hub for the club's coaches. A coach sees a card on Home with this
-week's plan (or the next one to come), **All plans** lists every week, and a training
-session opens the plan for its week. Families never see them: only a coach of the team
-(a super admin counts as one) and a club admin are sent them (`/api/session-plans`). In
-team-code mode, with no roles, they show in coach mode.
+The club's weekly session plan, on the coach's phone at training. It is off until
+**Session plans** is switched on for a team: Club admin → the team → **Edit** → **Extras**
+→ **Duties and features**. Only coaches see any of it. A parent's browser is never sent
+a plan, a page of one, or which plan is on a training (`lib/visibility.js` takes
+`plans` off every training for anyone who is not a coach, and every route below answers
+403 to them).
 
-The plans are data in the repository, so a new one is tried on the development site and
-reaches the real site with a pull request, like any change:
+**What a coach does.** On a training, the **Session plan** card sits above "Who's
+training?". With nothing on the training it says "No plan yet" and opens the library,
+where **Add a plan** takes two files: the plan as the club sent it (a PDF) and its data
+file (below). A plan states its week. On a training in that week the card offers the
+session that falls to it when the week's trainings are put in date order (the first
+training gets Session 1, and so on), and one tap puts it on. Nothing goes on a training
+by itself, and a week with more trainings than the plan has sessions is offered nothing:
+the coach picks in the library. Once on, the card opens the plan: the session's blocks
+and minutes, then each block with a **Set up** tab (the plan's own diagram, the area and
+players, how it works) and a **Coach** tab (a countdown for the block, the coaching
+points, the question to ask, easier and harder). The diagram is a crop of the page as it
+was sent, and a tap shows the whole page. Where the plan gives sizes by age ("U9–U10:
+25 × 20m"), the team's age group picks the one shown.
 
-- `lib/sessionPlans/olympic-fc/` holds the library list and one file for each week
-  (`footballmgr-session-plan` v1). `lib/sessionPlans.js` reads them; a new week's file
-  is added to its list there and to `session-plan-library.json`.
-- `scripts/session-plan-reader/` turns one of the club's plan PDFs into that file
-  without retyping it, and checks every word against the page. Its README has the steps.
-- A plan covers Monday to Sunday from its `weekOf`. The library is Olympic FC's, and
-  goes to its teams: a team whose club is Olympic FC, or one with no club set.
-- The plans were written for U9 to U12 and say so on the page; every team in the club
-  is shown them.
-- The pitch diagrams are not shown yet: the files say where each one sits on its PDF
-  page, and the PDFs themselves are not in the repository.
+**The plan's own words.** Nothing in a plan is rewritten, summarised or generated: every
+line on the screen is a line from the data file, and every diagram is the club's own
+page. Nothing is sent to an AI model.
+
+**The clock** counts down on that phone only. It is not saved or shared, and it starts
+again from the block's minutes when the coach leaves the block. While it runs the
+screen is kept awake where the browser can do that (Screen Wake Lock: Chrome, Edge, and
+Safari from 16.4); elsewhere the phone's own auto-lock still applies.
+
+**The data file** is JSON in the format `footballmgr-session-plan`, version 1: the
+plan's title, week (`weekOf`, a Monday), ages, kit and focus, then its sessions and
+each session's blocks (name, minutes, set-up facts, rules, coaching points, and `page`
+and `box`, which say where on which page the block's diagram is). The five plans of
+Cycle 1 are in `test/fixtures/` as examples. `scripts/session-plan-reader/` is the reader
+that makes a data file from one of the club's PDFs without retyping a word, and checks
+every string against the page; its README says how to run it for the next plan. The
+site keeps only the keys it knows (`sanitizePlan` in `lib/sessionPlan.js`), and refuses
+a data file that names a page the PDF does not have.
+
+**Where it is kept.** The library is one for the whole site, like the club logos, so
+every team with the feature on sees the same plans, and a plan deleted is deleted for
+every team. In Redis: `club:plans` (the list), `club:plan:{id}` (one plan's data) and
+`club:plan:{id}:page:{n}` (one page as a JPEG, 1600 pixels wide, under 350 KB); on a
+computer with no Redis, the same under `.data/`. The PDF itself is not kept: the
+coach's browser turns each page into a picture and sends the pictures one at a time. A
+five-page plan takes up to about 2.3 MB, so a 40-week season is 60 to 95 MB: inside
+Upstash's free 256 MB, but by far the largest thing the site stores, so delete plans
+from seasons past. The library holds at most 200 plans. Which plan is on which training
+is in the team's own document, on the training: `plans: { "2027-01-12": { plan, session } }`.
+
+**Honest limits.** A plan is offered only on trainings inside the team's season, so a
+plan for next January is offered once the team's season covers January. The plan's
+pages need a connection when the plan is opened; after that the session runs without
+one, until the page is reloaded. Deleting a plan takes it off every
+training it was on: the card there goes back to "No plan yet". In team-code mode there are no
+roles, so anyone with the team code can open the plans of a team that has them on, as
+with everything else in that mode.
+
+The routes, each its own narrow write: `/api/session-plan` (the list, one plan, put on
+or take off one training, delete), `/api/session-plan/add` (a new plan's data) and
+`/api/session-plan/page` (one page, in or out).
 
 ## Saving on a slow connection
 
@@ -1895,3 +1937,7 @@ In account mode a child can be given a login of their own (see "Player logins").
 off unless a coach types the child's own email onto their record, it shows the child
 nothing a parent would not see, and clearing the field removes it. Decide with the
 family before adding one.
+
+A session plan (see "Session plans on a training") holds no child's details: it is the
+club's coaching material. Nothing about a child is stored with a plan or sent anywhere by
+that feature.

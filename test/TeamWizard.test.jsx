@@ -403,7 +403,7 @@ describe("TeamWizard — creating a team", () => {
         { role: "Keeper coach", name: "Kim", mobile: "0400 111 222", email: "" }
       ]
     });
-    expect(body.features).toEqual({ fruitDuty: false, jerseyDuty: true, gkDuty: true, focus: true, suggest: false });
+    expect(body.features).toEqual({ fruitDuty: false, jerseyDuty: true, gkDuty: true, focus: true, suggest: false, sessionPlans: false });
     expect(body.parentsSee).toEqual({ planBeforeKickoff: true, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false });
     expect(body.suggestCoaches).toEqual([]);
     expect(body.players.map((p) => p.name)).toEqual(["Spencer", "Levi"]);
@@ -460,7 +460,7 @@ describe("TeamWizard — creating a team", () => {
     expect(screen.queryByRole("button", { name: "New code" })).toBeNull();
     expect(screen.queryByRole("heading", { level: 5, name: "Site admin" })).toBeNull();
     // The team's own switches, Suggest not among them.
-    expect(sub("Duties and features").getAllByRole("switch").map((s) => s.getAttribute("aria-label"))).toEqual(["Fruit duty", "Jersey duty", "Goalkeeper duty", "Focus of the week"]);
+    expect(sub("Duties and features").getAllByRole("switch").map((s) => s.getAttribute("aria-label"))).toEqual(["Fruit duty", "Jersey duty", "Goalkeeper duty", "Focus of the week", "Session plans"]);
     expect(screen.queryByRole("switch", { name: "Suggest (AI lineup)" })).toBeNull();
     goTo("Check and create");
     expect(screen.getByRole("button", { name: "Create team" }).disabled).toBe(false);

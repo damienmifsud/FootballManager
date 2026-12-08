@@ -10,21 +10,31 @@ import {
 import { defaultFormatForAgeGroup } from "@/lib/planner";
 
 describe("teamFeatures", () => {
-  it("falls back to the pre-flag behaviour: fruit/gk/focus on, jersey and Suggest off", () => {
-    expect(teamFeatures(undefined)).toEqual({ fruitDuty: true, jerseyDuty: false, gkDuty: true, focus: true, suggest: false });
+  it("falls back to the pre-flag behaviour: fruit/gk/focus on, jersey, Suggest and Session plans off", () => {
+    expect(teamFeatures(undefined)).toEqual({ fruitDuty: true, jerseyDuty: false, gkDuty: true, focus: true, suggest: false, sessionPlans: false });
     expect(teamFeatures({})).toEqual(DEFAULT_FEATURES);
   });
 
   it("merges saved flags over the defaults", () => {
     expect(teamFeatures({ features: { jerseyDuty: true, focus: false } }))
-      .toEqual({ fruitDuty: true, jerseyDuty: true, gkDuty: true, focus: false, suggest: false });
+      .toEqual({ fruitDuty: true, jerseyDuty: true, gkDuty: true, focus: false, suggest: false, sessionPlans: false });
+  });
+});
+
+describe("the Session plans feature", () => {
+  it("is off until a team is given it, and is a switch like the others", () => {
+    expect(DEFAULT_FEATURES.sessionPlans).toBe(false);
+    expect(teamFeatures({}).sessionPlans).toBe(false);
+    expect(teamFeatures({ features: { sessionPlans: true } }).sessionPlans).toBe(true);
+    expect(sanitizeFeatures({ sessionPlans: 1 }).sessionPlans).toBe(true);
+    expect(sanitizeFeatures({}).sessionPlans).toBe(false);
   });
 });
 
 describe("sanitizeFeatures", () => {
   it("coerces to booleans and drops unknown keys", () => {
     const out = sanitizeFeatures({ fruitDuty: 0, jerseyDuty: "yes", hack: true });
-    expect(out).toEqual({ fruitDuty: false, jerseyDuty: true, gkDuty: true, focus: true, suggest: false });
+    expect(out).toEqual({ fruitDuty: false, jerseyDuty: true, gkDuty: true, focus: true, suggest: false, sessionPlans: false });
     expect(out).not.toHaveProperty("hack");
   });
 

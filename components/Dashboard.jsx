@@ -46,8 +46,7 @@ import LogoPicker from "@/components/LogoPicker";
 import { hatLabel, kidNames, isPlayerHat, joinNames as joinKidNames } from "@/lib/hats";
 import { cannedQuestions, cannedAnswer, askFallback } from "@/lib/askCanned";
 import { signOut } from "next-auth/react";
-import { SessionPlans, useSessionPlanList, SessionPlanHomeCard, SessionPlanLine, SessionPlanLibrary, SessionPlanScreen, SESSION_PLAN_CSS } from "@/components/SessionPlans";
-import { weekLabel } from "@/lib/sessionPlans";
+import SessionPlan, { SessionPlanCard, SessionPlansSheet, SESSION_PLAN_CSS } from "@/components/SessionPlan";
 
 /* ============================================================
    STORAGE
@@ -1434,16 +1433,6 @@ export default function App({ view } = {}) {
     return reason || false;
   }, [me, view, queueFor]);
 
-  // The club's session plans (components/SessionPlans.jsx): asked for only by
-  // a coach, or a club admin looking at the team, once the role is known.
-  const plansWanted = me !== undefined && (isCoach || (me?.role === "viewer" && !!me?.clubAdmin));
-  const planList = useSessionPlanList(plansWanted, pageNamed);
-  const sessionPlans = useMemo(() => ({
-    plans: planList, named: pageNamed,
-    open: (key) => { setModal(null); push("sessionplan", { key }); },
-    openAll: () => { setModal(null); push("sessionplans"); }
-  }), [planList, pageNamed, push]);
-
   const stats = useMemo(() => data ? computeStats(data) : null, [data]);
   // The next game is the soonest one, except for a family whose children are
   // all outside its competition's squad: they get the next game one of their
@@ -1536,8 +1525,6 @@ export default function App({ view } = {}) {
   const season = teamSeason(data.team);
   const calMonths = seasonMonths(season);
   const calMonth = (calMonthPick && calMonths.find((m) => sameMonth(m, calMonthPick))) || defaultCalMonth(calMonths);
-  // The plan behind a pushed session plan screen, from the list, for its title.
-  const shownPlan = screen === "sessionplan" ? (planList || []).find((p) => p.key === screenPayload?.key) || null : null;
   const subTitle = screen === "settings" ? ["Team settings", data.team.name]
     : screen === "match" ? [screenCarnival?.title || roundOf(screenFixture) || "Match", screenFixture ? `${sideOf(data, screenFixture) ? sideOf(data, screenFixture) + " · " : ""}vs ${screenFixture.opponent} · ${fmtDate(screenFixture.dateISO)}` : ""]
     : screen === "whosin" ? ["Who's in", !whosIn ? ""
@@ -1548,8 +1535,6 @@ export default function App({ view } = {}) {
     : screen === "player" ? [playerFullName(screenPlayer) || "Player", screenPlayer ? [screenPlayer.number ? `#${screenPlayer.number}` : "", screenPlayer.position || ""].filter(Boolean).join(" · ") : ""]
     : screen === "duties" ? [SUB_TITLES.duties[0], dutiesKicker(data.team)]
     : screen === "stats" ? [SUB_TITLES.stats[0], `Season ${seasonLabel(season)}`]
-    : screen === "sessionplans" ? ["Session plans", data.team.name]
-    : screen === "sessionplan" ? [shownPlan?.title || "Session plan", shownPlan ? weekLabel(shownPlan.weekOf, shownPlan.weekEnds) : ""]
     : (SUB_TITLES[screen] || [screen, ""]);
   // On a game's own screens (match detail, and Who's in while it shows the
   // game rather than training) the header carries the opposition's crest
@@ -1579,7 +1564,6 @@ export default function App({ view } = {}) {
 
   return (
     <PageNamed.Provider value={pageNamed}>
-    <SessionPlans.Provider value={sessionPlans}>
     <div className={"fqd" + (me?.viewingAs ? " va" : "")} onFocus={onFocusIn} onBlur={onFocusOut}>
       <style>{CSS}</style>
       <style>{SESSION_PLAN_CSS}</style>
@@ -1633,8 +1617,6 @@ export default function App({ view } = {}) {
         {screen === "ask" && <AskTab {...{ data, viewer, isCoach, account }} />}
         {screen === "duties" && <DutiesTab {...{ data, isCoach, viewer, me, setModal, patchLocal, showToast }} />}
         {screen === "stats" && <StatsTab {...{ data, stats, openMatch, openPlayer }} />}
-        {screen === "sessionplans" && plansWanted && <SessionPlanLibrary />}
-        {screen === "sessionplan" && plansWanted && <SessionPlanScreen planKey={screenPayload?.key} />}
         {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current, squadSaves: squadSaves.current, queueFor }} />}
       </div>
 
@@ -1661,11 +1643,21 @@ export default function App({ view } = {}) {
           onSuggest={suggestLineup}
           close={() => setModal(null)}
         />
+      ) : modal && modal.type === "sessionPlan" ? (
+        // The plan for one training, full screen. Back goes to the training.
+        (() => {
+          const sp = modal.payload || {};
+          const training = (data.sessions || []).find((x) => x.id === sp.sessionId);
+          const toTraining = () => setModal(training ? { type: "session", payload: training, occ: sp.occ } : null);
+          return isCoach && teamFeatures(data.team).sessionPlans
+            ? <SessionPlan data={data} sessionId={sp.sessionId} occ={sp.occ} named={pageNamed} close={toTraining}
+                change={() => setModal({ type: "sessionPlans", payload: sp })} />
+            : null;
+        })()
       ) : modal ? (
         <Modal {...{ modal, setModal, data, persist, patchLocal, isCoach, setIsCoach, viewer, setViewer, me, hatSheet, showToast, openMatch, openPlayer, onOpen: push }} />
       ) : null}
     </div>
-    </SessionPlans.Provider>
     </PageNamed.Provider>
   );
 }
@@ -2216,8 +2208,6 @@ function HomeTab({ data, stats, next, setModal, onOpen, onTab, viewer, me, isCoa
       {next && (nextTwin ? nextSides : [next]).map(g => <DutyCard key={g.id} data={data} f={g} onOpen={onOpen} tagged />)}
 
       {carnival && <CarnivalCard data={data} c={carnival} own={own} setModal={setModal} />}
-
-      <SessionPlanHomeCard />
 
       {data.team.whatsapp && (
         <a className="wabtn" href={data.team.whatsapp} target="_blank" rel="noopener noreferrer">
@@ -4218,6 +4208,7 @@ function LineupRulesCard({ team, patchLocal, queueFor }) {
 ============================================================ */
 function Modal({ modal, setModal, data, persist, patchLocal, isCoach, setIsCoach, viewer, setViewer, me, hatSheet, showToast, openMatch, openPlayer, onOpen }) {
   const close = () => setModal(null);
+  const named = useContext(PageNamed);
   // A reply sheet opened from another sheet goes back to it once the reply is sent.
   const closeReply = () => (modal.payload?.returnTo ? setModal(modal.payload.returnTo) : close());
   return (
@@ -4231,7 +4222,11 @@ function Modal({ modal, setModal, data, persist, patchLocal, isCoach, setIsCoach
         {modal.type === "reply" && <ReplySheet {...{ data, payload: modal.payload, isCoach, viewer, me, patchLocal, showToast, close: closeReply }} />}
         {modal.type === "duty" && <DutySheet {...{ data, payload: modal.payload, isCoach, viewer, me, patchLocal, showToast, close }} />}
         {modal.type === "day" && <DaySheet {...{ data, iso: modal.payload?.iso, isCoach, viewer, me, setModal, openMatch, openPlayer, close }} />}
-        {modal.type === "session" && <SessionSheet {...{ data, persist, payload: modal.payload, occ: modal.occ, isCoach, viewer, me, setModal, onOpen, openMatch, close }} />}
+        {modal.type === "session" && <SessionSheet {...{ data, persist, patchLocal, showToast, payload: modal.payload, occ: modal.occ, isCoach, viewer, me, setModal, onOpen, openMatch, close }} />}
+        {modal.type === "sessionPlans" && isCoach && teamFeatures(data.team).sessionPlans && (
+          <SessionPlansSheet {...{ data, payload: modal.payload, named, setModal, patchLocal, showToast, loadPdf: ensurePdfjs }}
+            close={() => { const t = (data.sessions || []).find((x) => x.id === modal.payload?.sessionId); setModal(t ? { type: "session", payload: t, occ: modal.payload.occ } : null); }} />
+        )}
         {modal.type === "sessionEdit" && <SessionEditSheet {...{ data, persist, payload: modal.payload, close }} />}
         {modal.type === "player" && <PlayerSheet {...{ data, persist, payload: modal.payload, me, close }} />}
         {modal.type === "import" && <ImportSheet {...{ data, persist, close }} />}
@@ -5680,7 +5675,8 @@ function ResetSheet({ data, persist, close }) {
   </>);
 }
 
-function SessionSheet({ data, persist, payload, occ, isCoach, viewer, me, setModal, onOpen, openMatch, close }) {
+function SessionSheet({ data, persist, patchLocal, showToast, payload, occ, isCoach, viewer, me, setModal, onOpen, openMatch, close }) {
+  const named = useContext(PageNamed);
   // Read the session live from data so a reply sent from here shows at once.
   const s = (data.sessions || []).find(x => x.id === payload.id) || payload;
   const showISO = occ || s.dateISO;
@@ -5728,8 +5724,6 @@ function SessionSheet({ data, persist, payload, occ, isCoach, viewer, me, setMod
 
     {s.notes && <div className="card"><div className="label" style={{ marginBottom: 6 }}>Notes</div><div className="note" style={{ fontSize: 13.5 }}>{s.notes}</div></div>}
 
-    {(s.kind || "training") === "training" && <SessionPlanLine iso={showISO} />}
-
     {carnival && (
       <div className="card cv-games">
         <div className="label">Games</div>
@@ -5751,6 +5745,11 @@ function SessionSheet({ data, persist, payload, occ, isCoach, viewer, me, setMod
           );
         })}
       </div>
+    )}
+
+    {/* The session plan (coach only), for a training with a date: not an activity or a carnival. */}
+    {isCoach && showISO && !carnival && (s.kind || "training") === "training" && teamFeatures(data.team).sessionPlans && (
+      <SessionPlanCard {...{ data, s, occ: showISO, named, setModal, patchLocal, showToast }} />
     )}
 
     {showISO && aplayers.length > 0 && (

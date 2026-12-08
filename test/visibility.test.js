@@ -628,3 +628,30 @@ describe("redactForViewer — the live game (score and match log)", () => {
     expect(byId(out, "f-today").plan.matchLog).toHaveLength(4);
   });
 });
+
+describe("redactForViewer — the session plan on a training", () => {
+  const data = () => ({
+    team: { name: "A" }, players: [], fixtures: [],
+    sessions: [
+      { id: "t1", title: "Training", kind: "training", availability: { "2027-01-12": { p1: { status: "in" } } }, plans: { "2027-01-12": { plan: "pabc", session: 1 } } },
+      { id: "t2", title: "Photo day", kind: "event" }
+    ]
+  });
+
+  it("a parent's or viewer's copy has no plans on any session, and keeps the rest", () => {
+    for (const role of NON_COACH) {
+      const src = data();
+      const out = redactForViewer(src, { role, todayISO: TODAY });
+      expect(out.sessions.some((s) => "plans" in s)).toBe(false);
+      expect(out.sessions[0]).toEqual({ id: "t1", title: "Training", kind: "training", availability: { "2027-01-12": { p1: { status: "in" } } } });
+      expect(out.sessions[1]).toBe(src.sessions[1]);
+      // Nothing is taken out of the document itself.
+      expect(src.sessions[0].plans).toEqual({ "2027-01-12": { plan: "pabc", session: 1 } });
+    }
+  });
+
+  it("a coach's copy has them", () => {
+    const src = data();
+    expect(redactForViewer(src, { role: "coach", todayISO: TODAY }).sessions[0].plans).toEqual({ "2027-01-12": { plan: "pabc", session: 1 } });
+  });
+});

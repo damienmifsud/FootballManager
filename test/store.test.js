@@ -683,3 +683,49 @@ describe("what AI assistants did", () => {
     expect(fsFiles.has(p)).toBe(true);
   });
 });
+
+describe("store — the session plan library", () => {
+  const plan = { format: "footballmgr-session-plan", version: 1, title: "Cycle 1 · Week 1" };
+  const page = { type: "image/jpeg", w: 1600, h: 900, data: "/9j/AAAA" };
+  const planFile = (id) => path.join(process.cwd(), ".data", `club.plan.${id}.json`);
+  const pageFile = (id, n) => path.join(process.cwd(), ".data", `club.plan.${id}.page.${n}.json`);
+
+  it("redis: the list, a plan and each page have a key of their own", async () => {
+    useRedis();
+    const s = await loadStore();
+    expect(await s.getPlanIndex()).toEqual([]);
+    expect(await s.getPlanDoc("p1")).toBeNull();
+    expect(await s.getPlanPage("p1", 1)).toBeNull();
+    await s.setPlanIndex([{ id: "p1" }]);
+    await s.setPlanDoc("p1", plan);
+    await s.setPlanPage("p1", 1, page);
+    await s.setPlanPage("p1", 2, { ...page, data: "/9j/BBBB" });
+    expect(redisStore.get("club:plans")).toEqual([{ id: "p1" }]);
+    expect(redisStore.get("club:plan:p1")).toEqual(plan);
+    expect(redisStore.get("club:plan:p1:page:2").data).toBe("/9j/BBBB");
+    expect(await s.getPlanIndex()).toEqual([{ id: "p1" }]);
+    expect(await s.getPlanDoc("p1")).toEqual(plan);
+    expect(await s.getPlanPage("p1", 1)).toEqual(page);
+    await s.deletePlanDoc("p1", 2);
+    expect([...redisStore.keys()]).toEqual(["club:plans"]);
+  });
+
+  it("file backend: the same three, as files under .data", async () => {
+    const s = await loadStore();
+    expect(await s.getPlanIndex()).toEqual([]);
+    await s.setPlanIndex([{ id: "p1" }]);
+    await s.setPlanDoc("p1", plan);
+    await s.setPlanPage("p1", 1, page);
+    expect(fsFiles.has(path.join(process.cwd(), ".data", "club.plans.json"))).toBe(true);
+    expect(fsFiles.has(planFile("p1"))).toBe(true);
+    expect(fsFiles.has(pageFile("p1", 1))).toBe(true);
+    expect(await s.getPlanIndex()).toEqual([{ id: "p1" }]);
+    expect(await s.getPlanDoc("p1")).toEqual(plan);
+    expect(await s.getPlanPage("p1", 1)).toEqual(page);
+    // Deleting takes the plan and its pages, and copes with a page that never arrived.
+    await s.deletePlanDoc("p1", 3);
+    expect(fsFiles.has(planFile("p1"))).toBe(false);
+    expect(fsFiles.has(pageFile("p1", 1))).toBe(false);
+    expect(await s.getPlanDoc("p1")).toBeNull();
+  });
+});
