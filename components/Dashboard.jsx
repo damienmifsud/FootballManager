@@ -50,6 +50,7 @@ import { cannedQuestions, cannedAnswer, askFallback } from "@/lib/askCanned";
 import { signOut } from "next-auth/react";
 import { tabSaves } from "@/lib/tabSaves";
 import SessionPlan, { SessionPlanCard, SessionPlansSheet, SESSION_PLAN_CSS } from "@/components/SessionPlan";
+import UnityTrophy, { UnityCard, UNITY_CSS } from "@/components/UnityTrophy";
 
 /* ============================================================
    STORAGE
@@ -1594,6 +1595,7 @@ export default function App({ view } = {}) {
     <div className={"fqd" + (me?.viewingAs ? " va" : "")} onFocus={onFocusIn} onBlur={onFocusOut}>
       <style>{CSS}</style>
       <style>{SESSION_PLAN_CSS}</style>
+      <style>{UNITY_CSS}</style>
       {/* The team's club colours (lib/clubTheme.js): Olympic red, or its club's. */}
       <style>{themeCss(data.team)}</style>
 
@@ -1681,6 +1683,16 @@ export default function App({ view } = {}) {
           return isCoach && teamFeatures(data.team).sessionPlans
             ? <SessionPlan data={data} sessionId={sp.sessionId} occ={sp.occ} named={pageNamed} close={toTraining}
                 change={(edit) => setModal({ type: "sessionPlans", payload: typeof edit === "string" ? { ...sp, edit } : sp })} />
+            : null;
+        })()
+      ) : modal && modal.type === "unity" ? (
+        // The Unity Trophy for one training, full screen. Back goes to the training.
+        (() => {
+          const up = modal.payload || {};
+          const training = (data.sessions || []).find((x) => x.id === up.sessionId);
+          return isCoach && training && teamFeatures(data.team).unityTrophy
+            ? <UnityTrophy data={data} sessionId={up.sessionId} occ={up.occ} named={pageNamed} patchLocal={patchLocal} showToast={showToast}
+                close={() => setModal({ type: "session", payload: training, occ: up.occ })} />
             : null;
         })()
       ) : modal ? (
@@ -5843,6 +5855,11 @@ function SessionSheet({ data, persist, patchLocal, showToast, payload, occ, isCo
     {/* The session plan (coach only), for a training with a date: not an activity or a carnival. */}
     {isCoach && showISO && !carnival && (s.kind || "training") === "training" && teamFeatures(data.team).sessionPlans && (
       <SessionPlanCard {...{ data, s, occ: showISO, named, setModal, patchLocal, showToast }} />
+    )}
+
+    {/* The Unity Trophy (coach only), on the same kind of training. */}
+    {isCoach && showISO && !carnival && (s.kind || "training") === "training" && teamFeatures(data.team).unityTrophy && (
+      <UnityCard {...{ data, s, occ: showISO, setModal }} />
     )}
 
     {showISO && aplayers.length > 0 && (

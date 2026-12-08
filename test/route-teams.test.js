@@ -110,7 +110,7 @@ describe("club admins: Suggest, the team code and the calendar key stay the supe
     const res = await POST(fakeRequest({ body: ASKS_FOR_SUGGEST }));
     expect(res.status).toBe(200);
     const [, doc] = setData.mock.calls[0];
-    expect(doc.team.features).toEqual({ fruitDuty: true, jerseyDuty: true, gkDuty: true, focus: false, suggest: false, sessionPlans: false });
+    expect(doc.team.features).toEqual({ fruitDuty: true, jerseyDuty: true, gkDuty: true, focus: false, suggest: false, sessionPlans: false, unityTrophy: false });
     expect(doc.team.suggestCoaches).toEqual([]);
   });
 
@@ -119,7 +119,7 @@ describe("club admins: Suggest, the team code and the calendar key stay the supe
     const res = await POST(fakeRequest({ body: ASKS_FOR_SUGGEST }));
     expect(res.status).toBe(200);
     const [, doc] = setData.mock.calls[0];
-    expect(doc.team.features).toEqual({ fruitDuty: true, jerseyDuty: true, gkDuty: true, focus: false, suggest: true, sessionPlans: false });
+    expect(doc.team.features).toEqual({ fruitDuty: true, jerseyDuty: true, gkDuty: true, focus: false, suggest: true, sessionPlans: false, unityTrophy: false });
     expect(doc.team.suggestCoaches).toEqual(["dee@a.com"]);
   });
 
@@ -132,7 +132,7 @@ describe("club admins: Suggest, the team code and the calendar key stay the supe
     expect((await res.json()).docUpdated).toBe(true);
     let team = setData.mock.calls[0][1].team;
     // The other switches are the club admin's to change.
-    expect(team.features).toEqual({ fruitDuty: true, jerseyDuty: false, gkDuty: false, focus: true, suggest: true, sessionPlans: false });
+    expect(team.features).toEqual({ fruitDuty: true, jerseyDuty: false, gkDuty: false, focus: true, suggest: true, sessionPlans: false, unityTrophy: false });
     expect(team.suggestCoaches).toEqual(["dee@a.com"]);
     expect(setData.mock.calls[0][1].players).toEqual([{ id: "p1" }]);
 
@@ -353,7 +353,7 @@ describe("POST — create", () => {
     expect(doc.team).toMatchObject({
       division: "Kangaroos K1 Central Hub",
       whatsapp: "https://chat.whatsapp.com/xyz",
-      features: { fruitDuty: true, jerseyDuty: true, gkDuty: true, focus: false, suggest: false, sessionPlans: false }
+      features: { fruitDuty: true, jerseyDuty: true, gkDuty: true, focus: false, suggest: false, sessionPlans: false, unityTrophy: false }
     });
     expect(doc.sessions).toHaveLength(1);
     expect(doc.sessions[0]).toMatchObject({ recur: "weekly", weekday: 2, time: "17:00", endTime: "18:00", location: "Perry Park", kind: "training" });
@@ -985,11 +985,11 @@ describe("parentsSee — what parents see of match day", () => {
     getData.mockResolvedValue({ team: { name: "Wiz B", features: { fruitDuty: false, jerseyDuty: true } }, players: [] });
     const { PATCH } = await asAdmin();
     expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", features: { gkDuty: false } } }))).status).toBe(200);
-    expect(setData.mock.calls[0][1].team.features).toEqual({ fruitDuty: false, jerseyDuty: true, gkDuty: false, focus: true, suggest: false, sessionPlans: false });
+    expect(setData.mock.calls[0][1].team.features).toEqual({ fruitDuty: false, jerseyDuty: true, gkDuty: false, focus: true, suggest: false, sessionPlans: false, unityTrophy: false });
     // Anything sent that isn't switches is made the defaults, as it always was.
     setData.mockClear();
     expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", features: "all" } }))).status).toBe(200);
-    expect(setData.mock.calls[0][1].team.features).toEqual({ fruitDuty: true, jerseyDuty: false, gkDuty: true, focus: true, suggest: false, sessionPlans: false });
+    expect(setData.mock.calls[0][1].team.features).toEqual({ fruitDuty: true, jerseyDuty: false, gkDuty: true, focus: true, suggest: false, sessionPlans: false, unityTrophy: false });
   });
 
   it("GET reports parentsSee merged with defaults for a team whose doc has none", async () => {

@@ -726,3 +726,20 @@ describe("Suggest stays the super admin's", () => {
     expect(out.team).toEqual(incoming.team);
   });
 });
+
+// unity (the Unity Trophy's games and results) has one writer too, /api/unity.
+describe("preserveNarrowFields — the Unity Trophy (unity)", () => {
+  const UNITY = { days: [{ id: "u20270112-abcde", dateISO: "2027-01-12", rounds: [{ games: [{ a: ["p1"], b: ["p2"] }] }], results: { "0_0": "A" } }] };
+
+  it("keeps the stored games and results when a stale copy saves a score, whatever it sends", () => {
+    expect(preserveNarrowFields({ ...stored(), unity: UNITY }, stale()).unity).toEqual(UNITY);
+    for (const sent of [{ days: [] }, null, "junk"]) {
+      expect(preserveNarrowFields({ ...stored(), unity: UNITY }, { ...stale(), unity: sent }).unity).toEqual(UNITY);
+    }
+  });
+
+  it("a whole-document save never starts one: a team with none stays without", () => {
+    expect("unity" in preserveNarrowFields(stored(), { ...stale(), unity: UNITY })).toBe(false);
+    expect("unity" in preserveNarrowFields(null, { ...stale(), unity: UNITY })).toBe(false);
+  });
+});
