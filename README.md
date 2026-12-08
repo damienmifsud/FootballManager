@@ -622,12 +622,18 @@ login can't do on the site. A parent can answer only for their own child.
 arrive-by, venue, kit, result, duties, who's in), duties, the squad, season stats, the
 team overview and the team's documents. Changes: replies (in or out, with a reason) and
 duties (taking or handing back fruit and jersey washing; coaches also assign duties and
-goalkeeper). Adding or changing games, training and players, lineups and match day, and
-club admin are still done on the site.
+goalkeeper). A coach can also rate players and write their private note, pick who is in a
+competition's squad, change team settings (what parents see, the match format, the season,
+the usual kit), set the league page's draw link and fetch the fixtures again. Adding or
+changing games, training and players, lineups and match day, and club admin are still done
+on the site.
 
 Nothing is changed straight from what you say: the assistant first says the change back
 to you (the child, and the game or event with its day and time) and saves it only once
-you say that's the one.
+you say that's the one. A coach's change is read back with what it changes from and to,
+and a short code: the assistant sends the code back, with the same details, only after
+you say yes. If the details differ, or another coach has changed the same thing since, the
+code no longer matches and the change is read back again instead of saved.
 
 **Switching it on.** It needs account sign-in (`AUTH_SECRET`); with only a team code it
 stays off, since a shared code says nothing about who is asking. Then:
