@@ -173,3 +173,27 @@ describe("duties asked of volunteers", () => {
     expect(msgs[1].text).toMatch(/open again for a volunteer/);
   });
 });
+
+describe("messages for the WhatsApp group", () => {
+  it("names who has each duty, what changed and what still needs a volunteer, and points at the app", async () => {
+    const { gameDutyText, rosterText } = await import("@/lib/dutyShare");
+    const d = {
+      team: { name: "Test FC", features: { fruitDuty: true, gkDuty: true, jerseyDuty: false }, dutyModes: { gk: "volunteer" } },
+      players: [{ id: "a", name: "Abe Stone" }, { id: "b", name: "Bea Reed" }],
+      fixtures: [
+        { id: "g1", round: 3, dateISO: "2027-04-03", time: "9:00", opponent: "Rovers", fruit: "b", dutyMoved: { fruit: { from: "a", to: "b", at: 1 } } },
+        { id: "g2", round: 4, dateISO: "2027-04-10", opponent: "United" }
+      ]
+    };
+    const one = gameDutyText(d, d.fixtures[0], { link: "https://example.test/t" });
+    expect(one).toContain("Round 3 vs Rovers");
+    expect(one).toContain("🍊 Fruit: Bea R.'s family (change: Abe S. can't make it)");
+    expect(one).toContain("🧤 In goal: volunteer needed, put your hand up in the app");
+    expect(one).not.toContain("Jerseys");
+    expect(one.endsWith("Reply In or Out and volunteer in the app: https://example.test/t")).toBe(true);
+    const all = rosterText(d, d.fixtures, { link: "https://example.test/t", max: 1 });
+    expect(all).toContain("Test FC duties");
+    expect(all).toContain("Plus 1 more in the app.");
+    expect(gameDutyText({ ...d, team: { ...d.team, dutyModes: {} } }, d.fixtures[1], {})).toContain("🍊 Fruit: to be confirmed");
+  });
+});

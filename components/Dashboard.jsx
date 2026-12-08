@@ -34,6 +34,7 @@ import { seasonICS } from "@/lib/ics";
 import { competitionOf, countsForSeason, inSeason, roundLabel, hasSeveralDraws, byKickOff, competitionSquad, inSquad, playersFor, nextFixtureFor, squadSaveNote, SQUAD_NEEDS_SOMEONE, SQUAD_STILL_SAVING } from "@/lib/dashboardData";
 import { fieldOf, sharedGround, roundShort } from "@/lib/dashboardData";
 import { autoAssign, withDuty, dutyMode } from "@/lib/dutyRotation";
+import { gameDutyText, rosterText } from "@/lib/dutyShare";
 import { roundNameText, roundTag } from "@/lib/rounds";
 import {
   FORMATION_PRESETS, fallbackFormation, defaultFormatForAgeGroup, resolveFormat, parseFormation,
@@ -731,6 +732,7 @@ const CSS = `
 .rs-vol-h{font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;}
 .rs-vol-row{display:flex;align-items:center;gap:10px;padding:8px 0;}
 .rs-vol-row .softpill{cursor:pointer;}
+.du-share{margin:10px 0 8px;border:none;cursor:pointer;font:inherit;}
 .du-mode{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 0 0;}
 .du-mode+.du-mode{border-top:1px solid var(--line);margin-top:10px;}
 .du-mode-name{font-weight:800;font-size:14px;min-width:80px;}
@@ -2189,6 +2191,16 @@ function handedOnToast(moves, players) {
   }).filter(Boolean).join(" · ");
 }
 
+// Where a shared message sends people: this team's page.
+const appLink = () => (typeof window === "undefined" ? "" : window.location.origin + window.location.pathname);
+// Nothing is sent by the site (D7): the message is copied and WhatsApp opened
+// with it, for the coach to pick the team's group.
+function shareToWhatsApp(text, showToast) {
+  try { const c = navigator.clipboard; if (c?.writeText) Promise.resolve(c.writeText(text)).catch(() => {}); } catch {}
+  window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener");
+  showToast("Message copied — paste it in the group");
+}
+
 // Duties card (S2): one slot per duty feature that's on, who has it ("Sam S.'s
 // family" for the family duties, "Sam S." in goal) or "Not assigned yet"; tap
 // → Duties. Shared by Home and Match detail.
@@ -3020,6 +3032,11 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
               </div>
             );
           })}
+          {upcoming.length > 0 && (
+            <button className="washare du-share" onClick={() => shareToWhatsApp(rosterText(data, [...upcoming].sort(byKickOff), { link: appLink() }), showToast)}>
+              <Send size={13} />Share the roster to WhatsApp
+            </button>
+          )}
         </div>
       )}
       {fixtures.length === 0 && <div className="card quiet">No games on the calendar yet.</div>}
@@ -3035,6 +3052,11 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
               <span className="du-date">{fmtDate(f.dateISO)}</span>
             </div>
             {keys.map((key) => slot(f, key, past))}
+            {isCoach && !past && (
+              <button className="washare du-share" aria-label={`Share ${roundShort(f) || "this game"}'s duties to WhatsApp`} onClick={() => shareToWhatsApp(gameDutyText(data, f, { link: appLink() }), showToast)}>
+                <Send size={13} />Share to WhatsApp
+              </button>
+            )}
           </div>
         );
       })}
@@ -5204,13 +5226,13 @@ function WhosInScreen({ data, events, setShow, isCoach, viewer, me, setModal, pa
   // D7: nothing is sent from here. The reminder is copied and WhatsApp opened
   // with it; the toast says exactly that.
   const eventName = isSession ? s.title : `${roundLabel(f) ? `${roundLabel(f)} ` : ""}vs ${f.opponent}`;
-  const reminder = `${eventName}, ${nudgeDate(dateISO)}${time ? " " + time : ""}. Still need In or Out from ${listNames(noReply)}. Reply on the team page please.`;
+  const reminder = `${eventName}, ${nudgeDate(dateISO)}${time ? " " + time : ""}. Still need In or Out from ${listNames(noReply)}. Reply in the app please: ${appLink()}`;
   const nudge = () => {
     try { const c = navigator.clipboard; if (c?.writeText) Promise.resolve(c.writeText(reminder)).catch(() => {}); } catch {}
     window.open("https://wa.me/?text=" + encodeURIComponent(reminder), "_blank", "noopener");
     showToast("Reminder copied — paste it in the group");
   };
-  const familyText = (p, parent) => `Hi${parent ? " " + parent : ""}, could you mark ${firstName(p.name)} In or Out for ${eventName} (${nudgeDate(dateISO)}) on the team page? Thanks.`;
+  const familyText = (p, parent) => `Hi${parent ? " " + parent : ""}, could you mark ${firstName(p.name)} In or Out for ${eventName} (${nudgeDate(dateISO)}) in the app? ${appLink()} Thanks.`;
   const n = noReply.length;
 
   // A family replies for its players who are on this list: all of them for
