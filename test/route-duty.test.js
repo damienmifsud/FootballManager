@@ -413,3 +413,23 @@ describe("POST /api/duty — auto-assign", () => {
     expect(savedFixture("f5").fruit).toBe("p1");
   });
 });
+
+describe("POST /api/duty — in goal asked of volunteers", () => {
+  it("a parent may put their own child in goal only when the coach asks for volunteers", async () => {
+    parentSession();
+    const { POST } = await loadRoute({ authOn: true });
+    let res = await post(POST, { fixtureId: "f2", duty: "gk", playerId: "p1" });
+    expect(res.status).toBe(403);
+    const data = DATA();
+    data.team.dutyModes = { gk: "volunteer" };
+    getData.mockResolvedValue(data);
+    res = await post(POST, { fixtureId: "f2", duty: "gk", playerId: "p1" });
+    expect(res.status).toBe(200);
+    expect(savedFixture("f2").gk).toBe("p1");
+    // Taken by another family's child: nobody else can.
+    getData.mockResolvedValue({ ...data, fixtures: data.fixtures.map((f) => (f.id === "f2" ? { ...f, gk: "p2" } : f)) });
+    res = await post(POST, { fixtureId: "f2", duty: "gk", playerId: "p1" });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("That duty is already taken.");
+  });
+});

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { updateData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { teamFeatures } from "@/lib/teamSetup";
-import { autoAssign, withDuty } from "@/lib/dutyRotation";
+import { autoAssign, withDuty, dutyMode } from "@/lib/dutyRotation";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +13,8 @@ export const dynamic = "force-dynamic";
 // Who may write what — the worn hat decides (lib/viewer.js), mirrored in the
 // Duties screen:
 //   coach hat            any duty, any player, or clear ("")
-//   parent hat           fruit and jersey only (never the goalkeeper), only
+//   parent hat           fruit and jersey only (the goalkeeper too when the
+//                        coach asks for volunteers for it, team.dutyModes), only
 //                        for a player on that hat (their child, or themselves
 //                        when they signed in as a player), and only when the
 //                        slot is empty (a claim) or already holds one of
@@ -116,7 +117,8 @@ export async function POST(req) {
     if (v.mode === "account") {
       const hat = v.hat || {};
       if (hat.role === "parent") {
-        if (duty === "gk") return { reply: refuse(GK_COACH_ONLY) };
+        // In goal is the coach's to pick, unless they've asked for volunteers.
+        if (duty === "gk" && dutyMode(data.team, "gk") !== "volunteer") return { reply: refuse(GK_COACH_ONLY) };
         const own = hat.playerIds || [];
         const current = fixture[duty] || "";
         if (playerId && !own.includes(playerId)) return { reply: refuse(OWN_CHILD_ONLY) };

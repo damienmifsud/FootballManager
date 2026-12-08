@@ -6812,7 +6812,7 @@ describe("App — duty auto-assign and duties handed on after an Out reply", () 
     await enterCoachMode();
     expect(await screen.findByText(/Moved from Sam S\.'s family, who replied Out \(fruit duty/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Review" }));
-    expect(await screen.findByText("Auto-assign")).toBeTruthy();
+    expect(await screen.findByText("How each duty is filled")).toBeTruthy();
     expect(screen.getAllByText("Moved from Sam S.'s family, who replied Out").length).toBe(1);
   });
 
@@ -6823,6 +6823,90 @@ describe("App — duty auto-assign and duties handed on after an Out reply", () 
     expect(screen.queryByText(/who replied Out \(fruit duty/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Duties" }));
     expect(await screen.findByText("Moved from Sam S.'s family, who replied Out")).toBeTruthy();
-    expect(screen.queryByText("Auto-assign")).toBeNull();
+    expect(screen.queryByText("How each duty is filled")).toBeNull();
+  });
+});
+
+describe("App — duties asked of volunteers, on the In / Out sheet", () => {
+  const posted = [];
+  const meFetch = (me) => {
+    fetch.mockImplementation((url, init) => {
+      if (init?.body) posted.push([String(url), JSON.parse(init.body)]);
+      if (String(url).includes("/api/me")) return Promise.resolve({ ok: true, json: async () => me });
+      if (String(url).includes("/api/rsvp") || String(url).includes("/api/duty")) return Promise.resolve({ ok: true, json: async () => ({ ok: true }) });
+      if (String(url).includes("/api/team-settings")) return Promise.resolve({ ok: true, json: async () => ({ ok: true, team: { dutyModes: init && JSON.parse(init.body).dutyModes } }) });
+      return Promise.resolve({ ok: false, json: async () => ({}) });
+    });
+  };
+  const parent = () => {
+    const hat = { role: "parent", playerIds: ["p1"], playerNames: ["Sam Smith"] };
+    return { mode: "account", email: "x@a.com", admin: false, clubAdmin: false, teamSlug: "a", teamName: "Test FC", role: "parent", playerIds: ["p1"], playerNames: ["Sam Smith"],
+      hats: [hat], teams: [{ teamSlug: "a", teamName: "Test FC", hats: [hat] }], canSwitch: false, memberships: [] };
+  };
+  const data = (f = {}) => makeData({
+    team: { name: "Test FC", division: "Div 1", ageGroup: "U8", headCoach: "Byron", dutyModes: { fruit: "volunteer", gk: "volunteer" } },
+    players: [{ id: "p1", name: "Sam Smith", number: 7 }, { id: "p2", name: "Ava Jones", number: 3 }],
+    fixtures: [{ id: "f1", round: 7, status: "upcoming", dateISO: daysFromNow(7), time: "09:00", opponent: "Wests", homeAway: "H", venue: "Perry Park", availability: {}, ...f }]
+  });
+  const openSheet = async (d, pill = "Reply") => {
+    meFetch(parent());
+    storage.get.mockResolvedValue({ value: JSON.stringify(d) });
+    render(<App />);
+    await waitForLoaded();
+    await waitFor(() => expect(screen.getAllByRole("button", { name: pill }).length).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: pill }));
+    await screen.findByText("Reply for Sam", { selector: ".rs-title" });
+    return within(document.querySelector(".sheet"));
+  };
+  beforeEach(() => { posted.length = 0; });
+
+  it("offers each open duty; volunteering claims it and says In too", async () => {
+    const sh = await openSheet(data());
+    expect(sh.getByText("Volunteers needed")).toBeTruthy();
+    fireEvent.click(sh.getByRole("button", { name: "We'll do it" }));
+    await waitFor(() => expect(posted.find(([u]) => u.includes("/api/duty"))?.[1]).toEqual({ fixtureId: "f1", duty: "fruit", playerId: "p1" }));
+    await waitFor(() => expect(posted.find(([u]) => u.includes("/api/rsvp"))?.[1]).toMatchObject({ id: "f1", playerId: "p1", status: "in" }));
+    expect(await sh.findByText("Sam's family is on fruit. Thanks!")).toBeTruthy();
+    expect(sh.getByRole("button", { name: "Hand back" })).toBeTruthy();
+    expect(sh.getByRole("button", { name: "Sam will" })).toBeTruthy(); // in goal still open
+  });
+
+  it("once another family has volunteered, it shows who and offers nothing", async () => {
+    const sh = await openSheet(data({ fruit: "p2", gk: "p2" }));
+    expect(sh.getByText("Ava J.'s family has volunteered.")).toBeTruthy();
+    expect(sh.getByText("Ava J. has volunteered.")).toBeTruthy();
+    expect(sh.queryByRole("button", { name: "We'll do it" })).toBeNull();
+  });
+
+  it("after an Out reply the offer waits for an In", async () => {
+    const sh = await openSheet(data({ availability: { p1: { status: "out", reason: "Away" } } }), "Out");
+    expect(sh.getAllByText("Nobody yet. Reply In to volunteer.").length).toBe(2);
+    expect(sh.queryByRole("button", { name: "We'll do it" })).toBeNull();
+  });
+
+  it("an auto-assigned duty isn't on the sheet", async () => {
+    const d = data();
+    d.team.dutyModes = {};
+    await openSheet(d);
+    expect(screen.queryByText("Volunteers needed")).toBeNull();
+  });
+
+  it("a coach switches a duty between Auto-assign and Volunteers", async () => {
+    meFetch(null);
+    const d = data();
+    d.team.dutyModes = {};
+    storage.get.mockResolvedValue({ value: JSON.stringify(d) });
+    render(<App />);
+    await waitForLoaded();
+    await enterCoachMode();
+    fireEvent.click(screen.getByRole("button", { name: "Duties" }));
+    const group = await screen.findByRole("radiogroup", { name: "Fruit duty: how it's filled" });
+    expect(within(group).getByRole("radio", { name: "Auto-assign" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("button", { name: "Auto-assign Fruit duty" })).toBeTruthy();
+    fireEvent.click(within(group).getByRole("radio", { name: "Volunteers" }));
+    await waitFor(() => expect(posted.find(([u]) => u.includes("/api/team-settings"))?.[1]).toEqual({ dutyModes: { fruit: "volunteer" } }));
+    await waitFor(() => expect(within(group).getByRole("radio", { name: "Volunteers" }).getAttribute("aria-checked")).toBe("true"));
+    expect(screen.queryByRole("button", { name: "Auto-assign Fruit duty" })).toBeNull();
+    expect(screen.getAllByText("Waiting for a volunteer · tap to assign").length).toBe(1);
   });
 });

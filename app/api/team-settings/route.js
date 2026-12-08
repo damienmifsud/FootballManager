@@ -4,6 +4,7 @@ import { resolveViewer, viewerError } from "@/lib/viewer";
 import { sanitizeParentsSee, teamParentsSee, sanitizeMatchFormat, formationFits, sanitizeRules, teamRules, applyRuleChanges, sanitizeSeason, sanitizeStrip, kitOver, sanitizeLogo } from "@/lib/teamSetup";
 import { cleanFill } from "@/lib/clubs";
 import { siteUrl } from "@/lib/clubSite";
+import { sanitizeDutyModes } from "@/lib/dutyRotation";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,7 @@ export const dynamic = "force-dynamic";
 // trusts any code holder (the original one-code-no-roles model — the settings
 // UI itself is coach-gated).
 //
-// Body: { parentsSee?, matchFormat?, rules?, season?, strip?, kitChanges?, logo?,
+// Body: { dutyModes?, parentsSee?, matchFormat?, rules?, season?, strip?, kitChanges?, logo?,
 // logoFill?, logoSite? } — at least one key required. season: { startISO,
 // endISO } sets the window, null clears it. strip: "Red" (home kit) or "Blue"
 // (away kit); anything else clears it. kitChanges: the colour of either kit or
@@ -41,7 +42,7 @@ export const dynamic = "force-dynamic";
 // see whole, every switch; the rules whole). rulesFull: true when a rule
 // added was left out, there being no room for it.
 const KIT_RELOAD = "Team settings has been updated. Reload the page, then change the colour again.";
-const SETTING_KEYS = ["parentsSee", "matchFormat", "rules", "ruleChanges", "season", "strip", "kit", "kitChanges", "logo", "logoFill", "logoSite"];
+const SETTING_KEYS = ["dutyModes", "parentsSee", "matchFormat", "rules", "ruleChanges", "season", "strip", "kit", "kitChanges", "logo", "logoFill", "logoSite"];
 
 export async function POST(req) {
   let body;
@@ -104,6 +105,9 @@ export async function POST(req) {
       rulesFull = applied.full;
     } else if ("rules" in body) patch.rules = sanitizeRules(body.rules);
     if ("season" in body) patch.season = sanitizeSeason(body.season);
+    // How each duty is filled ({ fruit: "auto" | "volunteer", ... }): the
+    // duties sent, over the team's as stored.
+    if ("dutyModes" in body) patch.dutyModes = sanitizeDutyModes(body.dutyModes, data.team?.dutyModes);
     if ("strip" in body) patch.strip = sanitizeStrip(body.strip);
     // The colours of the two kits ({ home, away }, palette keys): each kit sent,
     // over the team's as stored, so a kit another coach has changed meanwhile

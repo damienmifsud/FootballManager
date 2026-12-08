@@ -33,7 +33,7 @@ import { seasonICS } from "@/lib/ics";
 // above is not a meeting point for every change to this file.
 import { competitionOf, countsForSeason, inSeason, roundLabel, hasSeveralDraws, byKickOff, competitionSquad, inSquad, playersFor, nextFixtureFor, squadSaveNote, SQUAD_NEEDS_SOMEONE, SQUAD_STILL_SAVING } from "@/lib/dashboardData";
 import { fieldOf, sharedGround, roundShort } from "@/lib/dashboardData";
-import { autoAssign, withDuty } from "@/lib/dutyRotation";
+import { autoAssign, withDuty, dutyMode } from "@/lib/dutyRotation";
 import { roundNameText, roundTag } from "@/lib/rounds";
 import {
   FORMATION_PRESETS, fallbackFormation, defaultFormatForAgeGroup, resolveFormat, parseFormation,
@@ -727,7 +727,15 @@ const CSS = `
 .du-auto{padding:12px 16px;}
 .du-auto .dc-label{margin-bottom:2px;}
 .du-auto-note{font-size:12px;color:var(--muted);line-height:1.4;}
-.du-auto-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
+.rs-vol{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;}
+.rs-vol-h{font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;}
+.rs-vol-row{display:flex;align-items:center;gap:10px;padding:8px 0;}
+.rs-vol-row .softpill{cursor:pointer;}
+.du-mode{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 0 0;}
+.du-mode+.du-mode{border-top:1px solid var(--line);margin-top:10px;}
+.du-mode-name{font-weight:800;font-size:14px;min-width:80px;}
+.du-seg{display:flex;gap:6px;}
+.du-fill{margin-left:auto;border:none;cursor:pointer;font:inherit;}
 .du-claim{border:none;border-radius:999px;padding:8px 12px;font:inherit;font-size:12px;font-weight:800;cursor:pointer;min-height:34px;flex-shrink:0;
   background:var(--pitch);color:#fff;}
 .ds-body{font-size:14px;color:var(--ink);margin-top:14px;line-height:1.5;}
@@ -2111,10 +2119,13 @@ function ReplyRow({ p, status, onTap, name }) {
 // toast when the server refuses.
 const DUTY_DEFS = {
   fruit: { feat: "fruitDuty", label: "Fruit duty", Icon: Apple, family: true, word: "fruit", job: "a family brings half-time fruit", on: "on fruit", cleared: "Fruit duty cleared", yes: "Yes, I'll bring fruit" },
-  gk: { feat: "gkDuty", label: "In goal", Icon: ShieldCheck, family: false, word: "goalkeeper", job: "one player takes a turn in goal", on: "in goal", cleared: "In goal cleared" },
+  gk: { feat: "gkDuty", label: "In goal", Icon: ShieldCheck, family: false, word: "goalkeeper", job: "one player takes a turn in goal", on: "in goal", cleared: "In goal cleared", yes: "Yes, they'll go in goal" },
   jersey: { feat: "jerseyDuty", label: "Jerseys", Icon: Shirt, family: true, word: "jersey", job: "a family washes the jerseys", on: "on jerseys", cleared: "Jerseys cleared", yes: "Yes, I'll wash the jerseys" }
 };
 const DUTY_ORDER = ["fruit", "gk", "jersey"];
+// A family may put its hand up for a duty: fruit and jerseys always, in goal
+// only when the coach asks for volunteers for it (team.dutyModes).
+const familyCanTake = (team, key) => DUTY_DEFS[key].family || dutyMode(team, key) === "volunteer";
 const enabledDuties = (team) => { const feats = teamFeatures(team); return DUTY_ORDER.filter((k) => feats[DUTY_DEFS[k].feat]); };
 // "Sam S.'s family" (fruit, jerseys) / "Sam S." (in goal) / null when nobody.
 const dutyWho = (data, key, id) => {
@@ -2163,7 +2174,7 @@ async function saveDuty({ fixture, duty, playerId, self = false, data, patchLoca
 // "Moved from Sam S.'s family (replied Out)" / "Sam S. replied Out: pick someone".
 function movedNote(data, key, m) {
   const from = dutyWho(data, key, m?.from) || "The player who had it";
-  return m?.to ? `Moved from ${from}, who replied Out` : `${from} replied Out: pick someone`;
+  return m?.to ? `Moved from ${from}, who replied Out` : m?.ask ? `${from} replied Out: open for a volunteer` : `${from} replied Out: pick someone`;
 }
 
 // The toast after an Out reply handed on duties (/api/rsvp handedOn):
@@ -2174,7 +2185,7 @@ function handedOnToast(moves, players) {
     const def = DUTY_DEFS[m.duty];
     if (!def) return "";
     const who = dutyWho(data, m.duty, m.to);
-    return who ? `${def.label} moved to ${who}` : `${def.label} is empty now: the coach will pick someone`;
+    return who ? `${def.label} moved to ${who}` : m.ask ? `${def.label} is open for another volunteer` : `${def.label} is empty now: the coach will pick someone`;
   }).filter(Boolean).join(" · ");
 }
 
@@ -2422,6 +2433,8 @@ function ReplySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast,
     sendReply({ kind: isSession ? "session" : "game", fixture, session, occ, playerId: payload.playerId, status, reason: note.trim(), by, first, self, players: data.players, patchLocal, showToast, named });
     close();
   };
+  // Volunteering for a duty says In too, without closing the sheet.
+  const sayIn = () => sendReply({ kind: "game", fixture, playerId: payload.playerId, status: "in", by, first, self, players: data.players, patchLocal, showToast, quiet: true, named });
   return (
     <>
       <div className="rs-title">{self ? "Your reply" : `Reply for ${first}`}</div>
@@ -2432,8 +2445,57 @@ function ReplySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast,
       </div>
       {!isSession && twinOf(data, fixture) && <div className="rs-both">Your reply covers both games this round.</div>}
       <input className="rs-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note for coach (optional)" aria-label="Note for coach" />
+      {!isSession && fixture && player && <VolunteerDuties {...{ data, fixture, player, cur, self, isCoach, patchLocal, showToast, named, sayIn }} />}
       <div className="rs-foot">{coachFirst ? `Coach ${coachFirst} sees` : "The coach sees"} replies straight away. You can change it any time before {isSession ? "it starts" : "kick-off"}.</div>
     </>
+  );
+}
+
+// Duties the coach asks volunteers for (team.dutyModes), on the In / Out
+// sheet for a game: "Volunteer" while nobody has one, who has it once someone
+// has (nobody else can then), and "Hand back" for this player's own. A round
+// of two games (a two-team squad) shows each game's duties. An Out reply hides
+// the offer; volunteering from no reply also says In.
+function VolunteerDuties({ data, fixture, player, cur, self, isCoach, patchLocal, showToast, named, sayIn }) {
+  const keys = enabledDuties(data.team).filter((k) => dutyMode(data.team, k) === "volunteer");
+  if (!keys.length || fixtureState(fixture).past) return null;
+  const twin = twinOf(data, fixture);
+  const games = [fixture, twin].filter(Boolean).filter((g) => activeOn(player, g.dateISO) && inSquad(data, g, player.id));
+  if (!games.length) return null;
+  const first = firstName(player.name);
+  const ours = (key) => (DUTY_DEFS[key].family ? (self ? "you" : `${first}'s family`) : (self ? "you" : first));
+  const take = (g, key, playerId) => {
+    saveDuty({ fixture: g, duty: key, playerId, self: self && !!playerId, data, patchLocal, showToast, named });
+    if (playerId && cur !== "in") sayIn();
+  };
+  return (
+    <div className="rs-vol">
+      <div className="rs-vol-h">Volunteers needed</div>
+      {games.flatMap((g) => keys.map((key) => {
+        const def = DUTY_DEFS[key];
+        const holder = g[key] || "";
+        const side = twin ? ` · ${sideOf(data, g) || g.time || ""}` : "";
+        let line, btn = null;
+        if (holder === player.id) {
+          line = `${ours(key) === "you" ? "You're" : `${ours(key)[0].toUpperCase() + ours(key).slice(1)} is`} ${def.on}. Thanks!`;
+          btn = <button className="softpill" onClick={() => take(g, key, "")}>Hand back</button>;
+        } else if (holder) {
+          line = `${dutyWho(data, key, holder) || "Someone"} has volunteered.`;
+        } else if (cur === "out") {
+          line = "Nobody yet. Reply In to volunteer.";
+        } else {
+          line = "Nobody yet.";
+          btn = <button className="du-claim" onClick={() => take(g, key, player.id)}>{def.family ? "We'll do it" : self ? "I'll go in goal" : `${first} will`}</button>;
+        }
+        return (
+          <div key={g.id + key} className="rs-vol-row">
+            <span className={"dc-ic " + key}><def.Icon size={15} /></span>
+            <div className="du-body"><div className="dc-label">{def.label}{side}</div><div className="du-hint">{line}</div></div>
+            {btn}
+          </div>
+        );
+      }))}
+    </div>
   );
 }
 
@@ -2874,6 +2936,25 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
     }
   };
 
+  // Auto-assign or volunteers, per duty (team.dutyModes, /api/team-settings).
+  const setMode = async (key, mode) => {
+    const before = data.team?.dutyModes;
+    const apply = (modes) => patchLocal((d) => ({ ...d, team: { ...(d.team || {}), dutyModes: modes } }));
+    apply({ ...(before || {}), [key]: mode });
+    setBusy("mode" + key);
+    try {
+      const j = await fetchJson("/api/team-settings", { dutyModes: { [key]: mode } }, { named });
+      if (j?.team?.dutyModes) apply(j.team.dutyModes);
+      showToast(mode === "volunteer" ? `${DUTY_DEFS[key].label}: families volunteer when they reply` : `${DUTY_DEFS[key].label}: auto-assigned by the coach`);
+    } catch (e) {
+      console.error("Could not save how duties are filled:", e);
+      apply(before);
+      showToast("Couldn't save that. Try again.");
+    } finally {
+      setBusy("");
+    }
+  };
+
   const slot = (f, key, past) => {
     const def = DUTY_DEFS[key];
     const cur = f[key] || "";
@@ -2881,17 +2962,18 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
     const kids = own.filter((p) => activeOn(p, f.dateISO) && inSquad(data, f, p.id));
     const mine = !!cur && kids.some((p) => p.id === cur);
     let act = null, control = null, hint = null;
+    const asking = !past && !cur && dutyMode(data.team, key) === "volunteer";
     if (!past && isCoach) {
       act = () => openSheet(f, key);
       control = <span className="softpill">{cur ? "Change" : "Assign"}</span>;
-      hint = "Tap to assign";
-    } else if (!past && def.family && kids.length) {
+      hint = asking ? "Waiting for a volunteer · tap to assign" : "Tap to assign";
+    } else if (!past && familyCanTake(data.team, key) && kids.length) {
       if (!cur) {
         act = kids.length === 1
           ? () => saveDuty({ fixture: f, duty: key, playerId: kids[0].id, self: !!kids[0].isSelf, data, patchLocal, showToast, named })
           : () => openSheet(f, key);
         control = <button className="du-claim" onClick={(e) => { e.stopPropagation(); act(); }}>I'll do it</button>;
-        hint = "Tap to volunteer";
+        hint = asking ? "Open for a volunteer" : "Tap to volunteer";
       } else if (mine) {
         act = () => openSheet(f, key);
         control = <span className="softpill">Yours</span>;
@@ -2915,17 +2997,29 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
   return (
     <div className="duties">
       <div className="du-intro">{dutiesIntro(keys)}</div>
-      {isCoach && upcoming.length > 0 && (
+      {isCoach && (
         <div className="card du-auto">
-          <div className="dc-label">Auto-assign</div>
-          <div className="du-auto-note">Fills every empty slot in the games still to come, down the squad in shirt-number order, skipping anyone who replied Out. Slots already taken stay as they are.</div>
-          <div className="du-auto-row">
-            {keys.map((key) => (
-              <button key={key} className="ds-chip" disabled={busy === key} onClick={() => autoFill(key)}>
-                {busy === key ? "Assigning…" : DUTY_DEFS[key].label}
-              </button>
-            ))}
-          </div>
+          <div className="dc-label">How each duty is filled</div>
+          <div className="du-auto-note">Auto-assign fills the empty slots in the games still to come, down the squad in shirt-number order, skipping anyone who replied Out. Volunteers: families offer when they reply In or Out for a game, and once someone has, the others see who.</div>
+          {keys.map((key) => {
+            const mode = dutyMode(data.team, key);
+            return (
+              <div key={key} className="du-mode">
+                <span className="du-mode-name">{DUTY_DEFS[key].label}</span>
+                <div className="du-seg" role="radiogroup" aria-label={`${DUTY_DEFS[key].label}: how it's filled`}>
+                  {[["auto", "Auto-assign"], ["volunteer", "Volunteers"]].map(([m, word]) => (
+                    <button key={m} role="radio" aria-checked={mode === m} className={"ds-chip" + (mode === m ? " on" : "")}
+                      disabled={busy === "mode" + key} onClick={() => mode !== m && setMode(key, m)}>{word}</button>
+                  ))}
+                </div>
+                {mode === "auto" && upcoming.length > 0 && (
+                  <button className="softpill du-fill" disabled={busy === key} onClick={() => autoFill(key)} aria-label={`Auto-assign ${DUTY_DEFS[key].label}`}>
+                    {busy === key ? "Assigning…" : "Assign now"}
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
       {fixtures.length === 0 && <div className="card quiet">No games on the calendar yet.</div>}
@@ -2995,15 +3089,15 @@ function DutySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast, 
     </>);
   }
 
-  // Parent view: fruit and jerseys only.
-  if (!def.family || !kids.length) return null;
+  // Parent view: fruit and jerseys, and in goal when asked of volunteers.
+  if (!familyCanTake(data.team, key) || !kids.length) return null;
   if (mine) {
     // A player signed in as themselves holds the duty in their own name.
     const selfOn = !!kids.find((p) => p.id === cur)?.isSelf;
     return (<>
       <div className="rs-title">{title}</div>
       {brief}
-      <div className="ds-body">{selfOn ? "You're" : "Your family is"} on {def.word === "jersey" ? "jerseys" : def.word} this round. Thanks!</div>
+      <div className="ds-body">{def.family ? `${selfOn ? "You're" : "Your family is"} on ${def.word === "jersey" ? "jerseys" : def.word} this round. Thanks!` : `${selfOn ? "You're" : `${firstName(kids.find((p) => p.id === cur)?.name)} is`} in goal this round. Thanks!`}</div>
       <button className="btn danger ds-btn" onClick={() => write("")}>Can't do it after all</button>
     </>);
   }
@@ -3017,6 +3111,7 @@ function DutySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast, 
   const n = players.length;
   const body = key === "fruit"
     ? `Half-time fruit for ${n} ${n === 1 ? "kid" : "kids"} — oranges or watermelon go down well. ${sorted}`
+    : key === "gk" ? `A turn in goal for this game. ${sorted}`
     : `Take the jerseys home after the game and bring them back washed for the next one. ${sorted}`;
   return (<>
     <div className="rs-title">{title}</div>
@@ -3026,7 +3121,7 @@ function DutySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast, 
       <div className="ds-chips" role="radiogroup" aria-label="Whose family">
         {kids.map((p) => (
           <button key={p.id} role="radio" aria-checked={pick === p.id} className={"ds-chip" + (pick === p.id ? " on" : "")} onClick={() => setPick(p.id)}>
-            {p.isSelf ? "You" : `${shortName(p.name)}'s family`}
+            {p.isSelf ? "You" : def.family ? `${shortName(p.name)}'s family` : shortName(p.name)}
           </button>
         ))}
       </div>
@@ -3356,7 +3451,7 @@ function StaffEditor({ t, setT, isCoach }) {
 // team.* fields owned by the narrow /api/team-settings route. They never sit in
 // the Team-details draft, so "Save team details" can't rewrite them with a
 // stale copy and a card's patch can't be mistaken for an edit to the draft.
-const NARROW_TEAM_KEYS = ["parentsSee", "matchFormat", "rules", "strip", "logo", "logoFill", "logoSite"];
+const NARROW_TEAM_KEYS = ["dutyModes", "parentsSee", "matchFormat", "rules", "strip", "logo", "logoFill", "logoSite"];
 const teamDetails = (team) => {
   const d = { ...(team || {}) };
   NARROW_TEAM_KEYS.forEach((k) => delete d[k]);

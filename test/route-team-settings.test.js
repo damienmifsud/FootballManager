@@ -692,3 +692,27 @@ describe("POST /api/team-settings — kit (the colours of the two kits)", () => 
     expect(setData).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /api/team-settings — how each duty is filled", () => {
+  it("a coach sets a duty to volunteers, over the others as stored; junk is left out", async () => {
+    coachSession();
+    const data = DATA();
+    data.team.dutyModes = { gk: "volunteer" };
+    getData.mockResolvedValue(data);
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { dutyModes: { fruit: "volunteer", jersey: "sometimes", snacks: "auto" } } }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).team).toEqual({ dutyModes: { gk: "volunteer", fruit: "volunteer" } });
+    const saved = setData.mock.calls[0][1];
+    expect(saved.team.dutyModes).toEqual({ gk: "volunteer", fruit: "volunteer" });
+    expectRestUntouched(saved, data);
+  });
+
+  it("a parent can't change it", async () => {
+    parentSession();
+    getData.mockResolvedValue(DATA());
+    const { POST } = await loadRoute({ authOn: true });
+    expect((await POST(fakeRequest({ body: { dutyModes: { fruit: "volunteer" } } }))).status).toBe(403);
+    expect(setData).not.toHaveBeenCalled();
+  });
+});

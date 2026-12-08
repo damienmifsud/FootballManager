@@ -977,13 +977,23 @@ whoever had that duty last. It skips a player who replied Out, a guest outside t
 dates, and anyone not in that game's competition squad. Slots already taken stay as
 they are (`lib/dutyRotation.js`).
 
+**Auto-assign or volunteers.** For each duty the coach chooses, on the Duties screen,
+how it is filled: Auto-assign (above), or Volunteers. A duty asked of volunteers shows on
+the In / Out sheet for each game: "We'll do it" (or, for in goal, "Sam will") while
+nobody has it, which claims it and replies In; once someone has, the others see who has
+volunteered and can't take it; the family that has it can hand it back there. With in goal
+asked of volunteers, a family may put its own player in goal (otherwise only a coach
+picks the keeper). The choice is kept in `team.dutyModes` through `/api/team-settings`.
+
 **When someone on duty replies Out.** An Out reply for a game still to come hands on any
 duty that player holds there, without moving anyone else's planned turn: the stand-in is
 the player due at the end of the rotation (next in squad order after whoever has the
 last planned game), brought forward early. A later auto-assign passes over them once, so
 the rotation stays even. The Duties screen flags the slot ("Moved from Sam S.'s family,
 who replied Out") and a coach sees a banner on Home until they set that duty
-themselves. If nobody can take it, the slot is left empty and flagged for the coach.
+themselves. If nobody can take it, the slot is left empty and flagged for the coach. A
+duty asked of volunteers isn't handed to anyone: it is freed for the next volunteer and
+flagged the same way.
 The site emails the family now holding the duty, the family who replied Out, and the
 coaches (`coachEmails` and staff with an email), through the site's email settings
 (`lib/dutyNotify.js`). A development site never emails, so on dev the flag, the banner

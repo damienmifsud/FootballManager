@@ -150,3 +150,26 @@ describe("the emails", () => {
     expect(coachEmails({ coachEmails: ["c@example.test"] }, { staff: [{ email: "C@example.test" }, { email: "m@example.test" }] })).toEqual(["c@example.test", "m@example.test"]);
   });
 });
+
+describe("duties asked of volunteers", () => {
+  it("an Out reply frees the duty for the next volunteer instead of bringing someone forward", async () => {
+    const { handOnForOut, sanitizeDutyModes, dutyMode } = await import("@/lib/dutyRotation");
+    const d = { team: { features: { fruitDuty: true }, dutyModes: { fruit: "volunteer" } }, players: [{ id: "a", name: "Abe", number: 1 }, { id: "b", name: "Bea", number: 2 }],
+      fixtures: [{ id: "g1", dateISO: "2027-04-02", fruit: "a", availability: { a: { status: "out" } } }] };
+    const { data, moves } = handOnForOut(d, ["g1"], "a", { todayISO: "2027-04-01", at: 7 });
+    expect(moves).toEqual([{ fixtureId: "g1", duty: "fruit", from: "a", to: "", ask: true }]);
+    expect(data.fixtures[0].fruit).toBe("");
+    expect(data.fixtures[0].dutyMoved.fruit).toEqual({ from: "a", to: "", at: 7, ask: true });
+    expect(dutyMode(d.team, "fruit")).toBe("volunteer");
+    expect(dutyMode(d.team, "gk")).toBe("auto");
+    expect(sanitizeDutyModes({ gk: "volunteer", fruit: "x" }, { fruit: "auto", jersey: "nope" })).toEqual({ fruit: "auto", gk: "volunteer" });
+  });
+
+  it("the coach's email says it's open for a volunteer", async () => {
+    const { dutyMessages } = await import("@/lib/dutyNotify");
+    const d = { players: [{ id: "a", name: "Abe", guardians: [{ email: "abe@example.test" }] }], fixtures: [{ id: "g1", dateISO: "2027-04-03", opponent: "Rovers" }] };
+    const msgs = dutyMessages({ teamName: "T", data: d, moves: [{ fixtureId: "g1", duty: "fruit", from: "a", to: "", ask: true }], coaches: ["c@example.test"], link: "x" });
+    expect(msgs[0].text).toMatch(/open again for another family to volunteer/);
+    expect(msgs[1].text).toMatch(/open again for a volunteer/);
+  });
+});
