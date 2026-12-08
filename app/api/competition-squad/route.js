@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getData, setData } from "@/lib/store";
+import { getData, updateData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { knownCompetitions, sanitizeSquad, applySquadChanges, SQUAD_CHANGES_MAX } from "@/lib/competitions";
 import { SQUAD_OUT_OF_DATE } from "@/lib/dashboardData";
@@ -95,30 +95,34 @@ export async function POST(req) {
   }
   const team = v.team;
 
-  const data = await getData(team.slug);
-  if (!isDoc(data)) return NextResponse.json({ error: "no data" }, { status: 404 });
-  if (!knownCompetitions(team, data).some((c) => c.id === sent.comp)) {
-    return NextResponse.json({ error: NO_SUCH_COMPETITION }, { status: 400 });
-  }
-  const squads = squadsOf(data);
-  let playerIds, emptied = false;
-  if (switches) {
-    let stale;
-    ({ playerIds, emptied, stale } = applySquadChanges(Object.hasOwn(squads, sent.comp) ? squads[sent.comp] : undefined, sent.changes, data.players));
-    if (stale) return NextResponse.json({ error: SQUAD_OUT_OF_DATE }, { status: 409 });
-  } else {
-    playerIds = sanitizeSquad(sent.playerIds, data.players);
-    if (playerIds === null && Array.isArray(sent.playerIds) && sent.playerIds.length > 0) {
-      return NextResponse.json({ error: SQUAD_OUT_OF_DATE }, { status: 409 });
+  // Made over the document as stored, and again over a write that lands
+  // meanwhile (lib/store.js updateData), so neither undoes the other.
+  const { reply } = await updateData(team.slug, (data) => {
+    if (!isDoc(data)) return { reply: NextResponse.json({ error: "no data" }, { status: 404 }) };
+    if (!knownCompetitions(team, data).some((c) => c.id === sent.comp)) {
+      return { reply: NextResponse.json({ error: NO_SUCH_COMPETITION }, { status: 400 }) };
     }
-  }
+    const squads = squadsOf(data);
+    let playerIds, emptied = false;
+    if (switches) {
+      let stale;
+      ({ playerIds, emptied, stale } = applySquadChanges(Object.hasOwn(squads, sent.comp) ? squads[sent.comp] : undefined, sent.changes, data.players));
+      if (stale) return { reply: NextResponse.json({ error: SQUAD_OUT_OF_DATE }, { status: 409 }) };
+    } else {
+      playerIds = sanitizeSquad(sent.playerIds, data.players);
+      if (playerIds === null && Array.isArray(sent.playerIds) && sent.playerIds.length > 0) {
+        return { reply: NextResponse.json({ error: SQUAD_OUT_OF_DATE }, { status: 409 }) };
+      }
+    }
 
-  // Replace just this one competition's entry; every other squad and the rest
-  // of the document are the freshly read copies. Everyone = no entry at all.
-  const competitionSquads = { ...squads };
-  if (playerIds === null) delete competitionSquads[sent.comp]; else competitionSquads[sent.comp] = playerIds;
-  await setData(team.slug, { ...data, competitionSquads });
-  if (!switches) return NextResponse.json({ ok: true, comp: sent.comp, playerIds });
-  const onTeam = (Array.isArray(data.players) ? data.players : []).filter((p) => p && typeof p.id === "string").map((p) => p.id);
-  return NextResponse.json({ ok: true, comp: sent.comp, playerIds, onTeam, ...(emptied ? { emptied: true } : {}) });
+    // Replace just this one competition's entry; every other squad and the rest
+    // of the document are the freshly read copies. Everyone = no entry at all.
+    const competitionSquads = { ...squads };
+    if (playerIds === null) delete competitionSquads[sent.comp]; else competitionSquads[sent.comp] = playerIds;
+    const write = { ...data, competitionSquads };
+    if (!switches) return { write, reply: NextResponse.json({ ok: true, comp: sent.comp, playerIds }) };
+    const onTeam = (Array.isArray(data.players) ? data.players : []).filter((p) => p && typeof p.id === "string").map((p) => p.id);
+    return { write, reply: NextResponse.json({ ok: true, comp: sent.comp, playerIds, onTeam, ...(emptied ? { emptied: true } : {}) }) };
+  });
+  return reply;
 }

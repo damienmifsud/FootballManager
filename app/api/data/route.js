@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getData, setData } from "@/lib/store";
+import { getData, updateData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { redactForViewer, brisbaneTodayISO } from "@/lib/visibility";
 import { preserveNarrowFields } from "@/lib/protect";
@@ -68,15 +68,20 @@ export async function POST(req) {
 
   let body;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "bad json" }, { status: 400 }); }
-  const stored = await getData(v.team.slug);
   // A page that loaded the document before another whole-document save would
   // undo it (games, players, training added or changed since): refused, and
-  // the page loads the document again (lib/saveGuard.js).
+  // the page loads the document again (lib/saveGuard.js). The check, and the
+  // fields kept from the document, are made against it as stored when
+  // written (lib/store.js updateData): a save or a reply landing meanwhile
+  // is seen too.
   const marks = saveMarks(body);
-  if (isStale(stored, marks)) return NextResponse.json({ error: STALE_SAVE, stale: true }, { status: 412 });
   // The crests and competition formats a read added are the library's and the
   // set-up's, not the team document's: never saved.
-  const next = stamp(preserveNarrowFields(stored, withoutCompetitionFormats(withoutCrests(marks.doc))), stored, marks);
-  await setData(v.team.slug, next);
-  return NextResponse.json({ ok: true, ...(Number.isInteger(next?._rev) ? { rev: next._rev } : {}) });
+  const sent = withoutCompetitionFormats(withoutCrests(marks.doc));
+  const { reply } = await updateData(v.team.slug, (stored) => {
+    if (isStale(stored, marks)) return { reply: NextResponse.json({ error: STALE_SAVE, stale: true }, { status: 412 }) };
+    const next = stamp(preserveNarrowFields(stored, sent), stored, marks);
+    return { write: next, reply: NextResponse.json({ ok: true, ...(Number.isInteger(next?._rev) ? { rev: next._rev } : {}) }) };
+  });
+  return reply;
 }

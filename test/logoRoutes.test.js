@@ -10,7 +10,7 @@ const { auth, getData, setData, getClubLogos, setClubLogos, takeLock, dropLock, 
   teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/store", () => ({ getData, setData, getClubLogos, setClubLogos, takeLock, dropLock }));
+vi.mock("@/lib/store", async () => ({ getData, setData, getClubLogos, setClubLogos, takeLock, dropLock, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
 vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 import { familyItems } from "@/lib/familyWeek";
