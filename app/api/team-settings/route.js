@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getData, setData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
-import { sanitizeParentsSee, sanitizeMatchFormat, sanitizeRules, sanitizeSeason, sanitizeStrip, sanitizeKit, sanitizeLogo } from "@/lib/teamSetup";
+import { sanitizeParentsSee, teamParentsSee, sanitizeMatchFormat, formationFits, sanitizeRules, teamRules, applyRuleChanges, sanitizeSeason, sanitizeStrip, sanitizeKit, sanitizeLogo } from "@/lib/teamSetup";
 import { cleanFill } from "@/lib/clubs";
 import { siteUrl } from "@/lib/clubSite";
 
@@ -30,9 +30,16 @@ export const dynamic = "force-dynamic";
 // "". logoFill: how far it is enlarged in its circle (1 to FILL_MAX, and 1
 // with no logo). logoSite: the club website it was picked from, for finding
 // it again.
+// parentsSee: the switches sent, each true or false; those not sent stay as
+// they are. matchFormat: the fields sent; those not sent stay as they are.
+// ruleChanges: the changes the Lineup rules card made (lib/teamSetup.js
+// applyRuleChanges), applied in order to the rules as stored. rules, the whole
+// list, is what a page loaded before that sends, and is taken whole.
 // Response: { ok: true, team: { <only the provided keys, sanitised> } } so the
-// client can patch its local state with exactly what was stored.
-const SETTING_KEYS = ["parentsSee", "matchFormat", "rules", "season", "strip", "kit", "logo", "logoFill", "logoSite"];
+// client can patch its local state with exactly what was stored (what parents
+// see whole, every switch; the rules whole). rulesFull: true when a rule
+// added was left out, there being no room for it.
+const SETTING_KEYS = ["parentsSee", "matchFormat", "rules", "ruleChanges", "season", "strip", "kit", "logo", "logoFill", "logoSite"];
 
 export async function POST(req) {
   let body;
@@ -57,9 +64,41 @@ export async function POST(req) {
 
   // Sanitise only what was sent; anything else on data.team is left as-is.
   const patch = {};
-  if ("parentsSee" in body) patch.parentsSee = sanitizeParentsSee(body.parentsSee);
-  if ("matchFormat" in body) patch.matchFormat = sanitizeMatchFormat(body.matchFormat, data.team?.ageGroup);
-  if ("rules" in body) patch.rules = sanitizeRules(body.rules);
+  // What parents see goes switch by switch: those sent, over the team's as
+  // they are now, so a switch another coach has flipped since this page
+  // loaded stays as they left it. (A page sends only the switch flipped;
+  // one loaded before that sends them all.)
+  if ("parentsSee" in body) {
+    const sent = body.parentsSee;
+    patch.parentsSee = sanitizeParentsSee(sent && typeof sent === "object" && !Array.isArray(sent) ? { ...teamParentsSee(data.team), ...sent } : sent);
+  }
+  // The match format goes field by field the same way: those sent, over the
+  // team's format as stored, so a field another coach has changed since this
+  // page loaded stays as they left it. (A page sends only the fields changed;
+  // one loaded before that sends them all.) sanitizeMatchFormat fills any
+  // field still missing from the age group's and fits the shape to the size.
+  // A shape sent for a size the team no longer plays (another coach has
+  // changed it) leaves the stored shape, where that still fits.
+  if ("matchFormat" in body) {
+    const sent = body.matchFormat;
+    const isRecord = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+    const stored = isRecord(data.team?.matchFormat) ? data.team.matchFormat : {};
+    const fmt = sanitizeMatchFormat(isRecord(sent) ? { ...stored, ...sent } : sent, data.team?.ageGroup);
+    const outfield = fmt.playersOnField - (fmt.hasGK ? 1 : 0);
+    if (isRecord(sent) && "formation" in sent && fmt.formation !== String(sent.formation ?? "").trim().slice(0, 20) &&
+        typeof stored.formation === "string" && formationFits(stored.formation, outfield)) fmt.formation = stored.formation;
+    patch.matchFormat = fmt;
+  }
+  // Lineup rules go one change at a time, over the rules as they are now, so
+  // a rule another coach has added, removed, switched or moved since this
+  // page loaded stays as they left it.
+  let rulesFull = false;
+  if ("ruleChanges" in body) {
+    if (!Array.isArray(body.ruleChanges) || body.ruleChanges.length > 100) return NextResponse.json({ error: "bad request" }, { status: 400 });
+    const applied = applyRuleChanges(teamRules(data.team), body.ruleChanges);
+    patch.rules = sanitizeRules(applied.rules);
+    rulesFull = applied.full;
+  } else if ("rules" in body) patch.rules = sanitizeRules(body.rules);
   if ("season" in body) patch.season = sanitizeSeason(body.season);
   if ("strip" in body) patch.strip = sanitizeStrip(body.strip);
   // The colours of the two kits ({ home, away }, palette keys): replaced whole.
@@ -76,5 +115,5 @@ export async function POST(req) {
   // freshly read copies, so any RSVP that landed meanwhile rides along intact.
   const next = { ...data, team: { ...(data.team || {}), ...patch } };
   await setData(team.slug, next);
-  return NextResponse.json({ ok: true, team: patch });
+  return NextResponse.json({ ok: true, team: patch, ...(rulesFull ? { rulesFull: true } : {}) });
 }

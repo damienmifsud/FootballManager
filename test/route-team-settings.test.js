@@ -227,6 +227,20 @@ describe("POST /api/team-settings — parentsSee", () => {
     expect(json.team).toEqual({ parentsSee: expected });
   });
 
+  it("takes the switches sent over those stored: one another coach flipped since this page loaded stays", async () => {
+    coachSession();
+    // Since this page loaded, another coach turned the live score off and the
+    // plan before kick-off on. Only everyone's minutes is sent.
+    getData.mockResolvedValue({ ...DATA(), team: { ...DATA().team, parentsSee: { liveScore: false, planBeforeKickoff: true } } });
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { parentsSee: { everyoneMinutes: true } } }));
+    expect(res.status).toBe(200);
+    const expected = { planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: false, everyoneMinutes: true };
+    expect(setData.mock.calls[0][1].team.parentsSee).toEqual(expected);
+    // The answer has every switch, as stored.
+    expect((await res.json()).team).toEqual({ parentsSee: expected });
+  });
+
   it("coerces a non-object parentsSee to the defaults rather than failing", async () => {
     coachSession();
     const { POST } = await loadRoute({ authOn: true });
@@ -264,16 +278,42 @@ describe("POST /api/team-settings — matchFormat", () => {
     expect(setData.mock.calls[0][1].team.matchFormat).toMatchObject({ playersOnField: 9, hasGK: true, formation: "4-3-1" });
   });
 
-  it("uses the team's own age group for the defaults", async () => {
+  it("uses the team's own age group for the defaults when the team has no format of its own", async () => {
     coachSession();
     const data = DATA();
     data.team.ageGroup = "U6";
+    delete data.team.matchFormat;
     getData.mockResolvedValue(data);
     const { POST } = await loadRoute({ authOn: true });
     const res = await POST(fakeRequest({ body: { matchFormat: { gameLength: 30 } } }));
     expect(res.status).toBe(200);
     // U6: 4-a-side, no keeper, 2-2.
     expect(setData.mock.calls[0][1].team.matchFormat).toEqual({ gameLength: 30, periods: 2, playersOnField: 4, hasGK: false, formation: "2-2", subInterval: 10 });
+  });
+
+  it("keeps the fields not sent as stored, so another coach's change to one of them stays", async () => {
+    coachSession();
+    const data = DATA();
+    data.team.matchFormat = { gameLength: 50, periods: 2, playersOnField: 9, hasGK: true, formation: "3-4-1", subInterval: 8 };
+    getData.mockResolvedValue(data);
+    const { POST } = await loadRoute({ authOn: true });
+    // From a page opened before the other coach's changes: one field, alone.
+    const res = await POST(fakeRequest({ body: { matchFormat: { periods: 4 } } }));
+    expect(res.status).toBe(200);
+    const expected = { gameLength: 50, periods: 4, playersOnField: 9, hasGK: true, formation: "3-4-1", subInterval: 8 };
+    expect(setData.mock.calls[0][1].team.matchFormat).toEqual(expected);
+    expect((await res.json()).team).toEqual({ matchFormat: expected });
+  });
+
+  it("fits a shape sent alone to the size as stored", async () => {
+    coachSession();
+    const data = DATA();
+    data.team.matchFormat = { gameLength: 50, periods: 2, playersOnField: 9, hasGK: true, formation: "3-4-1", subInterval: 10 };
+    getData.mockResolvedValue(data);
+    const { POST } = await loadRoute({ authOn: true });
+    // A 7v7 shape from a page that still thinks the team plays 7v7.
+    expect((await POST(fakeRequest({ body: { matchFormat: { formation: "3-2-1" } } }))).status).toBe(200);
+    expect(setData.mock.calls[0][1].team.matchFormat).toMatchObject({ playersOnField: 9, hasGK: true, formation: "3-4-1" });
   });
 });
 
@@ -313,6 +353,73 @@ describe("POST /api/team-settings — rules", () => {
     const res = await POST(fakeRequest({ body: { rules: "none" } }));
     expect(res.status).toBe(200);
     expect(setData.mock.calls[0][1].team.rules.map((r) => r.id)).toEqual(["bi-period", "bi-gk-break", "bi-rating-zero", "bi-weak-wide", "bi-no-double-bench", "bi-sticky-positions"]);
+  });
+});
+
+describe("POST /api/team-settings — rule changes, one at a time", () => {
+  const STORED = () => [
+    { id: "bi-period", text: "Everyone available plays in every half", builtin: true },
+    { id: "bi-gk-break", text: "Keeper changes only at the break", builtin: true },
+    { id: "bi-rating-zero", text: "Nobody plays a spot they're rated 0 in", builtin: true, off: true },
+    { id: "bi-weak-wide", text: "Less confident players start out wide, not through the middle", builtin: true },
+    { id: "bi-no-double-bench", text: "Nobody sits out two blocks in a row", builtin: true },
+    { id: "bi-sticky-positions", text: "Players come back on in the position they left", builtin: true },
+    { id: "r_twins", text: "Twins never on together", builtin: false, createdAt: 1700000000000 }
+  ];
+  const withRules = (rules) => getData.mockResolvedValue({ ...DATA(), team: { ...DATA().team, rules } });
+
+  it("makes a page's change to the rules as stored: another coach's rule, and the one they switched off, stay", async () => {
+    coachSession();
+    withRules(STORED());
+    const { POST } = await loadRoute({ authOn: true });
+    // From a page opened before the other coach's changes: one switch, alone.
+    const res = await POST(fakeRequest({ body: { ruleChanges: [{ id: "bi-gk-break", off: true }] } }));
+    expect(res.status).toBe(200);
+    const saved = setData.mock.calls[0][1].team.rules;
+    expect(saved).toEqual(STORED().map((r) => (r.id === "bi-gk-break" ? { ...r, off: true } : r)));
+    expect((await res.json()).team).toEqual({ rules: saved });
+  });
+
+  it("adds, removes and moves one rule at a time, in the order sent; a change to a rule that has gone is left out", async () => {
+    coachSession();
+    withRules(STORED());
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { ruleChanges: [
+      { add: { id: "r_new", text: "  Sam starts in goal  ", builtin: false, createdAt: 1700000000001 } },
+      { move: "r_new", before: "bi-period" },
+      { remove: "bi-period" },           // built in: stays
+      { remove: "r_gone" },              // already deleted by another coach
+      { id: "r_gone", off: true },
+      { move: "r_twins", before: "r_gone" }
+    ] } }));
+    expect(res.status).toBe(200);
+    expect(setData.mock.calls[0][1].team.rules.map((r) => r.id)).toEqual(
+      ["r_new", "bi-period", "bi-gk-break", "bi-rating-zero", "bi-weak-wide", "bi-no-double-bench", "bi-sticky-positions", "r_twins"]);
+    expect(setData.mock.calls[0][1].team.rules[0]).toEqual({ id: "r_new", text: "Sam starts in goal", builtin: false, createdAt: 1700000000001 });
+  });
+
+  it("leaves out a rule added with no room for it, and says so", async () => {
+    coachSession();
+    withRules([...STORED(), ...Array.from({ length: 13 }, (_, i) => ({ id: "r_" + i, text: "Rule " + i, builtin: false }))]);
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { ruleChanges: [{ add: { id: "r_21st", text: "One too many" } }, { id: "r_twins", off: true }] } }));
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.rulesFull).toBe(true);
+    expect(json.team.rules).toHaveLength(20);
+    expect(json.team.rules.some((r) => r.id === "r_21st")).toBe(false);
+    expect(json.team.rules.find((r) => r.id === "r_twins").off).toBe(true);
+  });
+
+  it("refuses changes that aren't a list, and still takes a whole list from a page loaded before", async () => {
+    coachSession();
+    withRules(STORED());
+    const { POST } = await loadRoute({ authOn: true });
+    expect((await POST(fakeRequest({ body: { ruleChanges: { id: "bi-gk-break", off: true } } }))).status).toBe(400);
+    expect(setData).not.toHaveBeenCalled();
+    const res = await POST(fakeRequest({ body: { rules: STORED().filter((r) => r.id !== "r_twins") } }));
+    expect(res.status).toBe(200);
+    expect(setData.mock.calls[0][1].team.rules.some((r) => r.id === "r_twins")).toBe(false);
   });
 });
 

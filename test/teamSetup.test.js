@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   DEFAULT_FEATURES, teamFeatures, sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo,
+  STAFF_MAX, staffError, getStaff, applyRuleChanges, MAX_RULES,
   DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, teamParentsSee, sanitizeParentsSee,
   BUILTIN_RULES, DEFAULT_RULES, teamRules, sanitizeRules,
   sanitizeCoachFields, formationFits, sanitizeMatchFormat,
@@ -45,6 +46,94 @@ describe("sanitizeStaff", () => {
     expect(out[0]).toEqual({ role: "Head coach", name: "Byron", mobile: "0400111222", email: "byron@club.com", photo: "" });
     expect(out[1]).toMatchObject({ role: "Coach", name: "NoRole", email: "" });
     expect(sanitizeStaff("junk")).toEqual([]);
+  });
+
+  it("keeps up to twenty named rows, however many empty ones come first", () => {
+    const blank = { role: "Assistant coach", name: "" };
+    const named = Array.from({ length: 20 }, (_, k) => ({ role: "Coach", name: `Coach ${k + 1}` }));
+    const out = sanitizeStaff([blank, blank, ...named]);
+    expect(STAFF_MAX).toBe(20);
+    expect(out.map((s) => s.name)).toEqual(named.map((s) => s.name));
+  });
+});
+
+describe("applyRuleChanges", () => {
+  const rules = () => [
+    { id: "bi-period", text: "x", builtin: true },
+    { id: "r_a", text: "A", builtin: false },
+    { id: "r_b", text: "B", builtin: false, off: true },
+    { id: "r_c", text: "C", builtin: false }
+  ];
+  const ids = (r) => r.rules.map((x) => x.id);
+
+  it("makes each change to the rules given, in order, and each can be made twice to the same effect", () => {
+    const once = applyRuleChanges(rules(), [{ move: "r_c", before: "r_a" }, { id: "r_b", off: false }, { id: "r_a", off: true }]);
+    expect(ids(once)).toEqual(["bi-period", "r_c", "r_a", "r_b"]);
+    expect(once.rules.find((r) => r.id === "r_b").off).toBeUndefined();
+    expect(once.rules.find((r) => r.id === "r_a").off).toBe(true);
+    const twice = applyRuleChanges(once.rules, [{ move: "r_c", before: "r_a" }, { id: "r_b", off: false }, { id: "r_a", off: true }]);
+    expect(twice.rules).toEqual(once.rules);
+    expect(ids(applyRuleChanges(rules(), [{ move: "r_a", before: null }]))).toEqual(["bi-period", "r_b", "r_c", "r_a"]);
+  });
+
+  it("puts a rule moved after another just after it, wherever that one is now, and leaves it be when that one has gone", () => {
+    // Another coach has since moved C to the top: B dropped after C still lands next to it.
+    const theirs = [rules()[0], rules()[3], rules()[1], rules()[2]];
+    expect(ids(applyRuleChanges(theirs, [{ move: "r_b", after: "r_c" }]))).toEqual(["bi-period", "r_c", "r_b", "r_a"]);
+    expect(ids(applyRuleChanges(rules(), [{ move: "r_a", after: "r_c" }]))).toEqual(["bi-period", "r_b", "r_c", "r_a"]);
+    const once = applyRuleChanges(rules(), [{ move: "r_a", after: "r_b" }]);
+    expect(ids(once)).toEqual(["bi-period", "r_b", "r_a", "r_c"]);
+    expect(applyRuleChanges(once.rules, [{ move: "r_a", after: "r_b" }]).rules).toEqual(once.rules);
+    // Next to a rule that has gone, or to itself: where it was.
+    expect(ids(applyRuleChanges(rules(), [{ move: "r_a", after: "r_zz" }]))).toEqual(["bi-period", "r_a", "r_b", "r_c"]);
+    expect(ids(applyRuleChanges(rules(), [{ move: "r_a", after: "r_a" }]))).toEqual(["bi-period", "r_a", "r_b", "r_c"]);
+  });
+
+  it("adds once, never deletes a built-in, and leaves out changes to rules that have gone", () => {
+    const add = { add: { id: "r_d", text: "D", createdAt: 5 } };
+    const out = applyRuleChanges(rules(), [add, add, { remove: "bi-period" }, { remove: "r_a" }, { id: "r_zz", off: true }, { move: "r_c", before: "r_zz" }]);
+    expect(out.rules).toEqual([
+      { id: "bi-period", text: "x", builtin: true },
+      { id: "r_b", text: "B", builtin: false, off: true },
+      { id: "r_c", text: "C", builtin: false },
+      { id: "r_d", text: "D", builtin: false, createdAt: 5 }
+    ]);
+    expect(out.full).toBe(false);
+    expect(applyRuleChanges(rules(), "junk").rules).toEqual(rules());
+  });
+
+  it("leaves out an add with no room for it, and says so", () => {
+    const many = Array.from({ length: MAX_RULES }, (_, i) => ({ id: "r_" + i, text: "R" + i, builtin: false }));
+    const out = applyRuleChanges(many, [{ add: { id: "r_new", text: "New" } }, { id: "r_0", off: true }]);
+    expect(out.full).toBe(true);
+    expect(out.rules).toHaveLength(MAX_RULES);
+    expect(out.rules[0].off).toBe(true);
+  });
+});
+
+describe("staffError", () => {
+  const named = (n) => Array.from({ length: n }, (_, k) => ({ name: `Coach ${k + 1}` }));
+
+  it("refuses more than twenty named staff members, and counts only named rows", () => {
+    expect(staffError(named(21))).toBe("A team can have at most 20 staff members.");
+    expect(staffError(named(20))).toBeNull();
+    expect(staffError([...named(20), { name: "" }, { name: "  " }, null])).toBeNull();
+    expect(staffError(undefined)).toBeNull();
+    expect(staffError("junk")).toBeNull();
+  });
+});
+
+describe("getStaff", () => {
+  it("reads the staff list, or for a team from before there was one, its head coach, assistant and manager", () => {
+    const list = [{ role: "Physio", name: "Pat", mobile: "", email: "", photo: "" }];
+    expect(getStaff({ staff: list, headCoach: "Byron" })).toBe(list);
+    expect(getStaff({ staff: [], headCoach: "Byron" })).toEqual([]);
+    expect(getStaff({ headCoach: "Byron", headCoachContact: "0400 111 222", manager: "Alex" })).toEqual([
+      { role: "Head coach", name: "Byron", mobile: "0400 111 222", email: "", photo: "" },
+      { role: "Manager", name: "Alex", mobile: "", email: "", photo: "" }
+    ]);
+    expect(getStaff(undefined)).toEqual([]);
+    expect(getStaff(null)).toEqual([]);
   });
 });
 

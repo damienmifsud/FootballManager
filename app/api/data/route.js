@@ -54,7 +54,10 @@ export async function GET(req) {
 // loaded (RSVPs via /api/rsvp, plans via /api/plan, ratings via
 // /api/player-coach). lib/protect re-reads the stored document and keeps
 // those fields from it, so recording a score can no longer wipe a reply that
-// landed a moment ago.
+// landed a moment ago. The team's settings and its knowledge for Ask are kept
+// from it too, except what the page says its save changes (teamChanged,
+// docChanged), so a page opened earlier no longer puts back what another
+// coach or Club admin has changed.
 export async function POST(req) {
   const v = await resolveViewer(req, { write: true });
   if (v.error) return viewerError(v);

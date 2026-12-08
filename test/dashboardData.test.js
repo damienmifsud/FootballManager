@@ -8,7 +8,7 @@ import {
   twinOf, sideOf, teamSides, sideName, inSideOrder,
   competitionOf, countsForSeason, roundLabel, hasSeveralDraws, byKickOff,
   competitionSquad, squadOf, inSquad, playersFor, nextFixtureFor, roundShort,
-  squadSaveNote, SQUAD_OUT_OF_DATE, SQUAD_NEEDS_SOMEONE
+  squadSaveNote, SQUAD_OUT_OF_DATE, SQUAD_NEEDS_SOMEONE, SQUAD_EVERYONE_NOW, SQUAD_NEW_PLAYERS
 } from "@/lib/dashboardData";
 
 // Pin "now" for the helpers that read the clock (countdown, isPastGame,
@@ -832,5 +832,52 @@ describe("squadSaveNote", () => {
     expect(squadSaveNote(["p1", "gone", "also-gone"], ["p1"], squad)).toEqual(left("2 players are no longer on the team and were"));
     expect(squadSaveNote(["p1", "p3", "gone"], ["p1"], squad)).toEqual(left("Milo Park and 1 other are no longer on the team and were"));
     expect(squadSaveNote(["p1", "p3"], ["p1"], undefined)).toEqual(left("1 player is no longer on the team and was"));
+  });
+
+  // An answer to switches says who is on the team (onTeam), and whether a
+  // switch emptied the squad. What is stored may differ from what the card
+  // showed because another coach changed it since: that needs no word.
+  describe("answering switches", () => {
+    const team = ["p1", "p2", "p3", "p4", "p5", "p6"];
+    const without = (...ids) => ({ onTeam: team.filter((id) => !ids.includes(id)) });
+
+    it("says nothing about another coach's picks: players put in or taken out since this page was opened", () => {
+      expect(squadSaveNote(["p1", "p3"], ["p2", "p3"], squad, { onTeam: team })).toBeNull();
+      expect(squadSaveNote(["p1", "p3"], ["p1"], squad, { onTeam: team })).toBeNull();
+      expect(squadSaveNote(["p1"], ["p1", "p2", "p3", "p4"], squad, { onTeam: team })).toBeNull();
+      expect(squadSaveNote(null, null, squad, { onTeam: team })).toBeNull();
+    });
+
+    it("names the players this page had in the squad who are no longer on the team, however the squad is stored", () => {
+      expect(squadSaveNote(["p1", "p3"], ["p1"], squad, without("p3"))).toEqual(left("Milo Park is no longer on the team and was"));
+      expect(squadSaveNote(["p1", "p2", "p3"], ["p1"], squad, without("p2", "p3"))).toEqual(left("Alex Smith and Milo Park are no longer on the team and were"));
+      // Taken out of the squad by another coach as well: still gone from the team.
+      expect(squadSaveNote(["p3"], ["p2"], squad, without("p3"))).toEqual(left("Milo Park is no longer on the team and was"));
+      expect(squadSaveNote(["p1", "p3"], null, squad, without("p3"))).toEqual(left("Milo Park is no longer on the team and was"));
+      // A player this page shows as not going is no one's concern.
+      expect(squadSaveNote(["p1"], ["p1"], squad, without("p3"))).toBeNull();
+    });
+
+    it("everyone because a switch emptied the squad: said calmly", () => {
+      expect(squadSaveNote([], null, squad, { onTeam: team, emptied: true })).toEqual({ text: SQUAD_NEEDS_SOMEONE, error: false, reload: false });
+      expect(squadSaveNote([], null, squad, { onTeam: team })).toEqual({ text: SQUAD_NEEDS_SOMEONE, error: false, reload: false });
+      // Emptied where this page saw nobody left, but another coach had someone in it: a squad, and nothing to say.
+      expect(squadSaveNote([], ["p2"], squad, { onTeam: team })).toBeNull();
+    });
+
+    it("a squad this page showed, put back to everyone elsewhere since: said calmly, never as a fault", () => {
+      expect(squadSaveNote(["p1", "p2"], null, squad, { onTeam: team })).toEqual({ text: SQUAD_EVERYONE_NOW, error: false, reload: false });
+      expect(SQUAD_EVERYONE_NOW).toBe("Everyone is in this squad: it was changed since this page was opened.");
+    });
+
+    it("players in the squad as stored who joined the team after this page was opened: it can't show them, so Reload", () => {
+      const joined = { onTeam: [...team, "p7"] };
+      const note = { text: SQUAD_NEW_PLAYERS, error: false, reload: true };
+      expect(squadSaveNote([], ["p7"], squad, joined)).toEqual(note);
+      expect(squadSaveNote(["p1"], ["p1", "p7"], squad, joined)).toEqual(note);
+      expect(SQUAD_NEW_PLAYERS).toBe("This squad has players in it who joined the team after this page was opened. Reload to see it as it is now.");
+      // One who joined but isn't in the squad changes nothing this page shows.
+      expect(squadSaveNote(["p1"], ["p1"], squad, joined)).toBeNull();
+    });
   });
 });

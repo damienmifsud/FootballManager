@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vites
 import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react";
 import App from "@/components/Dashboard";
 import { isoLocal, fmtDate } from "@/lib/dashboardData";
+import { teamRules, sanitizeRules, applyRuleChanges, DEFAULT_RULES, sanitizeMatchFormat, formationFits } from "@/lib/teamSetup";
 import { signOut } from "next-auth/react";
 
 // The Viewing-as sheet's Sign out calls Auth.js's signOut; under test it just records the call.
@@ -772,11 +773,36 @@ describe("App — coach edit-save (fixture)", () => {
 // Echo-style stub for the narrow settings routes: /api/team-settings and
 // /api/player-coach answer like the real handlers (sanitised body echoed
 // back); everything else stays "not found" as in the default harness.
-const stubNarrowRoutes = () => {
+// The settings route's stand-in answers as /api/team-settings does: the
+// settings sent; for a page's rule changes, the rules once they are made to
+// the team's as stored; and for the match format's fields, the whole format
+// once they are put over the stored one (a shape sent that doesn't fit the
+// size leaves the stored one, where that fits). The stored team is the page's
+// own unless a test gives another: another coach's changes the page hasn't seen.
+const stubNarrowRoutes = (serverTeam = makeData().team) => {
+  let stored = JSON.parse(JSON.stringify(serverTeam));
   fetch.mockImplementation((url, init) => {
     const u = String(url);
     const body = init?.body ? JSON.parse(init.body) : {};
-    if (u.includes("/api/team-settings")) return Promise.resolve({ ok: true, json: async () => ({ ok: true, team: body }) });
+    if (u.includes("/api/team-settings")) {
+      const { ruleChanges, ...team } = body;
+      let full = false;
+      if (Array.isArray(ruleChanges)) {
+        const applied = applyRuleChanges(teamRules(stored), ruleChanges);
+        stored = { ...stored, rules: sanitizeRules(applied.rules) };
+        team.rules = stored.rules;
+        full = applied.full;
+      }
+      if (body.matchFormat) {
+        const sent = body.matchFormat, was = stored.matchFormat || {};
+        const fmt = sanitizeMatchFormat({ ...was, ...sent }, stored.ageGroup);
+        const outfield = fmt.playersOnField - (fmt.hasGK ? 1 : 0);
+        if ("formation" in sent && fmt.formation !== sent.formation && typeof was.formation === "string" && formationFits(was.formation, outfield)) fmt.formation = was.formation;
+        stored = { ...stored, matchFormat: fmt };
+        team.matchFormat = stored.matchFormat;
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ ok: true, team, ...(full ? { rulesFull: true } : {}) }) });
+    }
     if (u.includes("/api/player-coach")) {
       return Promise.resolve({ ok: true, json: async () => ({ ok: true, playerId: body.playerId, coach: { ratings: body.ratings || { GK: null, DEF: null, MID: null, FWD: null }, note: body.note || "" } }) });
     }
@@ -1100,8 +1126,8 @@ describe("Settings — parents can see", () => {
     fireEvent.click(sw);
     await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy());
     const body = bodyOf("/api/team-settings");
-    expect(body.parentsSee.planBeforeKickoff).toBe(true);
-    expect(body.parentsSee.liveScore).toBe(true);
+    // The switch flipped, alone: the server keeps the others as stored.
+    expect(body.parentsSee).toEqual({ planBeforeKickoff: true });
     expect(body.matchFormat).toBeUndefined();
     expect(body.rules).toBeUndefined();
     await waitFor(() => expect(screen.getByRole("switch", { name: "Lineup and sub plan before kick-off" }).getAttribute("aria-checked")).toBe("true"));
@@ -1119,6 +1145,18 @@ describe("Settings — parents can see", () => {
     fireEvent.click(sw);
     expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
     expect(screen.getByRole("switch", { name: "Lineup and sub plan before kick-off" }).getAttribute("aria-checked")).toBe("false");
+  });
+});
+
+describe("Settings — Team staff", () => {
+  it("stops offering staff rows at twenty, as Club admin does", async () => {
+    const coaches = Array.from({ length: 19 }, (_, k) => ({ role: "Coach", name: `Coach ${k + 1}`, mobile: "", email: "", photo: "" }));
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team: { ...makeData().team, staff: coaches } })) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Add staff member" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Add staff member" })).toBeNull());
   });
 });
 
@@ -1146,6 +1184,8 @@ describe("Settings — team details draft survives the settings cards", () => {
     expect(saved.team.name).toBe("Renamed FC");
     // The narrow-route field keeps the value the card just saved, not a stale copy.
     expect(saved.team.parentsSee.planBeforeKickoff).toBe(true);
+    // The save says it changes the name alone: the card saved its own.
+    expect(saved.teamChanged).toEqual(["name"]);
     expect(screen.getByDisplayValue("Renamed FC")).toBeTruthy();
   });
 
@@ -1168,6 +1208,129 @@ describe("Settings — team details draft survives the settings cards", () => {
     await waitFor(() => expect(screen.getByRole("switch", { name: "Keeper changes only at the break" }).getAttribute("aria-checked")).toBe("false"));
     expect(screen.getByDisplayValue("Renamed FC")).toBeTruthy();
     expect(storage.set).not.toHaveBeenCalled();
+  });
+});
+
+// A whole-document save says which of the team's details it changes
+// (teamChanged). The server takes only those from it and keeps the rest as
+// stored, so this page doesn't put back what another coach has changed since
+// it loaded (lib/protect.js).
+describe("Saves say which of the team's details they change", () => {
+  it("a save that doesn't touch the team (a new fixture) says it changes none of them", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    fireEvent.click(screen.getByText("Results"));
+    fireEvent.click(await screen.findByText("Add fixture"));
+    fireEvent.click(await screen.findByRole("button", { name: "Away" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save fixture" }));
+    await waitFor(() => expect(storage.set).toHaveBeenCalled());
+    const saved = JSON.parse(storage.set.mock.calls.at(-1)[1]);
+    expect(saved.fixtures.some((x) => x.homeAway === "A")).toBe(true);
+    expect(saved.teamChanged).toEqual([]);
+    // Nor the team's knowledge: the documents stored stay as they are.
+    expect(saved.docChanged).toEqual(["fixtures"]);
+  });
+
+  it("a document added in Team knowledge says it changes the knowledge, and none of the team's details", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ knowledge: [{ id: "k1", name: "Club by-laws", text: "x", chars: 1 }] })) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Paste text" }));
+    fireEvent.change(screen.getByPlaceholderText("Document name"), { target: { value: "Ground map" } });
+    fireEvent.change(screen.getByPlaceholderText("Paste the text…"), { target: { value: "Gate 2, field 4." } });
+    fireEvent.click(screen.getByRole("button", { name: "Add document" }));
+    await waitFor(() => expect(storage.set).toHaveBeenCalled());
+    const saved = JSON.parse(storage.set.mock.calls.at(-1)[1]);
+    expect(saved.knowledge.map((d) => d.name)).toEqual(["Club by-laws", "Ground map"]);
+    expect(saved.docChanged).toEqual(["knowledge"]);
+    expect(saved.teamChanged).toEqual([]);
+  });
+
+  it("a failed save undoes only its own change: two out at once that both fail leave the page as stored, and the name saves again", async () => {
+    // Each save waits until the test answers it.
+    const out = [];
+    storage.set.mockImplementation(() => new Promise((resolve, reject) => out.push({ resolve, reject })));
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    // Save A: the team renamed.
+    fireEvent.change(screen.getByDisplayValue("Test FC"), { target: { value: "Renamed FC" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save team details" }));
+    await waitFor(() => expect(out).toHaveLength(1));
+    // Save B, while A is out: a document pasted in Team knowledge.
+    fireEvent.click(screen.getByRole("button", { name: "Paste text" }));
+    fireEvent.change(screen.getByPlaceholderText("Document name"), { target: { value: "Ground map" } });
+    fireEvent.change(screen.getByPlaceholderText("Paste the text…"), { target: { value: "Gate 2, field 4." } });
+    fireEvent.click(screen.getByRole("button", { name: "Add document" }));
+    await waitFor(() => expect(out).toHaveLength(2));
+    expect(JSON.parse(storage.set.mock.calls[1][1]).teamChanged).toEqual([]);
+    // Both fail, in the order they were sent.
+    await act(async () => { out[0].reject(new Error("offline")); });
+    await act(async () => { out[1].reject(new Error("offline")); });
+    // The page shows what is stored: the name as it was, and no new document.
+    await waitFor(() => expect(screen.getByDisplayValue("Test FC")).toBeTruthy());
+    expect(screen.queryByDisplayValue("Renamed FC")).toBeNull();
+    expect(screen.queryByText("Ground map")).toBeNull();
+    // So renaming again is a change, and saving sends it.
+    fireEvent.change(screen.getByDisplayValue("Test FC"), { target: { value: "Renamed FC" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save team details" }));
+    await waitFor(() => expect(out).toHaveLength(3));
+    const third = JSON.parse(storage.set.mock.calls[2][1]);
+    expect(third.team.name).toBe("Renamed FC");
+    expect(third.teamChanged).toEqual(["name"]);
+    await act(async () => { out[2].resolve({ ok: true }); });
+  });
+
+  it("a failed save leaves what another save changed while it was out", async () => {
+    const out = [];
+    storage.set.mockImplementation(() => new Promise((resolve, reject) => out.push({ resolve, reject })));
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    fireEvent.change(screen.getByDisplayValue("Test FC"), { target: { value: "Renamed FC" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save team details" }));
+    await waitFor(() => expect(out).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Paste text" }));
+    fireEvent.change(screen.getByPlaceholderText("Document name"), { target: { value: "Ground map" } });
+    fireEvent.change(screen.getByPlaceholderText("Paste the text…"), { target: { value: "Gate 2, field 4." } });
+    fireEvent.click(screen.getByRole("button", { name: "Add document" }));
+    await waitFor(() => expect(out).toHaveLength(2));
+    // The paste goes through; the rename fails after it.
+    await act(async () => { out[1].resolve({ ok: true }); });
+    await act(async () => { out[0].reject(new Error("offline")); });
+    await waitFor(() => expect(screen.getByDisplayValue("Test FC")).toBeTruthy());
+    expect(screen.getByText("Ground map")).toBeTruthy();
+  });
+
+  it("Save team details says it changes the details edited, and only those", async () => {
+    stubNarrowRoutes();
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    fireEvent.change(screen.getByDisplayValue("Div 1"), { target: { value: "Div 2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save team details" }));
+    await waitFor(() => expect(storage.set).toHaveBeenCalled());
+    const saved = JSON.parse(storage.set.mock.calls.at(-1)[1]);
+    expect(saved.team.division).toBe("Div 2");
+    expect(saved.teamChanged).toEqual(["division"]);
+  });
+
+  it("Clear everything says it changes the team's name alone", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    fireEvent.click(screen.getByRole("button", { name: "Clear everything & start fresh" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Yes, clear everything" }));
+    await waitFor(() => expect(storage.set).toHaveBeenCalled());
+    const saved = JSON.parse(storage.set.mock.calls.at(-1)[1]);
+    expect(saved.team.name).toBe("Your Team Name");
+    expect(saved.teamChanged).toEqual(["name"]);
   });
 });
 
@@ -1236,7 +1399,7 @@ describe("Settings — match format number fields", () => {
 });
 
 describe("Settings — match format autosave", () => {
-  it("tapping 9v9 autosaves the team format with a keeper and a fitting home shape", async () => {
+  it("tapping 9v9 saves the size with a keeper, and shows the shape the team gets for it", async () => {
     stubNarrowRoutes();
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) }); // U8 -> 7v7 default
     render(<App />);
@@ -1246,11 +1409,9 @@ describe("Settings — match format autosave", () => {
     expect(screen.getByRole("button", { name: "7v7" }).className).toContain("act");
     fireEvent.click(screen.getByRole("button", { name: "9v9" }));
     await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy(), { timeout: 2500 });
-    const body = bodyOf("/api/team-settings");
-    expect(body.matchFormat.playersOnField).toBe(9);
-    expect(body.matchFormat.hasGK).toBe(true);
-    expect(body.matchFormat.formation).toBe("3-3-2");
-    expect(body.parentsSee).toBeUndefined();
+    // No shape is sent: the team keeps its own where it fits, else the server
+    // gives it the first that does.
+    expect(bodyOf("/api/team-settings")).toEqual({ matchFormat: { playersOnField: 9, hasGK: true } });
     expect(await screen.findByText("Saved")).toBeTruthy();
     // Home shape chips follow the new outfield count, current shape active, others carry a call when there is one.
     expect(screen.getByRole("button", { name: "3-3-2" }).className).toContain("act");
@@ -1259,7 +1420,7 @@ describe("Settings — match format autosave", () => {
     expect(storage.set).not.toHaveBeenCalled();
   });
 
-  it("offers 4v4, 5v5, 6v6, 7v7, 9v9 and 11v11; tapping 5v5 saves a keeper and a 1-2-1 shape", async () => {
+  it("offers 4v4, 5v5, 6v6, 7v7, 9v9 and 11v11; tapping 5v5 saves it with a keeper and shows a 1-2-1 shape", async () => {
     stubNarrowRoutes();
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) }); // U8 -> 7v7 default
     render(<App />);
@@ -1271,20 +1432,90 @@ describe("Settings — match format autosave", () => {
     fireEvent.click(screen.getByRole("button", { name: "5v5" }));
     await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy(), { timeout: 2500 });
     const body = bodyOf("/api/team-settings");
-    expect(body.matchFormat).toMatchObject({ playersOnField: 5, hasGK: true, formation: "1-2-1" });
+    expect(body.matchFormat).toEqual({ playersOnField: 5, hasGK: true });
     expect(await screen.findByText("Saved")).toBeTruthy();
     expect(screen.getByRole("button", { name: "5v5" }).className).toContain("act");
     // Home shape chips now list the four-outfield presets.
     expect(screen.getByRole("button", { name: "1-2-1" }).className).toContain("act");
     expect(screen.getByRole("button", { name: /^2-2/ })).toBeTruthy();
-    // Keeper off keeps five on the pitch and moves to a five-outfield shape.
+    // Keeper off keeps five on the pitch and moves to a five-outfield shape:
+    // only the keeper is sent.
     fireEvent.click(screen.getByRole("switch", { name: "Keeper" }));
     const lastBody = () => JSON.parse(fetch.mock.calls.filter((c) => String(c[0]).includes("/api/team-settings")).at(-1)[1].body);
-    await waitFor(() => expect(lastBody().matchFormat).toMatchObject({ playersOnField: 5, hasGK: false, formation: "2-2-1" }), { timeout: 2500 });
-    // 6v6 (the over-35s format) comes with a keeper and five outfield.
+    await waitFor(() => expect(lastBody().matchFormat).toEqual({ hasGK: false }), { timeout: 2500 });
+    expect(screen.getByRole("button", { name: "5v5" }).className).toContain("act");
+    await waitFor(() => expect(screen.getByRole("button", { name: "2-2-1" }).className).toContain("act"));
+    // 6v6 (the over-35s format) comes with a keeper and five outfield, so the
+    // shape stays.
     fireEvent.click(screen.getByRole("button", { name: "6v6" }));
-    await waitFor(() => expect(lastBody().matchFormat).toMatchObject({ playersOnField: 6, hasGK: true, formation: "2-2-1" }), { timeout: 2500 });
+    await waitFor(() => expect(lastBody().matchFormat).toEqual({ playersOnField: 6, hasGK: true }), { timeout: 2500 });
     expect(screen.getByRole("button", { name: "6v6" }).className).toContain("act");
+    await waitFor(() => expect(screen.getByRole("button", { name: "2-2-1" }).className).toContain("act"));
+  });
+
+  it("a page opened earlier sends only the field changed, and shows another coach's game length once saved", async () => {
+    // Another coach has made the games 50 minutes since this page loaded (40).
+    stubNarrowRoutes({ ...makeData().team, matchFormat: { gameLength: 50, periods: 2, playersOnField: 7, hasGK: true, formation: "2-3-1", subInterval: 10 } });
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    const length = () => screen.getByText("Game length (minutes)").closest(".field").querySelector("input").value;
+    await screen.findByText("Match format");
+    expect(length()).toBe("40");
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy(), { timeout: 2500 });
+    expect(bodyOf("/api/team-settings")).toEqual({ matchFormat: { periods: 4 } });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(length()).toBe("50");
+    expect(screen.getByRole("button", { name: "4 quarters" }).className).toContain("sel");
+  });
+
+  it("a page opened earlier, tapping the size another coach has already set, keeps the shape they picked", async () => {
+    // Another coach has since moved the team to 9v9 and picked 2-4-2.
+    stubNarrowRoutes({ ...makeData().team, matchFormat: { gameLength: 40, periods: 2, playersOnField: 9, hasGK: true, formation: "2-4-2", subInterval: 10 } });
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) }); // 7v7 on this page
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    await screen.findByText("Match format");
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy(), { timeout: 2500 });
+    expect(bodyOf("/api/team-settings")).toEqual({ matchFormat: { playersOnField: 9, hasGK: true } });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "2-4-2" }).className).toContain("act");
+  });
+
+  it("a page opened earlier, switching the keeper off as another coach has, keeps the shape they picked", async () => {
+    // Another coach has since switched the keeper off and picked 3-3-1 for the seven outfield.
+    stubNarrowRoutes({ ...makeData().team, matchFormat: { gameLength: 40, periods: 2, playersOnField: 7, hasGK: false, formation: "3-3-1", subInterval: 10 } });
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) }); // keeper on, 2-3-1, on this page
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    await screen.findByText("Match format");
+    fireEvent.click(screen.getByRole("switch", { name: "Keeper" }));
+    await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy(), { timeout: 2500 });
+    expect(bodyOf("/api/team-settings")).toEqual({ matchFormat: { hasGK: false } });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "3-3-1" }).className).toContain("act");
+  });
+
+  it("a shape picked on a page opened earlier, for a size the team no longer plays, isn't kept, and the card says so", async () => {
+    // Another coach has since moved the team to 9v9 and picked 2-4-2.
+    stubNarrowRoutes({ ...makeData().team, matchFormat: { gameLength: 40, periods: 2, playersOnField: 9, hasGK: true, formation: "2-4-2", subInterval: 10 } });
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) }); // 7v7, 2-3-1, on this page
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    await screen.findByText("Home shape");
+    fireEvent.click(screen.getByRole("button", { name: "3-2-1 · Drop in" }));
+    await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy(), { timeout: 2500 });
+    expect(bodyOf("/api/team-settings")).toEqual({ matchFormat: { formation: "3-2-1" } });
+    expect(await screen.findByText("That shape doesn't fit 9v9, which is what the team now plays. Pick one below.")).toBeTruthy();
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(screen.getByRole("button", { name: "9v9" }).className).toContain("act");
+    expect(screen.getByRole("button", { name: "2-4-2" }).className).toContain("act");
   });
 
   it("tapping a home-shape chip saves the new formation", async () => {
@@ -1306,14 +1537,27 @@ describe("Settings — match format autosave", () => {
 describe("Settings — match format, a choice made while a save is out", () => {
   // gates: one per save, to answer or fail it. kept: what the stand-in server
   // keeps, in the order the saves are answered. read: answers the page has read.
-  let gates, kept, read;
+  // The stand-in keeps the format as the real route does: the fields a save
+  // sends, over the format it keeps (at first the U8 team's own), answered
+  // whole. answer(differ) keeps something else, as a server could.
+  let gates, kept, read, server;
   const holdSaves = () => {
-    gates = []; kept = []; read = 0;
+    gates = []; kept = []; read = 0; server = sanitizeMatchFormat({}, "U8");
     fetch.mockImplementation((url, init) => {
       if (!String(url).includes("/api/team-settings")) return Promise.resolve({ ok: false, json: async () => ({}) });
       const body = JSON.parse(init.body);
       return new Promise((resolve) => gates.push({
-        answer: (team = body) => { kept.push(team.matchFormat); resolve({ ok: true, json: async () => { read += 1; return { ok: true, team }; } }); },
+        answer: (differ = (mf) => mf) => {
+          // As the route: a shape sent that doesn't fit leaves the kept one, where that fits.
+          const sentFmt = body.matchFormat, was = server;
+          let fmt = sanitizeMatchFormat({ ...was, ...sentFmt }, "U8");
+          const outfield = fmt.playersOnField - (fmt.hasGK ? 1 : 0);
+          if ("formation" in sentFmt && fmt.formation !== sentFmt.formation && formationFits(was.formation, outfield)) fmt = { ...fmt, formation: was.formation };
+          server = differ(fmt);
+          kept.push(server);
+          const team = { matchFormat: server };
+          resolve({ ok: true, json: async () => { read += 1; return { ok: true, team }; } });
+        },
         fail: () => resolve({ ok: false, status: 500, json: async () => { read += 1; return {}; } })
       }));
     });
@@ -1328,9 +1572,9 @@ describe("Settings — match format, a choice made while a save is out", () => {
   const sent = () => fetch.mock.calls.filter((c) => String(c[0]).includes("/api/team-settings")).map((c) => JSON.parse(c[1].body).matchFormat);
   const lit = (name) => screen.getByRole("button", { name }).className.split(" ").some((c) => c === "act" || c === "sel");
   const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-  const openFormat = async () => {
+  const openFormat = async (doc = makeData()) => {
     holdSaves();
-    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) }); // U8: 7v7, 2 halves
+    storage.get.mockResolvedValue({ value: JSON.stringify(doc) }); // U8: 7v7, 2-3-1, 2 halves, 40 minutes
     render(<App />);
     await enterCoachMode();
     await openSettings();
@@ -1345,23 +1589,49 @@ describe("Settings — match format, a choice made while a save is out", () => {
     expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
   };
 
-  it("the answer leaves the newer choice on the screen, says nothing yet, and the newer choice goes next with both in it", async () => {
+  it("the answer leaves the newer choice on the screen, says nothing yet, and the newer choice goes next, alone", async () => {
     await twoChoices();
     // Not sent while the first is out, even once its own half second is up.
     await pause(700);
     expect(sent()).toHaveLength(1);
-    expect(sent()[0]).toMatchObject({ playersOnField: 9, periods: 2 });
+    expect(sent()[0]).toMatchObject({ playersOnField: 9, hasGK: true });
+    expect(sent()[0].periods).toBeUndefined();
     await act(async () => { gates[0].answer(); });
     // The 9v9 answer still says 2 halves: the screen keeps 4 quarters, and "Saved" waits for it.
     await waitFor(() => expect(sent()).toHaveLength(2));
     expect([lit("9v9"), lit("4 quarters"), lit("2 halves")]).toEqual([true, true, false]);
     expect(screen.queryByText("Saved")).toBeNull();
-    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 4 });
+    // The server has 9v9: only the change made since goes.
+    expect(sent()[1]).toEqual({ periods: 4 });
     await act(async () => { gates[1].answer(); });
     expect(await screen.findByText("Saved")).toBeTruthy();
     expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
     expect(sent()).toHaveLength(2);
     expect(storage.set).not.toHaveBeenCalled();
+  });
+
+  it("an answer with a newer choice waiting shows what another coach has changed, under the newer choice", async () => {
+    await openFormat();
+    server = { ...server, gameLength: 50 }; // another coach's, since this page loaded
+    const length = () => screen.getByText("Game length (minutes)").closest(".field").querySelector("input").value;
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    expect(length()).toBe("50");
+    expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
+    expect(screen.queryByText("Saved")).toBeNull();
+    // Left and opened again while the newer choice waits: the same.
+    await back();
+    await reopen();
+    expect(length()).toBe("50");
+    expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
+    await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
+    expect(sent()[1]).toEqual({ periods: 4 });
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(length()).toBe("50");
   });
 
   it("an answer does not send a newer choice before its own half second is up", async () => {
@@ -1371,7 +1641,7 @@ describe("Settings — match format, a choice made while a save is out", () => {
     expect(sent()).toHaveLength(1);
     expect(screen.queryByText("Saved")).toBeNull();
     await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
-    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 4 });
+    expect(sent()[1]).toEqual({ periods: 4 });
   });
 
   it("a save that fails with a newer choice waiting says nothing and undoes nothing: the newer choice is tried", async () => {
@@ -1404,7 +1674,7 @@ describe("Settings — match format, a choice made while a save is out", () => {
     expect(sent()).toHaveLength(1);
     await act(async () => { gates[0].answer(); });
     await waitFor(() => expect(sent()).toHaveLength(2));
-    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 4 });
+    expect(sent()[1]).toEqual({ periods: 4 });
     await act(async () => { gates[1].answer(); });
     await answered(2);
     // Back in Team settings, the card shows what was saved: the page's own copy, not the card's.
@@ -1436,8 +1706,8 @@ describe("Settings — match format, a choice made while a save is out", () => {
     await answered(1);
     expect(screen.queryByText("Saved")).toBeNull();
     await waitFor(() => expect(sent()).toHaveLength(2));
-    // 4 quarters was overtaken by 3 thirds before it went: only the newest goes, carrying 9v9.
-    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 3 });
+    // 4 quarters was overtaken by 3 thirds before it went: only the newest goes.
+    expect(sent()[1]).toEqual({ periods: 3 });
     await act(async () => { gates[1].answer(); });
     await answered(2);
     expect(await screen.findByText("Saved")).toBeTruthy();
@@ -1476,7 +1746,7 @@ describe("Settings — match format, a choice made while a save is out", () => {
     await openFormat();
     fireEvent.click(screen.getByRole("button", { name: "9v9" }));
     await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
-    await act(async () => { gates[0].answer({ matchFormat: { ...sent()[0], periods: 4 } }); });
+    await act(async () => { gates[0].answer((mf) => ({ ...mf, periods: 4 })); });
     expect(await screen.findByText("Saved")).toBeTruthy();
     expect([lit("9v9"), lit("4 quarters"), lit("2 halves")]).toEqual([true, true, false]);
   });
@@ -1487,12 +1757,20 @@ describe("Settings — match format, a choice made while a save is out", () => {
     await pause(700);
     await act(async () => { gates[0].answer(); });
     await waitFor(() => expect(sent()).toHaveLength(2));
-    expect(sent()[1]).toMatchObject({ playersOnField: 9, periods: 3 });
+    expect(sent()[1]).toEqual({ periods: 3 });
     await act(async () => { gates[1].answer(); });
     await answered(2);
     await pause(700);
     expect(sent()).toHaveLength(2);
     expect([lit("9v9"), lit("3 thirds")]).toEqual([true, true]);
+  });
+
+  it("a save that fails with a newer choice waiting sends its fields with that one", async () => {
+    await twoChoices();
+    await pause(700);
+    await act(async () => { gates[0].fail(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toMatchObject({ playersOnField: 9, hasGK: true, periods: 4 });
   });
 
   it("one choice whose save fails goes back to the format the card opened with, and says so", async () => {
@@ -1502,6 +1780,487 @@ describe("Settings — match format, a choice made while a save is out", () => {
     await act(async () => { gates[0].fail(); });
     expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
     expect([lit("7v7"), lit("9v9")]).toEqual([true, false]);
+  });
+
+  // A shape, then a size or the keeper: the shape is put off the card (it has
+  // no room in the new size), so it isn't sent, and nothing says it wasn't kept.
+  const noShapeNote = () => expect(screen.queryByText(/That shape/)).toBeNull();
+
+  it("a shape and then a size picked inside the half second go as the size alone, and the card says Saved", async () => {
+    await openFormat(); // 7v7, 2-3-1
+    fireEvent.click(screen.getByRole("button", { name: "3-2-1 · Drop in" }));
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    expect(sent()[0]).toEqual({ playersOnField: 9, hasGK: true });
+    await act(async () => { gates[0].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    noShapeNote();
+    expect([lit("9v9"), lit("3-3-2")]).toEqual([true, true]);
+  });
+
+  it("a shape and then the keeper switched off go as the keeper alone, and the card says Saved", async () => {
+    await openFormat();
+    fireEvent.click(screen.getByRole("button", { name: "3-2-1 · Drop in" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Keeper" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    expect(sent()[0]).toEqual({ hasGK: false });
+    await act(async () => { gates[0].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    noShapeNote();
+  });
+
+  it("a shape whose save fails while a size waits isn't sent again with the size", async () => {
+    await openFormat();
+    fireEvent.click(screen.getByRole("button", { name: "3-2-1 · Drop in" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await pause(700);
+    await act(async () => { gates[0].fail(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ playersOnField: 9, hasGK: true });
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    noShapeNote();
+    expect([lit("9v9"), lit("3-3-2")]).toEqual([true, true]);
+  });
+
+  it("a shape and then a size picked while another save is out go as the size alone", async () => {
+    await openFormat();
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "3-2-1 · Drop in" }));
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await pause(700);
+    await act(async () => { gates[0].answer(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ playersOnField: 9, hasGK: true });
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    noShapeNote();
+  });
+
+  it("a shape that didn't fit another coach's size, followed by a size of this coach's own, ends in Saved, not a note about the old size", async () => {
+    await openFormat(); // this page: 7v7
+    server = { ...server, playersOnField: 9, hasGK: true, formation: "2-4-2" }; // another coach's, since this page loaded
+    fireEvent.click(screen.getByRole("button", { name: "3-2-1 · Drop in" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "11v11" }));
+    await pause(700);
+    await act(async () => { gates[0].answer(); }); // 3-2-1 isn't kept: the team plays 9v9
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ playersOnField: 11, hasGK: true });
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    noShapeNote();
+    expect([lit("11v11"), lit("9v9")]).toEqual([true, false]);
+  });
+
+  it("a shape not kept is said of the size the team plays at the last answer", async () => {
+    await openFormat();
+    server = { ...server, playersOnField: 9, hasGK: true, formation: "2-4-2" };
+    fireEvent.click(screen.getByRole("button", { name: "3-2-1 · Drop in" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await pause(700);
+    await act(async () => { gates[0].answer(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    // Before the last answer, another coach puts the team back to 9v9 with no keeper.
+    await act(async () => { gates[1].answer((mf) => ({ ...mf, hasGK: false, formation: "3-3-3" })); });
+    expect(await screen.findByText("That shape doesn't fit 9v9 with no keeper, which is what the team now plays. Pick one below.")).toBeTruthy();
+    expect(screen.queryByText("Saved")).toBeNull();
+  });
+
+  it("a shape not kept, where the size changed again before the last answer to one it fits, says it wasn't saved", async () => {
+    await openFormat();
+    server = { ...server, playersOnField: 9, hasGK: true, formation: "2-4-2" };
+    fireEvent.click(screen.getByRole("button", { name: "3-2-1 · Drop in" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await pause(700);
+    await act(async () => { gates[0].answer(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    // Another coach puts the team back to 7v7, where 3-2-1 would fit.
+    await act(async () => { gates[1].answer((mf) => ({ ...mf, playersOnField: 7, formation: "2-3-1" })); });
+    expect(await screen.findByText("That shape wasn't saved: the team's size changed at the same time. Pick one below.")).toBeTruthy();
+    expect(lit("2-3-1")).toBe(true);
+  });
+
+  // A shape this coach picked, then a size of their own with room for it:
+  // the shape is their choice still. Not kept, it is said; not yet answered,
+  // it goes with the size.
+  const NOT_SAVED = "That shape wasn't saved: the team's size changed at the same time. Pick one below.";
+  // This page: 7v7, 2-3-1. The server: 9v9, 2-4-2 (another coach's, since). 4
+  // quarters is out, 3-2-1 waits; 4 quarters is answered, and the card shows
+  // the team as it is, 9v9 with 2-4-2, while 3-2-1 goes.
+  const shapeOutOnAStalePage = async () => {
+    await openFormat();
+    server = { ...server, playersOnField: 9, hasGK: true, formation: "2-4-2" };
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "3-2-1 · Drop in" }));
+    await pause(700);
+    await act(async () => { gates[0].answer(); });
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ formation: "3-2-1" });
+    expect([lit("9v9"), lit("2-4-2")]).toEqual([true, true]);
+  };
+
+  it("a shape not kept, then a size of this coach's own picked while it was out that has room for it, says it wasn't saved, not Saved", async () => {
+    await shapeOutOnAStalePage();
+    fireEvent.click(screen.getByRole("button", { name: "7v7" }));
+    await pause(700);
+    await act(async () => { gates[1].answer(); }); // 3-2-1 isn't kept: the team is 9v9 still
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2]).toEqual({ playersOnField: 7, hasGK: true });
+    await act(async () => { gates[2].answer(); });
+    expect(await screen.findByText(NOT_SAVED)).toBeTruthy();
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(kept.at(-1)).toMatchObject({ playersOnField: 7, formation: "2-3-1" });
+    expect([lit("7v7"), lit("2-3-1")]).toEqual([true, true]);
+  });
+
+  it("a shape whose save fails, then a size of this coach's own that has room for it, goes again with the size and is kept", async () => {
+    await shapeOutOnAStalePage();
+    fireEvent.click(screen.getByRole("button", { name: "7v7" }));
+    await pause(700);
+    await act(async () => { gates[1].fail(); });
+    await waitFor(() => expect(sent()).toHaveLength(3));
+    expect(sent()[2]).toEqual({ formation: "3-2-1", playersOnField: 7, hasGK: true });
+    await act(async () => { gates[2].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    noShapeNote();
+    expect(kept.at(-1)).toMatchObject({ playersOnField: 7, formation: "3-2-1" });
+    expect([lit("7v7"), lit("3-2-1")]).toEqual([true, true]);
+  });
+
+  it("a shape put off the card by an answer before it went, then a size of this coach's own that has room for it: they go together", async () => {
+    await openFormat();
+    server = { ...server, playersOnField: 9, hasGK: true, formation: "2-4-2" };
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "3-2-1 · Drop in" }));
+    // Answered inside 3-2-1's half second: the card shows the team as it is.
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    expect([lit("9v9"), lit("2-4-2")]).toEqual([true, true]);
+    fireEvent.click(screen.getByRole("button", { name: "7v7" }));
+    await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
+    expect(sent()[1]).toEqual({ formation: "3-2-1", playersOnField: 7, hasGK: true });
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    noShapeNote();
+    expect([lit("7v7"), lit("3-2-1")]).toEqual([true, true]);
+  });
+
+  it("a shape not kept, then a size with a keeper picked while it was out that the shape still fits, says it wasn't saved", async () => {
+    // This page: 4v4 with no keeper, 2-2. The server: 7v7 (the U8 team's own).
+    await openFormat(makeData({ team: { ...makeData().team, matchFormat: sanitizeMatchFormat({ playersOnField: 4, hasGK: false, formation: "2-2" }, "U8") } }));
+    fireEvent.click(screen.getByRole("button", { name: /^2-1-1/ }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    expect(sent()[0]).toEqual({ formation: "2-1-1" });
+    fireEvent.click(screen.getByRole("button", { name: "5v5" })); // a keeper and four: 2-1-1 fits
+    expect(lit(/^2-1-1/)).toBe(true);
+    await pause(700);
+    await act(async () => { gates[0].answer(); }); // 2-1-1 isn't kept: the team plays 7v7
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ playersOnField: 5, hasGK: true });
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText(NOT_SAVED)).toBeTruthy();
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(kept.at(-1)).toMatchObject({ playersOnField: 5, hasGK: true, formation: "1-2-1" });
+  });
+
+  // A shape not kept that the team has after all, at the last answer, is
+  // saved: the card says so, not that it wasn't.
+  it("a shape not kept, then a size whose first shape it is: the team has it, and the card says Saved", async () => {
+    // This page: 4v4 with no keeper, 2-2. The server: 7v7 (the U8 team's own).
+    await openFormat(makeData({ team: { ...makeData().team, matchFormat: sanitizeMatchFormat({ playersOnField: 4, hasGK: false, formation: "2-2" }, "U8") } }));
+    fireEvent.click(screen.getByRole("button", { name: /^1-2-1/ }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "5v5" }));
+    expect(lit(/^1-2-1/)).toBe(true);
+    await pause(700);
+    await act(async () => { gates[0].answer(); }); // 1-2-1 isn't kept: the team plays 7v7
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ playersOnField: 5, hasGK: true });
+    // 5v5 with no shape: the team's 2-3-1 has no room, so it gets 5v5's first, 1-2-1.
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    noShapeNote();
+    expect(kept.at(-1)).toMatchObject({ playersOnField: 5, hasGK: true, formation: "1-2-1" });
+    expect([lit("5v5"), lit(/^1-2-1/)]).toEqual([true, true]);
+  });
+
+  it("a shape not kept, then sizes of the coach's own ending on one whose first shape it is: Saved", async () => {
+    // This page: 7v7 with 3-2-1. The server: 9v9 with 2-4-2 (another coach's, since).
+    await openFormat(makeData({ team: { ...makeData().team, matchFormat: sanitizeMatchFormat({ playersOnField: 7, hasGK: true, formation: "3-2-1" }, "U8") } }));
+    server = { ...server, playersOnField: 9, hasGK: true, formation: "2-4-2" };
+    fireEvent.click(screen.getByRole("button", { name: /^2-3-1/ }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    fireEvent.click(screen.getByRole("button", { name: "7v7" }));
+    await pause(700);
+    await act(async () => { gates[0].answer(); }); // 2-3-1 isn't kept: the team plays 9v9
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ playersOnField: 7, hasGK: true });
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    noShapeNote();
+    expect(kept.at(-1)).toMatchObject({ playersOnField: 7, formation: "2-3-1" });
+    expect([lit("7v7"), lit(/^2-3-1/)]).toEqual([true, true]);
+  });
+
+  it("a shape not kept, which another coach gives the team before the last answer, says Saved", async () => {
+    await openFormat();
+    server = { ...server, playersOnField: 9, hasGK: true, formation: "2-4-2" };
+    fireEvent.click(screen.getByRole("button", { name: "3-2-1 · Drop in" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await pause(700);
+    await act(async () => { gates[0].answer(); }); // 3-2-1 isn't kept: the team plays 9v9
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    // Before the last answer, another coach puts the team on 7v7 with 3-2-1.
+    await act(async () => { gates[1].answer((mf) => ({ ...mf, playersOnField: 7, formation: "3-2-1" })); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    noShapeNote();
+    expect([lit("7v7"), lit(/^3-2-1/)]).toEqual([true, true]);
+  });
+
+  // The number boxes: what an answer shows is never sent back by a box the
+  // coach only clicked into.
+  const lengthBox = () => screen.getByText("Game length (minutes)").closest(".field").querySelector("input");
+
+  it("an answer shown while the game length box has focus, with nothing typed, isn't sent back as the old number", async () => {
+    await openFormat();
+    server = { ...server, gameLength: 50 }; // another coach's, since this page loaded
+    fireEvent.click(screen.getByRole("button", { name: "9v9" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    fireEvent.focus(lengthBox());
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    expect(lengthBox().value).toBe("50");
+    fireEvent.blur(lengthBox());
+    await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
+    expect(sent()[1]).toEqual({ periods: 4 });
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(kept.at(-1).gameLength).toBe(50);
+    expect(lengthBox().value).toBe("50");
+  });
+
+  it("the last answer shown under a focused game length box isn't sent back either", async () => {
+    await openFormat();
+    server = { ...server, gameLength: 50 };
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.focus(lengthBox());
+    await act(async () => { gates[0].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(lengthBox().value).toBe("50");
+    fireEvent.blur(lengthBox());
+    await pause(700);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("text typed in the box stays while an answer lands; typed back to the number it began from, nothing is sent", async () => {
+    await openFormat();
+    server = { ...server, gameLength: 50 };
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "4" } });
+    await act(async () => { gates[0].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(lengthBox().value).toBe("4"); // the coach's, under the cursor
+    // 40 was on the screen when the typing began, and it was the team's, not
+    // a number of this coach's still being saved: back at it, they have
+    // changed nothing, and another coach's 50 stays.
+    fireEvent.change(lengthBox(), { target: { value: "40" } });
+    fireEvent.blur(lengthBox());
+    await pause(700);
+    expect(sent()).toHaveLength(1);
+    expect(lengthBox().value).toBe("50");
+    expect(server.gameLength).toBe(50);
+  });
+
+  it("a slip typed and deleted while an answer brings another coach's number sends nothing, in either box", async () => {
+    await openFormat(); // 40 minutes, a sub every 10
+    server = { ...server, gameLength: 50, subInterval: 8 }; // another coach's, since this page loaded
+    const subBox = () => screen.getByText("Sub interval (minutes)").closest(".field").querySelector("input");
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.focus(subBox());
+    fireEvent.change(subBox(), { target: { value: "105" } });
+    await act(async () => { gates[0].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(subBox().value).toBe("105");
+    fireEvent.change(subBox(), { target: { value: "10" } }); // the 5 deleted
+    fireEvent.keyDown(subBox(), { key: "Enter" });
+    fireEvent.blur(subBox());
+    await pause(700);
+    expect(sent()).toHaveLength(1);
+    expect([subBox().value, lengthBox().value]).toEqual(["8", "50"]);
+    expect(server).toMatchObject({ gameLength: 50, subInterval: 8, periods: 4 });
+  });
+
+  // The coach's own number is out when they start typing over it again; an
+  // answer keeps it while they type, and then another coach's comes. Their
+  // number is saved by then, so typing back to it is a slip deleted, as for
+  // any number not their own: the other coach's stays.
+  it.each([
+    ["game length", "Game length (minutes)", "gameLength", "45", "450", 50],
+    ["sub interval", "Sub interval (minutes)", "subInterval", "8", "80", 12]
+  ])("a number of the coach's own, kept while a slip is typed over it, then another coach's: the slip deleted sends nothing (%s)", async (_, label, key, mine, slip, theirs) => {
+    await openFormat(); // 40 minutes, a sub every 10
+    const box = () => screen.getByText(label).closest(".field").querySelector("input");
+    fireEvent.focus(box());
+    fireEvent.change(box(), { target: { value: mine } });
+    fireEvent.blur(box());
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    expect(sent()[0]).toEqual({ [key]: Number(mine) });
+    // 4 quarters waits behind it, and the coach types over their number, still out.
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    fireEvent.focus(box());
+    fireEvent.change(box(), { target: { value: slip } });
+    await pause(700);
+    await act(async () => { gates[0].answer(); }); // theirs is kept
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ periods: 4 });
+    server = { ...server, [key]: theirs }; // another coach's, before the next answer
+    await act(async () => { gates[1].answer(); });
+    await answered(2);
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(box().value).toBe(slip);
+    fireEvent.change(box(), { target: { value: mine } }); // the slip deleted
+    fireEvent.blur(box());
+    await pause(700);
+    expect(sent()).toHaveLength(2);
+    expect(box().value).toBe(String(theirs));
+    expect(server[key]).toBe(theirs);
+  });
+
+  it("a number of the coach's own still being saved, typed again after its save failed, is sent again, even when it is the number stored", async () => {
+    await openFormat(); // 40 minutes
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "45" } });
+    fireEvent.blur(lengthBox());
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    // Back to 40 while 45 is out: it waits.
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "40" } });
+    fireEvent.blur(lengthBox());
+    await pause(700);
+    expect(sent()).toHaveLength(1);
+    // Typing again over that 40, this coach's own, waiting.
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "4" } });
+    await act(async () => { gates[0].answer(); }); // 45 is kept
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ gameLength: 40 });
+    await act(async () => { gates[1].fail(); }); // 40 is not: the card goes back to 45
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    fireEvent.change(lengthBox(), { target: { value: "40" } });
+    fireEvent.blur(lengthBox());
+    await waitFor(() => expect(sent()).toHaveLength(3), { timeout: 2500 });
+    expect(sent()[2]).toEqual({ gameLength: 40 });
+  });
+
+  it("a number typed again after its save failed is sent again as the server takes it", async () => {
+    await openFormat(); // 40 minutes
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "200" } });
+    fireEvent.blur(lengthBox());
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    expect(sent()[0]).toEqual({ gameLength: 120 });
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "2" } });
+    await act(async () => { gates[0].fail(); });
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    fireEvent.change(lengthBox(), { target: { value: "200" } });
+    fireEvent.blur(lengthBox());
+    await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
+    expect(sent()[1]).toEqual({ gameLength: 120 });
+  });
+
+  it("a number typed once an answer has shown another coach's is sent, even the one this page showed before", async () => {
+    await openFormat();
+    server = { ...server, gameLength: 50 };
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    await act(async () => { gates[0].answer(); });
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(lengthBox().value).toBe("50");
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "40" } });
+    fireEvent.blur(lengthBox());
+    await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
+    expect(sent()[1]).toEqual({ gameLength: 40 });
+  });
+
+  // A last word that isn't "Saved", while Team settings is closed: the card
+  // drawn next says it, and the next change takes it away.
+  it("a save that fails while Team settings is closed is said when it is opened again", async () => {
+    await openFormat(); // 40 minutes
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "50" } });
+    fireEvent.blur(lengthBox());
+    await back(); // sent at once
+    expect(sent()).toEqual([{ gameLength: 50 }]);
+    await act(async () => { gates[0].fail(); });
+    await answered(1);
+    await reopen();
+    expect(screen.getByText("Couldn't save — try again.")).toBeTruthy();
+    expect(lengthBox().value).toBe("40");
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    expect(screen.queryByText("Couldn't save — try again.")).toBeNull();
+  });
+
+  it("a shape not kept while Team settings is closed is said when it is opened again", async () => {
+    await openFormat();
+    server = { ...server, playersOnField: 9, hasGK: true, formation: "2-4-2" };
+    fireEvent.click(screen.getByRole("button", { name: "3-2-1 · Drop in" }));
+    await back(); // sent at once
+    expect(sent()).toEqual([{ formation: "3-2-1" }]);
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    await reopen();
+    expect(screen.getByText("That shape doesn't fit 9v9, which is what the team now plays. Pick one below.")).toBeTruthy();
+    expect([lit("9v9"), lit(/^2-4-2/)]).toEqual([true, true]);
+    expect(screen.queryByText("Saved")).toBeNull();
+  });
+
+  it("a number typed again after its save failed is sent again", async () => {
+    await openFormat(); // 40 minutes
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "50" } });
+    fireEvent.blur(lengthBox());
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    expect(sent()[0]).toEqual({ gameLength: 50 });
+    // Back in the box while 50 is out: the typing begins over 50.
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "5" } });
+    await act(async () => { gates[0].fail(); }); // the card goes back to 40
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    fireEvent.change(lengthBox(), { target: { value: "50" } });
+    fireEvent.blur(lengthBox());
+    await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
+    expect(sent()[1]).toEqual({ gameLength: 50 });
+  });
+
+  it("a number typed in the box while an answer lands is sent", async () => {
+    await openFormat();
+    server = { ...server, gameLength: 50 };
+    fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
+    fireEvent.focus(lengthBox());
+    fireEvent.change(lengthBox(), { target: { value: "4" } });
+    await act(async () => { gates[0].answer(); });
+    await answered(1);
+    fireEvent.change(lengthBox(), { target: { value: "45" } });
+    fireEvent.blur(lengthBox());
+    await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
+    expect(sent()[1]).toEqual({ gameLength: 45 });
   });
 });
 
@@ -1523,7 +2282,7 @@ describe("Settings — lineup rules", () => {
     expect(screen.queryByRole("button", { name: /Delete rule/ })).toBeNull();
   });
 
-  it("adds a custom rule with Enter and POSTs the full ordered list", async () => {
+  it("adds a custom rule with Enter and sends it alone, as a change", async () => {
     stubNarrowRoutes();
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
@@ -1534,9 +2293,9 @@ describe("Settings — lineup rules", () => {
     fireEvent.change(inp, { target: { value: "No twins on together" } });
     fireEvent.keyDown(inp, { key: "Enter" });
     await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy());
-    const { rules } = bodyOf("/api/team-settings");
-    expect(rules.map((r) => r.id).slice(0, 6)).toEqual(["bi-period", "bi-gk-break", "bi-rating-zero", "bi-weak-wide", "bi-no-double-bench", "bi-sticky-positions"]);
-    expect(rules[6]).toMatchObject({ text: "No twins on together", builtin: false });
+    const body = bodyOf("/api/team-settings");
+    expect(body.rules).toBeUndefined();
+    expect(body.ruleChanges).toEqual([{ add: { id: expect.stringMatching(/^r_/), text: "No twins on together", builtin: false, createdAt: expect.any(Number) } }]);
     // Rendered as rule 7 with a delete button; the input has closed.
     expect(await screen.findByText("No twins on together")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Delete rule: No twins on together" })).toBeTruthy();
@@ -1553,9 +2312,282 @@ describe("Settings — lineup rules", () => {
     expect(sw.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(sw);
     await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy());
-    const { rules } = bodyOf("/api/team-settings");
-    expect(rules.find((r) => r.id === "bi-gk-break").off).toBe(true);
+    expect(bodyOf("/api/team-settings")).toEqual({ ruleChanges: [{ id: "bi-gk-break", off: true }] });
     await waitFor(() => expect(screen.getByRole("switch", { name: "Keeper changes only at the break" }).getAttribute("aria-checked")).toBe("false"));
+  });
+
+  it("a page opened earlier keeps the rule another coach added since, and shows it once saved", async () => {
+    // Another coach has added a rule and switched one off since this page loaded.
+    const theirs = { ...makeData().team, rules: [...DEFAULT_RULES.map((r) => (r.id === "bi-rating-zero" ? { ...r, off: true } : r)), { id: "r_twins", text: "Twins never on together", builtin: false }] };
+    stubNarrowRoutes(theirs);
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    fireEvent.click(await screen.findByRole("switch", { name: "Keeper changes only at the break" }));
+    expect(await screen.findByText("Twins never on together")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Nobody plays a spot they're rated 0 in" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("switch", { name: "Keeper changes only at the break" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("a rule dragged onto another is sent as where it now is: before the rule after it", async () => {
+    const two = [{ id: "r_a", text: "Rule A", builtin: false }, { id: "r_b", text: "Rule B", builtin: false }];
+    const team = { ...makeData().team, rules: [...DEFAULT_RULES, ...two] };
+    stubNarrowRoutes(team);
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team })) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    const row = (text) => screen.getByText(text).closest(".rule");
+    await screen.findByText("Rule B");
+    fireEvent.dragStart(row("Rule B"));
+    fireEvent.drop(row("Everyone available plays in every half"));
+    await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy());
+    expect(bodyOf("/api/team-settings")).toEqual({ ruleChanges: [{ move: "r_b", before: "bi-period" }] });
+    await waitFor(() => expect([...document.querySelectorAll(".rule")].map((r) => r.querySelector("span:not(.n)")?.textContent)[0]).toBe("Rule B"));
+  });
+
+  it("a rule dragged down onto another is sent as after it, and lands there though another coach has moved the rules since", async () => {
+    const rule = (k) => ({ id: "r_" + k, text: "Rule " + k.toUpperCase(), builtin: false });
+    const mine = { ...makeData().team, rules: [...DEFAULT_RULES, rule("a"), rule("b"), rule("c"), rule("d")] };
+    // Another coach has since moved D to the top of the custom rules.
+    stubNarrowRoutes({ ...mine, rules: [...DEFAULT_RULES, rule("d"), rule("a"), rule("b"), rule("c")] });
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team: mine })) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    const row = (text) => screen.getByText(text).closest(".rule");
+    await screen.findByText("Rule A");
+    fireEvent.dragStart(row("Rule A"));
+    fireEvent.drop(row("Rule C"));
+    await waitFor(() => expect(callTo("/api/team-settings")).toBeTruthy());
+    expect(bodyOf("/api/team-settings")).toEqual({ ruleChanges: [{ move: "r_a", after: "r_c" }] });
+    const custom = () => [...document.querySelectorAll(".rule")].map((r) => r.querySelector("span:not(.n)")?.textContent).filter((t) => /^Rule /.test(t));
+    await waitFor(() => expect(custom()).toEqual(["Rule D", "Rule B", "Rule C", "Rule A"]));
+  });
+});
+
+// A save that fails is not sent again, and when no word came back whether it
+// was kept, the rules are read again so the card shows them as stored.
+describe("Settings — lineup rules, a save that fails", () => {
+  // The stand-in server keeps the rules as the real route does (the changes
+  // sent, made to the rules it keeps). Each save waits until the test answers
+  // it, fails it, or loses it (keeps it, but the answer never comes back).
+  // /api/data answers with the team as kept, unless readFails, or never
+  // answers while readHangs (asked counts the reads started).
+  let gates, stored, readFails, readHangs, reads, asked;
+  const holdSaves = (team) => {
+    gates = []; stored = JSON.parse(JSON.stringify(team)); readFails = false; readHangs = false; reads = 0; asked = 0;
+    fetch.mockImplementation((url, init) => {
+      const u = String(url);
+      if (u.includes("/api/data")) {
+        asked += 1;
+        if (readHangs) return new Promise(() => {});
+        if (readFails) return Promise.resolve({ ok: false, status: 500, json: async () => { reads += 1; return {}; } });
+        return Promise.resolve({ ok: true, status: 200, json: async () => { reads += 1; return { ...makeData(), team: stored }; } });
+      }
+      if (!u.includes("/api/team-settings")) return Promise.resolve({ ok: false, json: async () => ({}) });
+      const body = JSON.parse(init.body);
+      const keep = () => {
+        const applied = applyRuleChanges(teamRules(stored), body.ruleChanges);
+        stored = { ...stored, rules: sanitizeRules(applied.rules) };
+        return applied.full;
+      };
+      return new Promise((resolve, reject) => gates.push({
+        body,
+        answer: () => {
+          const full = keep();
+          const team = { rules: stored.rules };
+          resolve({ ok: true, status: 200, json: async () => ({ ok: true, team, ...(full ? { rulesFull: true } : {}) }) });
+        },
+        fail: (status = 500) => resolve({ ok: false, status, json: async () => ({}) }),
+        lose: () => { keep(); reject(new TypeError("Failed to fetch")); }
+      }));
+    });
+  };
+  const sent = () => gates.map((g) => g.body.ruleChanges);
+  const on = (name) => screen.getByRole("switch", { name }).getAttribute("aria-checked") === "true";
+  const KEEPER = "Keeper changes only at the break", ZERO = "Nobody plays a spot they're rated 0 in";
+  const open = async (team = makeData().team) => {
+    holdSaves(team);
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team })) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    await screen.findByText("Lineup rules");
+  };
+  // Waits until the rules have been read again n times, then lets the page draw.
+  const readAgain = async (n) => { await waitFor(() => expect(reads).toBe(n)); await act(async () => {}); };
+
+  it("a change whose save failed doesn't go again with the next, and the card says it may not have been saved", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("switch", { name: KEEPER }));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    fireEvent.click(screen.getByRole("switch", { name: ZERO }));
+    await act(async () => { gates[0].fail(); });
+    await waitFor(() => expect(gates).toHaveLength(2));
+    expect(sent()[1]).toEqual([{ id: "bi-rating-zero", off: true }]);
+    await act(async () => { gates[1].answer(); });
+    expect(await screen.findByText("One of your changes may not have been saved: the rules below are as the team has them now.")).toBeTruthy();
+    expect([on(KEEPER), on(ZERO)]).toEqual([true, false]);
+  });
+
+  it("a change kept although its answer never came shows as kept once the next is answered, with no note", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("switch", { name: KEEPER }));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    fireEvent.click(screen.getByRole("switch", { name: ZERO }));
+    await act(async () => { gates[0].lose(); });
+    await waitFor(() => expect(gates).toHaveLength(2));
+    expect(sent()[1]).toEqual([{ id: "bi-rating-zero", off: true }]);
+    await act(async () => { gates[1].answer(); });
+    await act(async () => {});
+    expect([on(KEEPER), on(ZERO)]).toEqual([false, false]);
+    expect(screen.queryByText(/may not have been saved|Couldn't save/)).toBeNull();
+  });
+
+  it("the last save failing with no word whether it was kept: the rules are read again, shown as stored, and the card says so", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("switch", { name: KEEPER }));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    await act(async () => { gates[0].fail(); });
+    expect(await screen.findByText("That change may not have been saved: the rules below are as the team has them now.")).toBeTruthy();
+    expect(reads).toBe(1);
+    expect(on(KEEPER)).toBe(true);
+    expect(screen.queryByText("Couldn't save — try again.")).toBeNull();
+  });
+
+  it("the last save kept although its answer never came: read again, it shows as kept, with no note", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("switch", { name: KEEPER }));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    await act(async () => { gates[0].lose(); });
+    await readAgain(1);
+    expect(on(KEEPER)).toBe(false);
+    expect(screen.queryByText(/may not have been saved|Couldn't save/)).toBeNull();
+  });
+
+  it("when the rules can't be read again either, it says to reload", async () => {
+    await open();
+    readFails = true;
+    fireEvent.click(screen.getByRole("switch", { name: KEEPER }));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    await act(async () => { gates[0].fail(); });
+    expect(await screen.findByText("That change may not have been saved. Reload the page to see the rules as the team has them now.")).toBeTruthy();
+    expect(on(KEEPER)).toBe(true);
+  });
+
+  it("a save refused (a 4xx) goes back and asks to try again, without reading the rules again", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("switch", { name: KEEPER }));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    await act(async () => { gates[0].fail(409); });
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    expect(on(KEEPER)).toBe(true);
+    expect(callTo("/api/data")).toBeUndefined();
+  });
+
+  it("a rule added after another coach took the last place is named as not added", async () => {
+    const nineteen = [...DEFAULT_RULES, ...Array.from({ length: 13 }, (_, i) => ({ id: "r_" + i, text: "Custom rule " + (i + 1), builtin: false }))];
+    await open({ ...makeData().team, rules: nineteen });
+    stored.rules = [...nineteen, { id: "r_theirs", text: "Their rule", builtin: false }];
+    fireEvent.click(screen.getByRole("button", { name: "Add a rule" }));
+    const inp = screen.getByPlaceholderText("e.g. Twins never on together");
+    fireEvent.change(inp, { target: { value: "Twins apart" } });
+    fireEvent.keyDown(inp, { key: "Enter" });
+    await waitFor(() => expect(gates).toHaveLength(1));
+    await act(async () => { gates[0].answer(); });
+    expect(await screen.findByText("“Twins apart” wasn't added: there was no room for it. A team can have up to 20 rules.")).toBeTruthy();
+    expect(screen.queryByText("Twins apart")).toBeNull();
+    expect(screen.getByText("Their rule")).toBeTruthy();
+  });
+
+  it("when reading the rules again doesn't answer, it is given up on as a save is, and the card says to reload", async () => {
+    await open();
+    readHangs = true;
+    // The test's clock runs the time limits; Date stays pinned, and is put back as it was.
+    const today = Date.now();
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    vi.setSystemTime(today);
+    try {
+      fireEvent.click(screen.getByRole("switch", { name: KEEPER }));
+      await waitFor(() => expect(gates).toHaveLength(1));
+      await act(async () => { gates[0].fail(); });
+      await waitFor(() => expect(asked).toBe(1));
+      expect(on(KEEPER)).toBe(false); // the coach's change, while the read is out
+      await act(async () => { vi.advanceTimersByTime(15_000); });
+      expect(await screen.findByText("That change may not have been saved. Reload the page to see the rules as the team has them now.")).toBeTruthy();
+      expect(on(KEEPER)).toBe(true);
+    } finally {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(today);
+    }
+  });
+
+  // A read that never answers, overtaken by a change made meanwhile: once that
+  // change's answer has been shown, the next change starts afresh.
+  const overtakenRead = async () => {
+    await open();
+    readHangs = true;
+    fireEvent.click(screen.getByRole("switch", { name: KEEPER }));
+    await waitFor(() => expect(gates).toHaveLength(1));
+    await act(async () => { gates[0].lose(); }); // kept, but no answer: the rules are read again
+    await waitFor(() => expect(asked).toBe(1));
+    fireEvent.click(screen.getByRole("switch", { name: ZERO }));
+    await waitFor(() => expect(gates).toHaveLength(2));
+    await act(async () => { gates[1].answer(); });
+    await act(async () => {});
+    expect([on(KEEPER), on(ZERO)]).toEqual([false, false]);
+    expect(screen.queryByText(/may not have been saved|Couldn't save/)).toBeNull();
+  };
+  const PERIOD = "Everyone available plays in every half", NO_DOUBLE = "Nobody sits out two blocks in a row";
+
+  it("after a read overtaken and answered, a change whose save is kept says nothing of the change before, though another coach's shows", async () => {
+    await overtakenRead();
+    stored = { ...stored, rules: stored.rules.map((r) => (r.id === "bi-period" ? { ...r, off: true } : r)) }; // another coach's
+    fireEvent.click(screen.getByRole("switch", { name: NO_DOUBLE }));
+    await waitFor(() => expect(gates).toHaveLength(3));
+    await act(async () => { gates[2].answer(); });
+    await act(async () => {});
+    expect([on(PERIOD), on(NO_DOUBLE)]).toEqual([false, false]);
+    expect(screen.queryByText(/may not have been saved/)).toBeNull();
+  });
+
+  it("after a read overtaken and answered, a change refused (a 4xx) asks to try again, without reading the rules again", async () => {
+    await overtakenRead();
+    fireEvent.click(screen.getByRole("switch", { name: NO_DOUBLE }));
+    await waitFor(() => expect(gates).toHaveLength(3));
+    await act(async () => { gates[2].fail(409); });
+    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    expect(on(NO_DOUBLE)).toBe(true);
+    expect(asked).toBe(1);
+  });
+
+  it("a rule not added is named once: a later change, after a read overtaken and answered, doesn't name it again", async () => {
+    const nineteen = [...DEFAULT_RULES, ...Array.from({ length: 13 }, (_, i) => ({ id: "r_" + i, text: "Custom rule " + (i + 1), builtin: false }))];
+    await open({ ...makeData().team, rules: nineteen });
+    stored.rules = [...nineteen, { id: "r_theirs", text: "Their rule", builtin: false }];
+    readHangs = true;
+    fireEvent.click(screen.getByRole("button", { name: "Add a rule" }));
+    const inp = screen.getByPlaceholderText("e.g. Twins never on together");
+    fireEvent.change(inp, { target: { value: "Twins apart" } });
+    fireEvent.keyDown(inp, { key: "Enter" });
+    await waitFor(() => expect(gates).toHaveLength(1));
+    fireEvent.click(screen.getByRole("switch", { name: KEEPER })); // waits behind the add
+    await act(async () => { gates[0].answer(); }); // no room for it
+    await waitFor(() => expect(gates).toHaveLength(2));
+    await act(async () => { gates[1].lose(); }); // kept, but no answer: the rules are read again
+    await waitFor(() => expect(asked).toBe(1));
+    fireEvent.click(screen.getByRole("switch", { name: ZERO }));
+    await waitFor(() => expect(gates).toHaveLength(3));
+    await act(async () => { gates[2].answer(); });
+    expect(await screen.findByText(/“Twins apart” wasn't added/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: NO_DOUBLE }));
+    await waitFor(() => expect(gates).toHaveLength(4));
+    await act(async () => { gates[3].answer(); });
+    await act(async () => {});
+    expect(on(NO_DOUBLE)).toBe(false);
+    expect(screen.queryByText(/wasn't added|may not have been saved/)).toBeNull();
   });
 });
 
@@ -1596,14 +2628,14 @@ describe("Settings — lineup rules (cap and refusals)", () => {
     await waitFor(() => expect(screen.getByRole("switch", { name: "Keeper changes only at the break" }).getAttribute("aria-checked")).toBe("true"));
   });
 
-  it("shows the generic retry message for any other failure", async () => {
+  it("a server error, with the rules unreadable too, says the change may not have been saved and to reload, not the server's words", async () => {
     fetch.mockImplementation(() => Promise.resolve({ ok: false, status: 500, json: async () => ({ error: "boom" }) }));
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
     await enterCoachMode();
     await openSettings();
     fireEvent.click(await screen.findByRole("switch", { name: "Keeper changes only at the break" }));
-    expect(await screen.findByText("Couldn't save — try again.")).toBeTruthy();
+    expect(await screen.findByText("That change may not have been saved. Reload the page to see the rules as the team has them now.")).toBeTruthy();
     expect(screen.queryByText("boom")).toBeNull();
   });
 });

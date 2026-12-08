@@ -831,7 +831,9 @@ describe("a competition's link — on Majestri", () => {
       expect([link("Winter Fives").value, teamOn("Winter Fives").tagName, teamOn("Winter Fives").value]).toEqual([MJ_COMP, "INPUT", "Riverside Rockets"]);
       expect([link("Spring Fives").value, teamOn("Spring Fives").value]).toEqual([OTHER_COMP, "Hilltop Hawks"]);
       expect([noteUnder("Winter Fives"), lookups]).toEqual([null, []]);
-      expect((await saveEdit()).competitions).toEqual([SAVED_MJ, { id: "cmaj002", name: "Spring Fives", majestri: { url: OTHER_COMP, team: "Hilltop Hawks" }, link: OTHER_COMP }]);
+      // Sent with a change to the list, each row goes as the form shows it.
+      fireEvent.change(field("Competition 2 name"), { target: { value: "Spring Fives 2031" } });
+      expect((await saveEdit()).competitions).toEqual([SAVED_MJ, { id: "cmaj002", name: "Spring Fives 2031", majestri: { url: OTHER_COMP, team: "Hilltop Hawks" }, link: OTHER_COMP }]);
     });
 
     it("Read link reads it for the saved team; a name that is no longer one of its teams is cleared, to be chosen again", async () => {
@@ -859,6 +861,8 @@ describe("a competition's link — on Majestri", () => {
       fireEvent.click(readButton("Winter Fives"));
       await waitFor(() => expect(noteOf("Winter Fives")).toEqual(["Majestri could not be reached.", "adm-msg err", "alert"]));
       expect(teamOn("Winter Fives").value).toBe("Riverside Rockets");
+      // Sent with a change to another row, this one goes as it was saved.
+      fireEvent.change(field("Competition 2 name"), { target: { value: "Spring Fives 2031" } });
       expect((await saveEdit()).competitions[0]).toEqual(SAVED_MJ);
     });
   });
@@ -956,15 +960,25 @@ describe("a team that was set up from links", () => {
     expect([lookups, asked]).toEqual([[], []]);
   });
 
-  it("saving without touching them sends them back as they were, and nothing of what a read showed", async () => {
+  it("a read that finds what was saved changes nothing: saving then sends none of it", async () => {
     await startEdit();
     fireEvent.click(readButton("Winter League"));
     await waitFor(() => expect(noteUnder("Winter League")?.textContent).toBe(FOUND_ON_DRIBL));
     expect(readDriblLink).toHaveBeenCalledWith(DR, { team: US, withClubs: true });
     const body = await saveEdit();
     expect(saves[0].method).toBe("PATCH");
-    expect(body.squadi).toEqual({ competitionId: "777", divisionId: "20001", teamId: 300001, link: SQ });
-    expect(body.competitions).toEqual([{ id: "cdribl001", name: "Winter League", dribl: { url: REQUEST, team: US }, link: DR }]);
+    expect(body).toEqual({ changedOnly: true, slug: "u8-blues" });
+  });
+
+  it("saving them with a change sends them as they were apart from it, and nothing of what a read showed", async () => {
+    await startEdit();
+    fireEvent.click(readButton("Winter League"));
+    await waitFor(() => expect(noteUnder("Winter League")?.textContent).toBe(FOUND_ON_DRIBL));
+    setId("Squadi", "division ID", "20002");
+    fireEvent.change(field("Competition 1 name"), { target: { value: "Winter League 2031" } });
+    const body = await saveEdit();
+    expect(body.squadi).toEqual({ competitionId: "777", divisionId: "20002", teamId: 300001, link: SQ });
+    expect(body.competitions).toEqual([{ id: "cdribl001", name: "Winter League 2031", dribl: { url: REQUEST, team: US }, link: DR }]);
     expect(JSON.stringify(body)).not.toMatch(/"note"|"teams"|games found/);
   });
 });
@@ -990,16 +1004,20 @@ describe("a draw connected by its IDs, with no link", () => {
     expect([lookups, asked]).toEqual([[], []]);
   });
 
-  it("a club admin is told it is connected, sees none of how, and saving sends it back as it was", async () => {
+  it("a club admin is told it is connected, sees none of how, and a save leaves it as it was", async () => {
     await startEdit(CLUB);
     expect(connected(link("Squadi").closest(".adm-line"))).not.toBeNull();
     expect(connected(link("Winter League").closest(".adm-comp"))).not.toBeNull();
     expect(step().queryByRole("button", { name: /by hand$/ })).toBeNull();
     expect(screen.queryByLabelText("Squadi competition ID")).toBeNull();
     expect(screen.queryByLabelText("Winter League Dribl fixtures request")).toBeNull();
-    const body = await saveEdit();
-    expect(body.squadi).toEqual({ competitionId: "777", divisionId: "20001", teamId: 300001 });
-    expect(body.competitions).toEqual([{ id: "cdribl001", name: "Winter League", dribl: { url: REQUEST, team: US } }]);
+    // The competition renamed goes with the draw it could not see; the main
+    // league, untouched, isn't sent, so it stays as it is.
+    fireEvent.change(field("Competition 1 name"), { target: { value: "Winter League 2031" } });
+    expect(await saveEdit()).toEqual({
+      changedOnly: true, slug: "u8-blues",
+      competitions: [{ id: "cdribl001", name: "Winter League 2031", dribl: { url: REQUEST, team: US } }]
+    });
   });
 });
 
@@ -1117,8 +1135,8 @@ describe("each row keeps what is its own", () => {
     await waitFor(() => expect(step().getAllByLabelText(/^Competition \d+ name$/)).toHaveLength(2));
     await waitFor(() => expect(asked.length).toBeGreaterThan(0));
     const body = await saveEdit();
-    expect(body.squadi).toMatchObject({ competitionId: "777", divisionId: "20001", link: SQ });
-    expect(String(body.squadi.teamId)).toBe("300001");
+    // The main league is as it was, so it isn't sent: it stays as it is.
+    expect("squadi" in body).toBe(false);
     expect(body.competitions).toHaveLength(2);
     expect(body.competitions[1]).toMatchObject({ link: DR, dribl: { url: REQUEST } });
   });
@@ -1187,9 +1205,9 @@ describe("each row keeps what is its own", () => {
     paste("Squadi", DR);
     expect(noteOf("Squadi")).toEqual([DRIBL_IN_SEASON, "adm-msg warn", "status"]);
     expect(link("Squadi").value).toBe(SQ);
-    const body = await saveEdit();
-    expect(body.squadi).toMatchObject({ competitionId: "777", divisionId: "20001", link: SQ });
-    expect(String(body.squadi.teamId)).toBe("300001");
+    // Nothing is changed (the rows added are empty): the main league and the
+    // competitions stay as they are.
+    expect(await saveEdit()).toEqual({ changedOnly: true, slug: "u8-blues" });
   });
 
   it("a club admin's link to another site added to a main league connected by hand keeps its draw", async () => {
@@ -1308,7 +1326,9 @@ describe("each row keeps what is its own", () => {
     fireEvent.click(readButton("Winter League"));
     await waitFor(() => expect(noteOf("Winter League")).toEqual([DRIBL_NOT_REREAD, "adm-msg warn", "status"]));
     expect(DRIBL_NOT_REREAD).toBe("The link couldn't be read again just now. The draw already connected stays as it was, and its games still come in.");
-    expect((await saveEdit()).competitions[0]).toMatchObject({ dribl: { url: REQUEST }, link: DR });
+    // Sent with a change to its name, it keeps its draw.
+    fireEvent.change(field("Competition 1 name"), { target: { value: "Winter League 2031" } });
+    expect((await saveEdit()).competitions[0]).toMatchObject({ name: "Winter League 2031", dribl: { url: REQUEST }, link: DR });
   });
 
   it("a competition removed takes its own open folds with it: the one below keeps its own", async () => {

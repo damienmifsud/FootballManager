@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { sanitizeSquadiIds, squadiReady, sanitizeCompetitions, squadiSources, squadiFeeds, knownCompetitions, sanitizeSquad, MAX_COMPETITIONS, competitionsError, driblSources, websiteLink, websiteLinkProblem, websiteLinksError, LINK_MAX, NOT_A_WEBSITE_LINK, LINK_TOO_LONG, majestriSources, drawLinks, seasonNameOf, sanitizeSeasonName } from "@/lib/competitions";
 import { sanitizeGround, GROUND_MAX, sanitizeCompFormat, formatWords, competitionFormats, withCompetitionFormats, withoutCompetitionFormats } from "@/lib/competitions";
+import { applySquadChanges } from "@/lib/competitions";
 import { NOT_A_DRIBL_REQUEST, ONE_SOURCE } from "@/lib/dribl";
 
 // lib/competitions: a team's competitions beyond its season (a winter
@@ -288,6 +289,90 @@ describe("sanitizeSquad", () => {
     sanitizeSquad(sent, players);
     expect(sent).toEqual(["p3", "p1", "p3"]);
     expect(players.map((p) => p.id)).toEqual(["p1", "p2", "p3"]);
+  });
+});
+
+// The squads card sends the switches a coach flipped, and the route puts them
+// over the squad as stored, so another coach's picks since the page was opened
+// stand.
+describe("applySquadChanges", () => {
+  const players = [{ id: "p1", name: "Sam" }, { id: "p2", name: "Alex" }, { id: "p3", name: "Kim" }, { id: "p4", name: "Jo" }];
+  const apply = (stored, ...changes) => applySquadChanges(stored, changes, players);
+  const on = (id) => ({ player: id, in: true });
+  const off = (id) => ({ player: id, in: false });
+  const squad = (playerIds, extra = {}) => ({ playerIds, emptied: false, stale: false, ...extra });
+
+  it("puts a player in or takes one out of the squad as stored, leaving the rest as they are, in the team's order", () => {
+    expect(apply(["p3", "p1"], on("p2"))).toEqual(squad(["p1", "p2", "p3"]));
+    expect(apply(["p1", "p2", "p3"], off("p2"))).toEqual(squad(["p1", "p3"]));
+    // In the order flipped: in, out and in again.
+    expect(apply(["p1"], on("p2"), off("p1"), on("p4"), off("p2"), on("p1"))).toEqual(squad(["p1", "p4"]));
+    // Again, the same: nothing more.
+    expect(apply(["p1", "p2"], on("p2"), on("p2"))).toEqual(squad(["p1", "p2"]));
+    expect(apply(["p1", "p2"], off("p3"))).toEqual(squad(["p1", "p2"]));
+  });
+
+  it("everyone in: a player taken out leaves every other player in; one put in changes nothing", () => {
+    expect(apply(undefined, off("p2"))).toEqual(squad(["p1", "p3", "p4"]));
+    expect(apply(null, off("p2"), off("p4"))).toEqual(squad(["p1", "p3"]));
+    expect(apply(undefined, on("p2"))).toEqual(squad(null));
+  });
+
+  it("Everyone on is everyone; Everyone off keeps a squad already picked, or starts one with every player", () => {
+    expect(apply(["p1", "p2"], { everyone: true })).toEqual(squad(null));
+    expect(apply(["p1", "p2"], { everyone: false })).toEqual(squad(["p1", "p2"]));
+    expect(apply(undefined, { everyone: false })).toEqual(squad(["p1", "p2", "p3", "p4"]));
+    expect(apply(["p1"], { everyone: true }, { everyone: false }, off("p3"))).toEqual(squad(["p1", "p2", "p4"]));
+  });
+
+  it("the last player taken out is everyone again, and says the switch emptied it", () => {
+    expect(apply(["p2"], off("p2"))).toEqual(squad(null, { emptied: true }));
+    expect(applySquadChanges(undefined, [off("p1")], [players[0]])).toEqual(squad(null, { emptied: true }));
+    // A later switch that puts nobody in leaves it so; Everyone, or a player put back, does not.
+    expect(apply(["p2"], off("p2"), on("gone"))).toEqual(squad(null, { emptied: true }));
+    expect(apply(["p2"], off("p2"), { everyone: true })).toEqual(squad(null));
+    expect(apply(["p2"], off("p2"), { everyone: false })).toEqual(squad(["p1", "p2", "p3", "p4"]));
+    // Taken out when the squad as stored has someone else in it (another coach's pick): not emptied.
+    expect(apply(["p2", "p3"], off("p2"))).toEqual(squad(["p3"]));
+  });
+
+  it("passes over players not on the team, and changes of any other shape", () => {
+    expect(apply(["p1"], on("gone"), off("p1"), on("p2"))).toEqual(squad(["p2"]));
+    expect(apply(["p1"], null, "p2", 7, [], {}, { player: "p2" }, { player: "p2", in: "yes" }, { player: 2, in: true }, { everyone: "yes" }, { in: true })).toEqual(squad(["p1"]));
+    for (const changes of [undefined, null, "p1", { player: "p2", in: true }]) expect(applySquadChanges(["p1"], changes, players)).toEqual(squad(["p1"]));
+  });
+
+  it("a stored squad nobody on the team is in any more starts again with the player put in, rather than vanishing into everyone", () => {
+    expect(apply(["gone"], on("p2"))).toEqual(squad(["p2"]));
+    expect(apply(["gone", 7, null], on("p2"))).toEqual(squad(["p2"]));
+    // With nothing put in it is everyone, as sanitizeSquad has it.
+    expect(apply(["gone"], off("p2"))).toEqual(squad(null, { emptied: true }));
+    expect(apply(["gone"], { everyone: false })).toEqual(squad(["p1", "p2", "p3", "p4"]));
+    // A stored entry that is not a list is everyone.
+    expect(apply("p1", off("p2"))).toEqual(squad(["p1", "p3", "p4"]));
+  });
+
+  it("switches that put players in, naming nobody on the team, are stale: a page opened before they left", () => {
+    expect(apply(["p1"], on("gone"))).toEqual(squad(["p1"], { stale: true }));
+    expect(apply(["p1"], on("gone"), off("also-gone"))).toEqual(squad(["p1"], { stale: true }));
+    expect(apply(undefined, { everyone: false }, on("gone"))).toEqual(squad(["p1", "p2", "p3", "p4"], { stale: true }));
+    // Taking out a player who has left does no harm, and is not stale.
+    expect(apply(["p1"], off("gone"))).toEqual(squad(["p1"]));
+    // One player on the team named is enough.
+    expect(apply(["p1"], on("gone"), on("p2"))).toEqual(squad(["p1", "p2"]));
+    expect(apply(["p1"], on("gone"), off("p1"))).toEqual(squad(null, { emptied: true }));
+    // A team with nobody on it knows nobody.
+    expect(applySquadChanges(["p1"], [on("p1")], [])).toEqual(squad(null, { stale: true }));
+  });
+
+  it("never changes what it was given", () => {
+    const stored = ["p3", "p1"];
+    const changes = [off("p1"), on("p2")];
+    apply(stored, ...changes);
+    applySquadChanges(stored, changes, players);
+    expect(stored).toEqual(["p3", "p1"]);
+    expect(changes).toEqual([off("p1"), on("p2")]);
+    expect(players.map((p) => p.id)).toEqual(["p1", "p2", "p3", "p4"]);
   });
 });
 

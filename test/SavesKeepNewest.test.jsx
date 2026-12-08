@@ -46,7 +46,8 @@ beforeEach(() => {
       path, body, headers: init.headers,
       answer: () => {
         let json = { ok: true };
-        if (path === "/api/team-settings") { server.parentsSee = body.parentsSee; json = { ok: true, team: { parentsSee: body.parentsSee } }; }
+        // The switches sent, over those it has (as the real route does), answered whole.
+        if (path === "/api/team-settings") { server.parentsSee = { ...server.parentsSee, ...body.parentsSee }; json = { ok: true, team: { parentsSee: server.parentsSee } }; }
         if (path === "/api/plan") server.plans = [...(server.plans || []), body];
         if (path === "/api/player-coach") {
           const was = server.coach[body.playerId] || {};
@@ -88,35 +89,35 @@ describe("Parents can see: a switch flipped while a save is out", () => {
   const open = async () => { await load(); await openSettings(); await screen.findByText("Parents can see"); };
   const sent = () => held("/api/team-settings").map((g) => g.body.parentsSee);
 
-  it("the answer to the first leaves the second where it is, and the second goes next with both", async () => {
+  it("the answer to the first leaves the second where it is, and the second goes next", async () => {
     await open();
     const live0 = isOn(LIVE);
     fireEvent.click(sw(PLAN));
     fireEvent.click(sw(LIVE));
     expect([isOn(PLAN), isOn(LIVE)]).toEqual([true, !live0]);
-    // One save out: the second waits.
+    // One save out, with the switch it flipped alone: the second waits.
     expect(sent()).toHaveLength(1);
-    expect(sent()[0]).toMatchObject({ planBeforeKickoff: true, liveScore: live0 });
+    expect(sent()[0]).toEqual({ planBeforeKickoff: true });
     await act(async () => { gates[0].answer(); });
     await answered(1);
     // The first answer says the live score as it was: the screen keeps the newer place.
     expect([isOn(PLAN), isOn(LIVE)]).toEqual([true, !live0]);
     await waitFor(() => expect(sent()).toHaveLength(2));
-    expect(sent()[1]).toMatchObject({ planBeforeKickoff: true, liveScore: !live0 });
-    // A third switch, made after the first answer, is built on the newer place too.
+    expect(sent()[1]).toEqual({ liveScore: !live0 });
+    // A third switch, made after the first answer, goes on its own too.
     fireEvent.click(sw("Everyone's minutes after the game"));
     await act(async () => { gates[1].answer(); });
     await answered(2);
     await waitFor(() => expect(sent()).toHaveLength(3));
-    expect(sent()[2]).toMatchObject({ planBeforeKickoff: true, liveScore: !live0 });
+    expect(sent()[2]).toEqual({ everyoneMinutes: true });
     await act(async () => { gates[2].answer(); });
     await answered(3);
-    expect(server.parentsSee).toMatchObject({ planBeforeKickoff: true, liveScore: !live0 });
+    expect(server.parentsSee).toEqual({ planBeforeKickoff: true, liveScore: !live0, everyoneMinutes: true });
     expect(isOn(LIVE)).toBe(!live0);
     expect(screen.queryByText("Couldn't save — try again.")).toBeNull();
   });
 
-  it("a failure with a newer switch waiting says nothing and puts nothing back; the newer one is tried", async () => {
+  it("a failure with a newer switch waiting says nothing and puts nothing back; the newer one is tried, with the one not kept", async () => {
     await open();
     const live0 = isOn(LIVE);
     fireEvent.click(sw(PLAN));
@@ -126,6 +127,7 @@ describe("Parents can see: a switch flipped while a save is out", () => {
     expect([isOn(PLAN), isOn(LIVE)]).toEqual([true, !live0]);
     expect(screen.queryByText("Couldn't save — try again.")).toBeNull();
     await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toEqual({ planBeforeKickoff: true, liveScore: !live0 });
     await act(async () => { gates[1].answer(); });
     await answered(2);
     expect([isOn(PLAN), isOn(LIVE)]).toEqual([true, !live0]);
@@ -187,11 +189,16 @@ describe("Parents can see: a switch flipped while a save is out", () => {
     back();
     await waitFor(() => expect(screen.queryByText("Parents can see")).toBeNull());
     await openSettings();
+    const live0 = isOn(LIVE);
     fireEvent.click(sw(LIVE));
     expect(sent()).toHaveLength(1);
     await act(async () => { gates[0].answer(); });
     await waitFor(() => expect(sent()).toHaveLength(2));
-    expect(sent()[1]).toMatchObject({ planBeforeKickoff: true });
+    expect(sent()[1]).toEqual({ liveScore: !live0 });
+    await act(async () => { gates[1].answer(); });
+    await answered(2);
+    expect(server.parentsSee).toEqual({ planBeforeKickoff: true, liveScore: !live0 });
+    expect([isOn(PLAN), isOn(LIVE)]).toEqual([true, !live0]);
   });
 });
 

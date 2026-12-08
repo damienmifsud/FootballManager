@@ -806,7 +806,7 @@ describe("TeamWizard — editing a team", () => {
     expect(document.body.textContent).not.toContain("2468");
   });
 
-  it("saves with PATCH: the slug, never players, training or a PIN, says so, and tells the page", async () => {
+  it("saves with PATCH: the slug and only what was changed, never players, training or a PIN, says so, and tells the page", async () => {
     const onTeamsChanged = vi.fn();
     await open({ onTeamsChanged });
     editTeam("Olympic FC U8 White");
@@ -816,14 +816,11 @@ describe("TeamWizard — editing a team", () => {
     saveChanges();
     const body = await sent();
     expect(calls[0].method).toBe("PATCH");
-    expect(body).toMatchObject({
-      slug: "u8-white", name: "Olympic FC U9 White", ageGroup: "U8", division: "K1 Central",
-      season: { startISO: `${YEAR}-01-01`, endISO: `${YEAR}-12-31` },
-      features: { fruitDuty: true, jerseyDuty: true, gkDuty: true, focus: true },
-      staff: [{ role: "Head coach", name: "Dee", mobile: "0400000000", email: "dee@a.com" }, { role: "Physio", name: "Pat", mobile: "", email: "" }]
-    });
-    // The team code is never sent, so the server leaves it as it is.
-    for (const key of ["players", "training", "coachPin", "password"]) expect(key in body, key).toBe(false);
+    // The season, staff, what parents see and the rest are left out, so the
+    // server keeps them as they are now, whatever has changed since the list
+    // loaded. The features go switch by switch: the one switched alone. The
+    // team code is never sent, so the server leaves it as it is.
+    expect(body).toEqual({ changedOnly: true, slug: "u8-white", name: "Olympic FC U9 White", features: { gkDuty: true } });
     expect(await screen.findByText("Saved the changes to Olympic FC U9 White.")).toBeTruthy();
     // The form is closed: Add a team is back.
     expect(screen.getByRole("button", { name: "Add a team" })).toBeTruthy();
@@ -893,7 +890,8 @@ describe("TeamWizard — editing a team", () => {
     fireEvent.click(ages.getByRole("button", { name: "U9" }));
     fireEvent.click(ages.getByRole("button", { name: "U6" }));
     saveChanges();
-    expect((await sent()).ageGroup).toBe("U6");
+    // U6 is the team's as stored: not sent, so the server leaves it as it is.
+    expect("ageGroup" in (await sent())).toBe(false);
   });
 
   it("a club admin's edit has no code, calendar key, Suggest or draw IDs, and sends neither code nor Suggest", async () => {
@@ -914,16 +912,22 @@ describe("TeamWizard — editing a team", () => {
     expect(screen.queryByLabelText("Winterfest Dribl fixtures request")).toBeNull();
     // A draw connected by its IDs is still said to be connected.
     expect(step("Fixtures").getAllByText("Connected to its draw.")).toHaveLength(2);
+    // A change to a competition it can see sends the list: the draws it could
+    // not see go as they were.
+    fill("Competition 2 name", "Premier Invitational 2027");
     saveChanges();
-    const body = await sent();
-    expect(body).toMatchObject({ slug: "u8-white", name: "Olympic FC U8 Whites" });
-    for (const key of ["password", "suggestCoaches", "coachPin"]) expect(key in body, key).toBe(false);
-    // The draws it could not see are sent back as they were.
-    expect(body.squadi).toEqual({ competitionId: "1439", divisionId: "10661", teamId: "110013" });
-    expect(body.competitions[0]).toEqual({ id: "c1a2b3c4d", name: "Winterfest", squadi: { competitionId: "1750", divisionId: "20001", teamId: 300123 } });
+    // Only what was changed: the code, Suggest and the main league, whose
+    // draw it could not see, aren't sent, so they stay as they are.
+    expect(await sent()).toEqual({
+      changedOnly: true, slug: "u8-white", name: "Olympic FC U8 Whites",
+      competitions: [
+        { id: "c1a2b3c4d", name: "Winterfest", squadi: { competitionId: "1750", divisionId: "20001", teamId: 300123 } },
+        { id: "c5e6f7a8b", name: "Premier Invitational 2027" }
+      ]
+    });
   });
 
-  it("an edit leaves the team's season exactly as it is: one that crosses the new year is said and sent back", async () => {
+  it("an edit leaves the team's season exactly as it is: one that crosses the new year is said, and not sent", async () => {
     const season = { startISO: `${YEAR - 1}-10-01`, endISO: `${YEAR}-03-31` };
     teams = [{ ...U8, season }, ENV];
     await open();
@@ -934,7 +938,8 @@ describe("TeamWizard — editing a team", () => {
     expect(screen.queryByRole("button", { name: "Clear the season" })).toBeNull();
     fill("Team name", "Olympic FC U8 Whites");
     saveChanges();
-    expect((await sent()).season).toEqual(season);
+    // Not sent: the server leaves it exactly as it is.
+    expect(await sent()).toEqual({ changedOnly: true, slug: "u8-white", name: "Olympic FC U8 Whites" });
   });
 
   it("an edit of a team with no season says it follows the calendar year, and sends none", async () => {
@@ -945,7 +950,7 @@ describe("TeamWizard — editing a team", () => {
     saveChanges();
     const body = await sent();
     expect(body.slug).toBe("env-team");
-    expect(body.season).toBeNull();
+    expect("season" in body).toBe(false);
   });
 
   it("prefills the team's other competitions and sends them back with their ids", async () => {
@@ -979,7 +984,7 @@ describe("TeamWizard — editing a team", () => {
     ]);
   });
 
-  it("an edit always sends the list, so removing the last competition removes it", async () => {
+  it("removing the last competition sends an empty list, which removes it; a list left alone isn't sent", async () => {
     await open();
     editTeam("Olympic FC U8 White");
     goTo("Fixtures");
@@ -987,7 +992,7 @@ describe("TeamWizard — editing a team", () => {
     fireEvent.click(step("Fixtures").getByRole("button", { name: "Remove Premier Invitational" }));
     saveChanges();
     expect((await sent()).competitions).toEqual([]);
-    // A team that never had any sends an empty list too, which changes nothing.
+    // A team that never had any, saved without adding one, sends no list.
     cleanup();
     calls = [];
     await open();
@@ -995,7 +1000,76 @@ describe("TeamWizard — editing a team", () => {
     goTo("Fixtures");
     expect(step("Fixtures").queryByLabelText("Competition 1 name")).toBeNull();
     saveChanges();
-    expect((await sent()).competitions).toEqual([]);
+    expect("competitions" in (await sent())).toBe(false);
+  });
+
+  it("sends what parents see and the features switch by switch: only those switched, so one a coach has switched since stays", async () => {
+    await open();
+    editTeam("Olympic FC U8 White");
+    goTo("Extras");
+    const parents = (label) => sub("What parents see").getByRole("switch", { name: label });
+    fireEvent.click(parents("Live score and clock"));
+    fireEvent.click(parents("Everyone's minutes after the game"));
+    fireEvent.click(sw("Extras", "Fruit duty"));
+    // Switched and switched back: not sent.
+    fireEvent.click(sw("Extras", "Goalkeeper duty"));
+    fireEvent.click(sw("Extras", "Goalkeeper duty"));
+    saveChanges();
+    expect(await sent()).toEqual({
+      changedOnly: true, slug: "u8-white",
+      parentsSee: { liveScore: false, everyoneMinutes: true },
+      features: { fruitDuty: false }
+    });
+  });
+
+  it("changing only the WhatsApp link sends the slug and the link, nothing else", async () => {
+    await open();
+    editTeam("Olympic FC U8 White");
+    goTo("Extras");
+    // The team's own logo arrives first: that is not a change.
+    await waitFor(() => expect(document.querySelector(".lp-crest.lp-lg")?.getAttribute("src")).toBe(TEAM_LOGO));
+    fill("WhatsApp group link", "https://chat.whatsapp.com/k2central");
+    saveChanges();
+    await sent();
+    expect(calls[0]).toEqual({ method: "PATCH", body: { changedOnly: true, slug: "u8-white", whatsapp: "https://chat.whatsapp.com/k2central" } });
+  });
+
+  it("a team with no age group stored opens with none picked, and picking one saves it", async () => {
+    teams = [U8, { ...ENV, ageGroup: "" }];
+    await open();
+    editTeam("Env Team");
+    const ages = within(screen.getByRole("group", { name: "Age group" }));
+    expect(ages.getAllByRole("button").map((b) => b.getAttribute("aria-pressed"))).not.toContain("true");
+    fireEvent.click(ages.getByRole("button", { name: "U8" }));
+    saveChanges();
+    expect(await sent()).toEqual({ changedOnly: true, slug: "env-team", ageGroup: "U8" });
+  });
+
+  it("a team whose settings couldn't be loaded says so, and can't be edited until Try again loads them", async () => {
+    // The list as the server sends it when the team's document couldn't be
+    // read: its settings empty. A form opened from that would save the empties.
+    teams = [{ ...U8, readFailed: true, hasData: false, division: "", staff: [], coachPin: "", hasLogo: false }, ENV];
+    await open();
+    expect(within(row("Olympic FC U8 White")).getByText(/Couldn't load this team's settings, so it can't be edited just now/)).toBeTruthy();
+    const edit = screen.getByRole("button", { name: "Edit Olympic FC U8 White" });
+    expect(edit.disabled).toBe(true);
+    fireEvent.click(edit);
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    // Another team is not held up.
+    expect(screen.getByRole("button", { name: "Edit Env Team" }).disabled).toBe(false);
+    expect(within(row("Env Team")).queryByText(/Couldn't load/)).toBeNull();
+
+    // This time the team's document is read.
+    teams = [U8, ENV];
+    fireEvent.click(screen.getByRole("button", { name: "Load the settings of Olympic FC U8 White again" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Edit Olympic FC U8 White" }).disabled).toBe(false));
+    expect(within(row("Olympic FC U8 White")).queryByText(/Couldn't load/)).toBeNull();
+    editTeam("Olympic FC U8 White");
+    goTo("Coaches");
+    expect(screen.getByLabelText("Head coach name").value).toBe("Dee");
+    goTo("Team");
+    expect(screen.getByLabelText("Division").value).toBe("K1 Central");
+    expect(calls).toEqual([]);
   });
 
   it("rotating the calendar key asks first", async () => {
@@ -1154,10 +1228,12 @@ describe("TeamWizard — two Squadi teams on one squad", () => {
     // With two teams, the main league's More options is open from the start.
     expect(screen.getByRole("button", { name: "More options for the main league", expanded: true })).toBeTruthy();
     expect(step("Fixtures").getByText(TWO)).toBeTruthy();
+    // A change to one row sends both, in their order.
+    fill("Second Squadi team label", "McKains");
     saveChanges();
     await sent();
     expect(calls[0].method).toBe("PATCH");
-    expect(calls[0].body.squadi.map((f) => f.label)).toEqual(["McKay", "McKain"]);
+    expect(calls[0].body.squadi.map((f) => f.label)).toEqual(["McKay", "McKains"]);
     cleanup();
     await open();
     editTeam("Olympic FC U8 White");
@@ -1291,10 +1367,20 @@ describe("TeamWizard — the main league and another competition together", () =
     expect(screen.getByLabelText("Second Squadi team label").value).toBe("McKain");
     expect(screen.getByLabelText("Competition 1 name").value).toBe("Winterfest");
     expect(String(step("Fixtures").getByRole("textbox", { name: "Winterfest team ID" }).value)).toBe("300123");
+    // Saved as it opened, neither is sent: both stay as they are.
+    saveChanges();
+    expect(await sent()).toEqual({ changedOnly: true, slug: "u9-academy" });
+    // Changed, each is sent whole, and each competition keeps its id.
+    await screen.findByText("Saved the changes to U9 Academy.");
+    calls = [];
+    editTeam("U9 Academy");
+    goTo("Fixtures");
+    fill("Second Squadi team label", "McKains");
+    fill("Competition 1 name", "Winterfest 2027");
     saveChanges();
     const body = await sent();
-    expect(body.squadi.map((f) => [f.label, String(f.teamId)])).toEqual([["McKay", "133944"], ["McKain", "133943"]]);
-    expect(body.competitions.map((c) => [c.id, c.name])).toEqual([["c1a2b3c4d", "Winterfest"], ["c5e6f7a8b", "Premier Invitational"]]);
+    expect(body.squadi.map((f) => [f.label, String(f.teamId)])).toEqual([["McKay", "133944"], ["McKains", "133943"]]);
+    expect(body.competitions.map((c) => [c.id, c.name])).toEqual([["c1a2b3c4d", "Winterfest 2027"], ["c5e6f7a8b", "Premier Invitational"]]);
   });
 
   it("removing the second team sends the main league as the single feed it was, competitions untouched", async () => {
@@ -1310,7 +1396,7 @@ describe("TeamWizard — the main league and another competition together", () =
     saveChanges();
     const body = await sent();
     expect(body.squadi).toEqual({ competitionId: "1844", divisionId: "12962", teamId: 133944 });
-    expect(body.competitions).toHaveLength(2);
+    expect("competitions" in body).toBe(false);
   });
 });
 
@@ -1380,7 +1466,7 @@ describe("TeamWizard — a website link beside each draw", () => {
     ]);
   });
 
-  it("edit loads each link back, and saving unchanged sends them as they were", async () => {
+  it("edit loads each link back; saved untouched they aren't sent, and with another change to their rows they go as they were", async () => {
     teams = [linked(), ENV];
     await edit();
     expect(screen.getByLabelText("Squadi website link").value).toBe(SEASON_LINK);
@@ -1389,11 +1475,20 @@ describe("TeamWizard — a website link beside each draw", () => {
     // A draw with its link shows the link, not "connected by its IDs".
     expect(step("Fixtures").queryByText("Connected to its draw.")).toBeNull();
     saveChanges();
+    expect(await sent()).toEqual({ changedOnly: true, slug: "u8-white" });
+    await screen.findByText("Saved the changes to Olympic FC U8 White.");
+    calls = [];
+    editTeam("Olympic FC U8 White");
+    goTo("Fixtures");
+    unfold("Enter by hand: the main league's draw");
+    fill("Squadi division ID", "10662");
+    fill("Competition 2 name", "Premier Invitational 2027");
+    saveChanges();
     const body = await sent();
-    expect(body.squadi).toEqual({ competitionId: "1439", divisionId: "10661", teamId: "110013", link: SEASON_LINK });
+    expect(body.squadi).toEqual({ competitionId: "1439", divisionId: "10662", teamId: "110013", link: SEASON_LINK });
     expect(body.competitions).toEqual([
       { id: "c1a2b3c4d", name: "Winterfest", squadi: { competitionId: "1750", divisionId: "20001", teamId: 300123 }, link: WINTER_LINK },
-      { id: "c5e6f7a8b", name: "Premier Invitational", link: PREMIER_LINK }
+      { id: "c5e6f7a8b", name: "Premier Invitational 2027", link: PREMIER_LINK }
     ]);
   });
 
@@ -1451,11 +1546,11 @@ describe("TeamWizard — a website link beside each draw", () => {
     expect((await sent()).squadi).toEqual({});
   });
 
-  it("an edit of a team with no main league sends an empty one, which changes nothing", async () => {
+  it("an edit of a team with no main league, saved without adding one, sends none", async () => {
     await open();
     editTeam("Env Team");
     saveChanges();
-    expect((await sent()).squadi).toEqual({});
+    expect("squadi" in (await sent())).toBe(false);
   });
 
   it("a link that isn't a full address is turned away before sending, the server's sentence is shown when it refuses one, and what was typed is kept", async () => {
@@ -1576,10 +1671,12 @@ describe("TeamWizard — a competition on Dribl", () => {
     // The Squadi competition beside it has an empty Dribl field and no team-name field.
     expect(step("Fixtures").getByRole("textbox", { name: "Winterfest Dribl fixtures request" }).value).toBe("");
     expect(screen.queryByLabelText("Winterfest team name on Dribl")).toBeNull();
+    // A change to the other row sends the list, this row as it was.
+    fill("Competition 2 name", "Winterfest 2027");
     saveChanges();
     expect((await sent()).competitions).toEqual([
       { id: "cprem0001", name: "Premier Invitational", dribl: { url: REQUEST, team: "Olympic FC U9 White" } },
-      { id: "c1a2b3c4d", name: "Winterfest", squadi: { competitionId: "1750", divisionId: "20001", teamId: 300123 } }
+      { id: "c1a2b3c4d", name: "Winterfest 2027", squadi: { competitionId: "1750", divisionId: "20001", teamId: 300123 } }
     ]);
   });
 
@@ -1628,8 +1725,11 @@ describe("TeamWizard — the playing kit", () => {
     editTeam(U8.name);
     goTo("Extras");
     expect(pressed()).toEqual([]);
+    goTo("Team");
+    fill("Division", "K2 Central");
     saveChanges();
-    expect((await sent()).strip).toBe("");
+    // No kit is sent, so the team keeps what it has: none, or one a coach has set since.
+    expect(await sent()).toEqual({ changedOnly: true, slug: "u8-white", division: "K2 Central" });
   });
 });
 
@@ -1650,9 +1750,13 @@ describe("TeamWizard — the team's own logo", () => {
     await editU8();
     fireEvent.change(screen.getByLabelText("Size in the circle"), { target: { value: "1.3" } });
     saveChanges();
-    const body = await sent();
-    expect(body).toMatchObject({ logoFill: 1.3, logoSite: "" });
-    expect("logo" in body).toBe(false);
+    expect(await sent()).toEqual({ changedOnly: true, slug: "u8-white", logoFill: 1.3 });
+  });
+
+  it("the team's own logo loading into the form is not a change: saved untouched, nothing about it is sent", async () => {
+    await editU8();
+    saveChanges();
+    expect(await sent()).toEqual({ changedOnly: true, slug: "u8-white" });
   });
 
   it("a new picture is sent, fitted, at its size", async () => {
@@ -1680,6 +1784,59 @@ describe("TeamWizard — the team's own logo", () => {
     saveChanges();
     const body = await sent();
     expect(["logo", "logoFill", "logoSite"].filter((k) => k in body)).toEqual([]);
+  });
+
+  const upload = async () => {
+    fireEvent.change(document.querySelector(".lp input[type=file]"), { target: { files: [new File(["x"], "crest.jpg", { type: "image/jpeg" })] } });
+    await waitFor(() => expect(document.querySelector(".lp-crest.lp-lg").getAttribute("src")).toBe(FITTED));
+  };
+  const removeLogo = () => fireEvent.click(sub("Team logo").getByRole("button", { name: "Remove" }));
+
+  it("a picture chosen and then removed on a team with no logo of its own sends nothing about the logo", async () => {
+    // So a logo a coach sets in Team settings meanwhile stays.
+    teams = [{ ...U8, hasLogo: false }, ENV];
+    await open();
+    editTeam(U8.name);
+    goTo("Extras");
+    await upload();
+    removeLogo();
+    // The form is as it opened: opening another team's asks nothing.
+    window.confirm.mockClear();
+    editTeam(ENV.name);
+    expect(window.confirm).not.toHaveBeenCalled();
+    // Back to it: the same picture and Remove, and the division changed.
+    editTeam(U8.name);
+    goTo("Extras");
+    await upload();
+    removeLogo();
+    goTo("Team");
+    fill("Division", "K2 Central");
+    saveChanges();
+    expect(await sent()).toEqual({ changedOnly: true, slug: "u8-white", division: "K2 Central" });
+  });
+
+  it("a picture chosen and then removed on a team whose logo couldn't be shown leaves its own logo: the note is back, nothing about it is sent", async () => {
+    await open();
+    const realFetch = global.fetch;
+    global.fetch = vi.fn((url, opts) => (String(url).includes("?logo=") ? Promise.reject(new Error("offline")) : realFetch(url, opts)));
+    editTeam(U8.name);
+    goTo("Extras");
+    const NOTE = "This team has a logo of its own that couldn't be shown here. Upload or pick one to replace it.";
+    await step("Extras").findByText(NOTE);
+    await upload();
+    removeLogo();
+    expect(step("Extras").getByText(NOTE)).toBeTruthy();
+    saveChanges();
+    const body = await sent();
+    expect(["logo", "logoFill", "logoSite"].filter((k) => k in body)).toEqual([]);
+  });
+
+  it("a new picture on the team's own logo, then removed, still takes the logo away: the form showed it", async () => {
+    await editU8();
+    await upload();
+    removeLogo();
+    saveChanges();
+    expect(await sent()).toMatchObject({ logo: "", logoFill: 1 });
   });
 });
 
@@ -1809,12 +1966,14 @@ describe("TeamWizard — where and how a competition is played", () => {
     ]);
   });
 
-  it("an existing competition with no format saves without one, untouched", async () => {
+  it("an existing competition with no format is sent without one when its row is changed", async () => {
     teams = [{ ...U8, competitions: [{ id: "ccup", name: "Valley Cup" }] }];
     await open();
     editTeam(U8.name);
+    goTo("Fixtures");
+    fill("Competition 1 name", "Valley Cup 2027");
     saveChanges();
-    expect((await sent()).competitions).toEqual([{ id: "ccup", name: "Valley Cup" }]);
+    expect((await sent()).competitions).toEqual([{ id: "ccup", name: "Valley Cup 2027" }]);
   });
 
   it("the ground is sent trimmed, and said back as its games will show it", async () => {

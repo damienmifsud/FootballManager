@@ -274,9 +274,8 @@ describe("TeamWizard steps — an edit's parts", () => {
     expect(document.querySelector(".adm-wizard").textContent).not.toMatch(/team code/i);
     expect(document.querySelector(".adm-wizard").innerHTML).not.toContain("red-kanga-42");
     click("Save changes");
-    const body = await sent();
-    expect(body.name).toBe("Olympic FC U8 White");
-    expect("password" in body).toBe(false);
+    // The name is as it was: only the slug goes, and never a code.
+    expect(await sent()).toEqual({ changedOnly: true, slug: "u8-white" });
   });
 
   it("a club admin's edit waits for a name only", async () => {
@@ -688,7 +687,7 @@ describe("TeamWizard steps — the club admin and the site's owner", () => {
     expect("password" in body).toBe(false);
   });
 
-  it("editing: the site's owner sees Rotate calendar key and sends Suggest; a club admin sees neither and sends neither; no one sees or sends the code", async () => {
+  it("editing: the site's owner sees Rotate calendar key and sends Suggest when changed; a club admin sees neither and sends neither; no one sees or sends the code", async () => {
     await open();
     editTeam(U8.name);
     goTo("Fixtures");
@@ -697,10 +696,11 @@ describe("TeamWizard steps — the club admin and the site's owner", () => {
     expect(sub("Site admin").queryByLabelText("Team code")).toBeNull();
     expect(sub("Site admin").getByRole("button", { name: "Rotate calendar key" })).toBeTruthy();
     expect(sub("Site admin").getByRole("switch", { name: "Suggest for Dee" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(sub("Site admin").getByRole("switch", { name: "Suggest for Dee" }));
     click("Save changes");
     let body = await sent();
     expect("password" in body).toBe(false);
-    expect(body.suggestCoaches).toEqual(["dee@a.com"]);
+    expect(body.suggestCoaches).toEqual([]);
     cleanup();
     calls = [];
 
@@ -714,10 +714,11 @@ describe("TeamWizard steps — the club admin and the site's owner", () => {
     expect(screen.queryByLabelText("Team code")).toBeNull();
     expect(screen.queryByRole("button", { name: "Rotate calendar key" })).toBeNull();
     expect(screen.queryByRole("switch", { name: /^Suggest/ })).toBeNull();
+    goTo("Team");
+    fill("Division", "K2 Central");
     click("Save changes");
     body = await sent();
-    expect(body.slug).toBe("u8-white");
-    for (const key of ["password", "suggestCoaches", "coachPin"]) expect(key in body, key).toBe(false);
+    expect(body).toEqual({ changedOnly: true, slug: "u8-white", division: "K2 Central" });
   });
 });
 
@@ -890,7 +891,7 @@ describe("TeamWizard steps — what is checked before saving, and what is said a
     expect((await sent()).season).toEqual({ startISO: "2027-01-01", endISO: "2027-12-31" });
   });
 
-  it("an edit says the team's season and sends it back as it was, whatever year it is", async () => {
+  it("an edit says the team's season and leaves it as it was, whatever year it is", async () => {
     const season = { startISO: `${YEAR - 2}-01-01`, endISO: `${YEAR - 2}-12-31` };
     teams = [{ ...U8, season }, ENV];
     await open();
@@ -898,30 +899,39 @@ describe("TeamWizard steps — what is checked before saving, and what is said a
     expect(step("Team").getByText(`Season: ${YEAR - 2}`)).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Season" })).toBeNull();
     click("Save changes");
-    expect((await sent()).season).toEqual(season);
+    // Not sent: the server leaves it as it is.
+    expect("season" in (await sent())).toBe(false);
     cleanup();
     calls = [];
-    // A team with none follows the calendar year, and is sent back with none.
+    // A team with none follows the calendar year, and is left with none.
     await open();
     editTeam(ENV.name);
     expect(step("Team").getByText("Season: follows the calendar year")).toBeTruthy();
     click("Save changes");
-    expect((await sent()).season).toBeNull();
+    expect("season" in (await sent())).toBe(false);
   });
 
-  it("up to six people on the staff: Add someone else goes at six, and more named than that are said not to be kept", async () => {
+  it("up to twenty people on the staff: Add someone else goes at twenty, and more named than that is said and refused before sending", async () => {
     await open();
     addTeam();
     fill("Team name", "Riverside U9");
     goTo("Coaches");
-    for (let n = 0; n < 6; n++) click("Add someone else");
+    for (let n = 0; n < 20; n++) click("Add someone else");
     expect(screen.queryByRole("button", { name: "Add someone else" })).toBeNull();
-    expect(step("Coaches").getByText("Up to 6 people. More coaches can sign in with the logins below.")).toBeTruthy();
+    expect(step("Coaches").getByText("Up to 20 people. More coaches can sign in with the logins below.")).toBeTruthy();
     const custom = step("Coaches").getAllByLabelText(/^Staff member \d+ name$/);
+    expect(custom).toHaveLength(20);
     custom.forEach((el, n) => fireEvent.change(el, { target: { value: `Helper ${n + 1}` } }));
-    expect(step("Coaches").queryByText("Only the first 6 people named here are kept.")).toBeNull();
+    const TOO_MANY = "A team can have at most 20 staff members. Take some off to save the team.";
+    expect(step("Coaches").queryByText(TOO_MANY)).toBeNull();
     fill("Head coach name", "Dee");
-    expect(step("Coaches").getByText("Only the first 6 people named here are kept.")).toBeTruthy();
+    expect(step("Coaches").getByText(TOO_MANY)).toBeTruthy();
+    // The server would refuse it: said here first, with the way back to the step.
+    goTo("Check and create");
+    click("Create team");
+    expect(screen.getByRole("alert").textContent).toBe("A team can have at most 20 staff members.");
+    expect(button("Go to Coaches")).toBeTruthy();
+    expect(calls).toEqual([]);
   });
 
   it("up to seven training days, and a day with no start time is said not to be kept and left out of the last step", async () => {

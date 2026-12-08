@@ -31,7 +31,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from "react";
 import { Plus, RefreshCw, X, Check, ExternalLink, ChevronLeft, ChevronRight, AlertTriangle } from "lucide-react";
 import { parsePlayerImport, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
-import { DEFAULT_FEATURES, FEATURE_LABELS, DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, STAFF_ROLES, seasonLabel, teamKits, sanitizeKit, SEASON_YEAR } from "@/lib/teamSetup";
+import { DEFAULT_FEATURES, FEATURE_LABELS, DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, STAFF_ROLES, STAFF_MAX, seasonLabel, teamKits, sanitizeKit, SEASON_YEAR } from "@/lib/teamSetup";
 import { KIT_COLOURS, searchClubs, clubEntry, clubName, clubCrest } from "@/lib/clubDirectory";
 import { clubCrestOrOurs } from "@/lib/clubs";
 import { MAX_COMPETITIONS, websiteLink, websiteLinkProblem, SEASON_NAME_MAX, GROUND_MAX, formatWords, squadiReady } from "@/lib/competitions";
@@ -56,9 +56,9 @@ const slugify = (name) => String(name || "").toLowerCase().trim().replace(/[^a-z
 // has to make one: two letters or numbers at least.
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
 export const NAME_MAKES_NO_ID = "Give the team a name with at least two letters or numbers (A to Z, 0 to 9) in it.";
-// What the server keeps (lib/teamSetup.js): the first six named staff, and
-// seven weekly training sessions, each with a start time.
-const STAFF_MAX = 6;
+// What the server keeps (lib/teamSetup.js): seven weekly training sessions,
+// each with a start time. A team has at most STAFF_MAX staff: the server
+// refuses a save of more, rather than keep some of them.
 const TRAINING_MAX = 7;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -163,7 +163,7 @@ function suggestCandidates(form) {
     const e = String(email || "").trim().toLowerCase();
     if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) && !out.some((c) => c.email === e)) out.push({ email: e, name: String(name || "").trim() });
   };
-  // Only the staff the server keeps (the first STAFF_MAX named) are coaches.
+  // The named staff are coaches (no more than STAFF_MAX: a save of more is refused).
   (form.staff || []).filter((s) => s.name.trim()).slice(0, STAFF_MAX).forEach((s) => add(s.email, s.name));
   String(form.coachEmails || "").split(",").forEach((e) => add(e));
   return out;
@@ -334,6 +334,92 @@ const formShape = (f) => JSON.stringify({
   squadi: f.squadi.map(({ note, ...r }) => idsAsText(r)),
   competitions: f.competitions.map(({ note, teams, ...c }) => ({ ...c, squadi: idsAsText(c.squadi) }))
 });
+
+// What a save of the form sends. `editSlug` is the team being edited (none
+// for a new team); `imported` is the player list read for a new team; and
+// `superAdmin` says whether the site's owner is saving: who may use Suggest
+// is theirs to send. The team code is never sent (the server makes one up for
+// a new team and leaves an edited team's as it is).
+function teamPayload(form, { editSlug = null, imported = null, superAdmin = false } = {}) {
+  // One filled row is sent as the single feed it always was; two filled
+  // rows as the labelled pair. A label on a lone row is not sent.
+  const rows = form.squadi.filter(rowFilled);
+  const linkOf = (r) => (r.link.trim() ? { link: r.link.trim() } : {});
+  const idsOf = ({ competitionId, divisionId, teamId }) => ({ competitionId, divisionId, teamId });
+  const squadi = rows.length === 2 ? rows.map((r) => ({ label: r.label.trim(), ...idsOf(r), ...linkOf(r) })) : rows.length === 1 ? { ...idsOf(rows[0]), ...linkOf(rows[0]) } : null;
+  // A row nobody filled in is not sent. A named row with no ids is: the
+  // competition is kept and synced once its ids are added.
+  const competitions = form.competitions
+    .filter((c) => c.name.trim() || hasSquadiIds(c.squadi) || c.dribl.url.trim() || c.link.trim())
+    .map((c) => ({
+      ...(c.id ? { id: c.id } : {}), name: c.name.trim(),
+      ...(hasSquadiIds(c.squadi) ? { squadi: c.squadi } : {}),
+      ...(c.dribl.url.trim() ? { dribl: { url: c.dribl.url.trim(), team: c.dribl.team.trim() } } : {}),
+      // A Majestri row has its team chosen by the time it is saved (submit checks).
+      ...(onMajestri(c) ? { majestri: { url: c.majestri.url, team: c.majestri.team.trim(), ...(c.majestri.teamId ? { teamId: c.majestri.teamId } : {}) } } : {}),
+      ...(c.scores && scoresSite(c) ? { scores: true } : {}),
+      ...linkOf(c),
+      ...(c.ground.trim() ? { ground: c.ground.trim() } : {}),
+      ...(c.format && c.formatOk ? { format: { playersOnField: c.format.playersOnField, hasGK: !!c.format.hasGK, periods: c.format.periods, gameLength: c.format.gameLength } } : {})
+    }));
+  // A new team's season is this year's; an edited team's goes back as it came.
+  const season = form.season;
+  // The training days the last step reads back: the first seven with a start time.
+  const training = form.training.slice(0, TRAINING_MAX).filter((t) => TIME_RE.test(t.time));
+  return {
+    // The club: the directory's key for one of its clubs, else the name as
+    // typed. Always sent, so emptying the box leaves the team without one.
+    club: clubValue(form.club),
+    name: form.name, ageGroup: form.ageGroup,
+    // On an edit the main league is always sent, so emptying its rows removes it.
+    coachEmails: form.coachEmails, ...(squadi ? { squadi } : editSlug ? { squadi: {} } : {}),
+    // Always sent, so emptying the name makes the season "Season" again.
+    seasonName: form.seasonName.trim(),
+    // On an edit the list is always sent, so removing a row removes it.
+    ...(editSlug || competitions.length ? { competitions } : {}),
+    division: form.division, whatsapp: form.whatsapp, season, features: form.features, parentsSee: form.parentsSee,
+    // Only coaches still on the team keep Suggest, and only the super admin says who has it.
+    ...(superAdmin ? { suggestCoaches: form.suggestCoaches.filter((e) => suggestCandidates(form).some((c) => c.email === e)) } : {}),
+    strip: form.strip, // always sent: "" leaves a team that has none without one
+    kit: sanitizeKit(form.kit), // the two kits' colours; always sent: {} is none chosen
+    staff: form.staff.filter((s) => s.name.trim()).map(({ role, name, mobile, email }) => ({ role, name, mobile, email })),
+    // The logo only when a new one was chosen (or it was removed); its size
+    // and website whenever the form knows the logo they go with.
+    ...(form.logoState === "changed" ? { logo: form.logo, logoFill: form.logoFill, logoSite: form.logoSite }
+      : form.logoState === "ready" ? { logoFill: form.logoFill, logoSite: form.logoSite } : {}),
+    ...(!editSlug && imported?.players.length ? { players: imported.players } : {}),
+    ...(!editSlug && training.length ? { training: training.map((t) => ({ ...t, weekday: Number(t.weekday) })) } : {}),
+    ...(editSlug ? { slug: editSlug } : {})
+  };
+}
+
+// What saving an edit sends: the slug, `changedOnly` (the server refuses an
+// edit from a page that still sends the whole form), and only what the form
+// has changed since it opened (`opened`), each part of what a save sends
+// against the same part for the form as it opened. A setting changed elsewhere while the form
+// was open, or since the team list loaded (a coach's Team settings, say), is
+// then left as it is, not put back with the rest of the form as it was. A new
+// logo goes with its size and website.
+function editPayload(form, opened, editSlug, { superAdmin = false } = {}) {
+  const now = teamPayload(form, { editSlug, superAdmin });
+  // The team's own logo arrives after the form opens; its size and website
+  // were in the form from the start.
+  const was = teamPayload({ ...opened, logoState: opened.logoState === "loading" ? "ready" : opened.logoState }, { editSlug, superAdmin });
+  // Who may use Suggest is set only here. It is compared with the list as it
+  // was saved, so a coach no longer on the team is taken off it by any save.
+  if ("suggestCoaches" in was) was.suggestCoaches = opened.suggestCoaches;
+  const sent = { slug: editSlug, changedOnly: true };
+  for (const [key, value] of Object.entries(now)) {
+    if (JSON.stringify(value) !== JSON.stringify(was[key])) sent[key] = value;
+  }
+  if ("logo" in sent) { sent.logoFill = now.logoFill; sent.logoSite = now.logoSite; }
+  // What parents see and the features go switch by switch: only those
+  // switched here, so one a coach has switched since stays as they left it.
+  for (const key of ["parentsSee", "features"]) {
+    if (key in sent) sent[key] = Object.fromEntries(Object.entries(now[key]).filter(([k, v]) => was[key]?.[k] !== v));
+  }
+  return sent;
+}
 const STILL_SAVING_MS = 20_000;
 export const DRIBL_BY_HAND = "The link is kept. To sync this draw, its fixtures request can still be pasted by hand under Enter by hand.";
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -675,25 +761,39 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
   const feedUrl = (t) => `${window.location.origin}/api/calendar?key=${t.calendarKey}`;
 
   // The open form as it was when it opened (formShape), so leaving it with
-  // changes in it can ask first.
+  // changes in it can ask first; and the form itself, so saving an edit sends
+  // only what has been changed in it (editPayload).
   const asOpened = useRef("");
+  const opened = useRef(null);
+  // What the open form found of the team's own logo: "none" (it has none, or
+  // the form is for a new team), "loading", "ready" (shown) or "unknown" (it
+  // couldn't be shown). See onLogo.
+  const foundLogo = useRef("none");
   // Each opening draws the form afresh (it keys the form), even for the team
   // already open, so nothing on its way to the form as it was reaches it.
   const [opens, setOpens] = useState(0);
-  const showForm = (f) => {
-    asOpened.current = formShape(f); setOpens((n) => n + 1); setForm(f);
+  // `stored`: the form as the team is stored, where the form shows something
+  // another way (a team saved as U12+ shows U12): an edit sends what differs
+  // from it, so saving the form saves it as shown.
+  const showForm = (f, stored = f) => {
+    asOpened.current = formShape(f); opened.current = stored; setOpens((n) => n + 1); setForm(f);
     setStepKey("team"); setCreated(null); setSaved(""); fail("");
   };
   const openCreate = () => {
-    setEditSlug(null);
+    setEditSlug(null); foundLogo.current = "none";
     showForm({
       ...BLANK, squadi: [squadiRow()], season: newSeason(), features: { ...DEFAULT_FEATURES }, suggestCoaches: [], parentsSee: { ...DEFAULT_PARENTS_SEE },
       training: [], competitions: [], staff: BLANK.staff.map((s) => ({ ...s }))
     });
   };
+  // A team whose settings couldn't be read when the list loaded (readFailed)
+  // isn't opened: its form would show every one of them empty, and saving it
+  // would put the empties in their place. Its row says so (Try again).
   const openEdit = (t) => {
+    if (t.readFailed) return;
     setEditSlug(t.slug);
-    showForm({
+    foundLogo.current = t.hasLogo ? "loading" : "none";
+    const f = {
       // A team with no age group (one set in the environment, whose document
       // has none either) shows none chosen, and is saved without one.
       // Its club in words; none for a team set up before clubs were asked
@@ -711,7 +811,8 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
       logo: "", logoFill: t.logoFill || 1, logoSite: t.logoSite || "", logoState: t.hasLogo ? "loading" : "none",
       staff: staffForEdit(t.staff),
       matchFormat: t.matchFormat || null
-    });
+    };
+    showForm(f, { ...f, ageGroup: t.ageGroup || "" });
   };
 
   // Opening another team's form, starting this one again, closing it or
@@ -776,14 +877,29 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
         const j = await r.json().catch(() => ({}));
         if (r.ok && typeof j.logo === "string") logo = j.logo;
       } catch {}
-      if (live) setForm((f) => (f && f.logoState === "loading" ? { ...f, logo, logoState: logo ? "ready" : "unknown" } : f));
+      if (live) {
+        foundLogo.current = logo ? "ready" : "unknown";
+        setForm((f) => (f && f.logoState === "loading" ? { ...f, logo, logoState: foundLogo.current } : f));
+      }
     })();
     return () => { live = false; };
   }, [editSlug, form?.logoState]);
-  const onLogo = (v) => setForm((f) => (!f ? f : {
-    ...f, logo: v.logo, logoFill: v.fill, logoSite: v.site,
-    logoState: v.logo !== f.logo || f.logoState === "changed" ? "changed" : f.logoState
-  }));
+  // A logo chosen in the picker is a change, and so is taking away the team's
+  // own logo the form showed. Back to no logo when the form showed none (the
+  // team has none, or its own couldn't be shown), the logo is as the form
+  // found it: nothing about it is saved, and the logo the team has, or one
+  // set since in Team settings, stays.
+  const onLogo = (v) => setForm((f) => {
+    if (!f) return f;
+    if (!v.logo && foundLogo.current !== "ready") {
+      const o = opened.current || {};
+      return { ...f, logo: "", logoFill: o.logoFill ?? 1, logoSite: o.logoSite ?? "", logoState: foundLogo.current };
+    }
+    return {
+      ...f, logo: v.logo, logoFill: v.fill, logoSite: v.site,
+      logoState: v.logo !== f.logo || f.logoState === "changed" ? "changed" : f.logoState
+    };
+  });
 
   const onCsvFile = (e) => {
     const file = e.target.files?.[0];
@@ -923,13 +1039,14 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
     // What the server would refuse, said here first with the step it is on.
     if (!form.name.trim()) { fail("Give the team a name.", "team"); return; }
     if (!editSlug && !nameOk) { fail(NAME_MAKES_NO_ID, "team"); return; }
+    if (form.staff.filter((s) => s.name.trim()).length > STAFF_MAX) { fail(`A team can have at most ${STAFF_MAX} staff members.`, "coaches"); return; }
     // A link still being read has filled nothing in yet: saving now would keep
     // the link and none of what it is about to find.
     if ([...form.squadi, ...form.competitions].some((r) => r.note?.kind === "busy")) { fail(LINK_BEING_READ, "fixtures"); return; }
     // Likewise a new logo still on its way: saving now would leave it out.
     if (logoBusy) { fail(LOGO_BEING_READY, "extras"); return; }
-    // One filled row is sent as the single feed it always was; two filled
-    // rows as the labelled pair. A label on a lone row is not sent.
+    // Two filled rows are sent as the labelled pair (teamPayload): each needs
+    // a label, and a different one.
     const rows = form.squadi.filter(rowFilled);
     if (rows.length === 2) {
       const labels = rows.map((r) => r.label.trim());
@@ -961,53 +1078,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
     const noTeam = form.competitions.find((c) => onMajestri(c) && !c.majestri.team.trim() && !c.majestri.teamId);
     if (noTeam) { fail(`Choose your team for ${compName(noTeam)} in its team box.`, "fixtures"); return; }
     setBusy(true); setSaving(true); fail(""); setErr("");
-    const linkOf = (r) => (r.link.trim() ? { link: r.link.trim() } : {});
-    const idsOf = ({ competitionId, divisionId, teamId }) => ({ competitionId, divisionId, teamId });
-    const squadi = rows.length === 2 ? rows.map((r) => ({ label: r.label.trim(), ...idsOf(r), ...linkOf(r) })) : rows.length === 1 ? { ...idsOf(rows[0]), ...linkOf(rows[0]) } : null;
-    // A row nobody filled in is not sent. A named row with no ids is: the
-    // competition is kept and synced once its ids are added.
-    const competitions = form.competitions
-      .filter((c) => c.name.trim() || hasSquadiIds(c.squadi) || c.dribl.url.trim() || c.link.trim())
-      .map((c) => ({
-        ...(c.id ? { id: c.id } : {}), name: c.name.trim(),
-        ...(hasSquadiIds(c.squadi) ? { squadi: c.squadi } : {}),
-        ...(c.dribl.url.trim() ? { dribl: { url: c.dribl.url.trim(), team: c.dribl.team.trim() } } : {}),
-        // A Majestri row always has its team chosen by now (checked above).
-        ...(onMajestri(c) ? { majestri: { url: c.majestri.url, team: c.majestri.team.trim(), ...(c.majestri.teamId ? { teamId: c.majestri.teamId } : {}) } } : {}),
-        ...(c.scores && scoresSite(c) ? { scores: true } : {}),
-        ...linkOf(c),
-        ...(c.ground.trim() ? { ground: c.ground.trim() } : {}),
-        ...(c.format && c.formatOk ? { format: { playersOnField: c.format.playersOnField, hasGK: !!c.format.hasGK, periods: c.format.periods, gameLength: c.format.gameLength } } : {})
-      }));
-    // A new team's season is this year's; an edited team's goes back as it came.
-    const season = form.season;
-    const staff = form.staff.filter((s) => s.name.trim()).map(({ role, name, mobile, email }) => ({ role, name, mobile, email }));
-    const payload = {
-      // The club: the directory's key for one of its clubs, else the name as
-      // typed. Always sent, so emptying the box leaves the team without one.
-      club: clubValue(form.club),
-      name: form.name, ageGroup: form.ageGroup,
-      // On an edit the main league is always sent, so emptying its rows removes it.
-      coachEmails: form.coachEmails, ...(squadi ? { squadi } : editSlug ? { squadi: {} } : {}),
-      // Always sent, so emptying the name makes the season "Season" again.
-      seasonName: form.seasonName.trim(),
-      // On an edit the list is always sent, so removing a row removes it.
-      ...(editSlug || competitions.length ? { competitions } : {}),
-      division: form.division, whatsapp: form.whatsapp, season, features: form.features, parentsSee: form.parentsSee,
-      // Only coaches still on the team keep Suggest, and only the super admin says who has it.
-      ...(superAdmin ? { suggestCoaches: form.suggestCoaches.filter((e) => suggestCandidates(form).some((c) => c.email === e)) } : {}),
-      strip: form.strip, // always sent: "" leaves a team that has none without one
-      kit: sanitizeKit(form.kit), // the two kits' colours; always sent: {} is none chosen
-      staff,
-      // The logo only when a new one was chosen (or it was removed); its size
-      // and website whenever the form knows the logo they go with.
-      ...(form.logoState === "changed" ? { logo: form.logo, logoFill: form.logoFill, logoSite: form.logoSite }
-        : form.logoState === "ready" ? { logoFill: form.logoFill, logoSite: form.logoSite } : {}),
-      ...(!editSlug && imported.players.length ? { players: imported.players } : {}),
-      // The training days the last step read back: the first seven with a start time.
-      ...(!editSlug && trainingKept.length ? { training: trainingKept.map((t) => ({ ...t, weekday: Number(t.weekday) })) } : {}),
-      ...(editSlug ? { slug: editSlug } : {})
-    };
+    const payload = editSlug ? editPayload(form, opened.current, editSlug, { superAdmin }) : teamPayload(form, { imported, superAdmin });
     try {
       const r = await teamsRequest({
         method: editSlug ? "PATCH" : "POST",
@@ -1165,7 +1236,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                 <div className="adm-team-acts">
                   <button disabled={busy} className="adm-btn sm" aria-label={`Open ${t.name}`}
                     onClick={() => { if (mayLeaveForm(`open ${t.name}`)) openDashboard(t); }}>Open</button>
-                  <button disabled={busy} className="adm-btn soft sm" aria-label={`Edit ${t.name}`}
+                  <button disabled={busy || !!t.readFailed} className="adm-btn soft sm" aria-label={`Edit ${t.name}`}
                     onClick={() => { if (mayLeaveForm(t.slug === editSlug ? "start again from what is saved" : `edit ${t.name}`)) openEdit(t); }}>Edit</button>
                   {superAdmin && t.calendarKey && (
                     <button className="adm-btn soft sm" aria-label={`Copy the calendar link for ${t.name}`}
@@ -1175,6 +1246,12 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                     <button disabled={busy} className="adm-btn danger sm" aria-label={`Remove ${t.name}`} onClick={() => remove(t)}>Remove</button>
                   )}
                 </div>
+                {t.readFailed && (
+                  <div className="adm-msg warn" role="status" style={{ marginTop: 8 }}>
+                    Couldn't load this team's settings, so it can't be edited just now.{" "}
+                    <button className="adm-link" aria-label={`Load the settings of ${t.name} again`} onClick={() => { setErr(""); load(); }}>Try again</button>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -1294,7 +1371,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
               );
             })}
             {form.staff.filter((s) => s.name.trim()).length > STAFF_MAX && (
-              <div className="adm-note warn-text">{`Only the first ${STAFF_MAX} people named here are kept.`}</div>
+              <div className="adm-note warn-text">{`A team can have at most ${STAFF_MAX} staff members. Take some off to save the team.`}</div>
             )}
             {form.staff.filter((s) => s.name.trim() || s.custom).length < STAFF_MAX ? (
               <button type="button" className="adm-btn soft sm" style={{ marginTop: 8 }}

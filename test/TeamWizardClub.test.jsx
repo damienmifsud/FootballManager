@@ -200,7 +200,10 @@ describe("TeamWizard club — a new team's name is suggested until the admin typ
     fireEvent.change(screen.getByLabelText("Division"), { target: { value: "FQA2" } });
     expect(nameBox().value).toBe(U8.name);
     click("Save changes");
-    expect(await sent()).toMatchObject({ slug: "u8-white", name: U8.name, club: "brisbane-city" });
+    // An edit sends only what was changed: the name, unchanged, isn't sent.
+    const body = await sent();
+    expect(body).toMatchObject({ slug: "u8-white", changedOnly: true, club: "brisbane-city", ageGroup: "U10", division: "FQA2" });
+    expect(body).not.toHaveProperty("name");
   });
 });
 
@@ -355,7 +358,10 @@ describe("TeamWizard club — the Team logo part of Extras", () => {
     // Removed here, the part stays so the change can be seen and undone by choosing another.
     expect(subs()).toContain("Team logo");
     click("Save changes");
-    expect(await sent()).toMatchObject({ slug: "own-u10", logo: "", club: "brisbane-city" });
+    // The club, unchanged, isn't sent: the team keeps the club it has.
+    const body = await sent();
+    expect(body).toMatchObject({ slug: "own-u10", changedOnly: true, logo: "" });
+    expect(body).not.toHaveProperty("club");
   });
 
   it("stays for an edited team with no club, as it always was", async () => {
@@ -399,7 +405,7 @@ describe("TeamWizard club — what is sent, and what the last check reads back",
     expect(checked("Team")).toBe("Riverside U9 · U8Club: Valley WanderersSeason 2027");
   });
 
-  it("editing loads the club and colours from the team list and sends them back as they are", async () => {
+  it("editing loads the club and colours from the team list, and a colour changed sends the colours, not the club", async () => {
     await open();
     editTeam(CITY.name);
     expect(clubBox().value).toBe("Brisbane City FC");
@@ -410,7 +416,8 @@ describe("TeamWizard club — what is sent, and what the last check reads back",
     click("Save changes");
     const body = await sent();
     expect(calls[0].method).toBe("PATCH");
-    expect(body).toMatchObject({ slug: "city-u10", name: CITY.name, club: "brisbane-city", kit: { home: "white", away: "navy" }, strip: "Red" });
+    // Only what was changed is sent: the club, name and strip are left as they are.
+    expect(body).toEqual({ slug: "city-u10", changedOnly: true, kit: { home: "white", away: "navy" } });
   });
 
   it("a team set up before clubs were asked for opens with none, and saving changes nothing about it", async () => {
@@ -426,7 +433,8 @@ describe("TeamWizard club — what is sent, and what the last check reads back",
     goTo("Extras");
     expect(usual()).toEqual(["Home kit (red)", "Away kit (blue)"]);
     click("Save changes");
-    expect(await sent()).toMatchObject({ slug: "u8-white", name: OLD.name, club: "", kit: {}, strip: "Red" });
+    // Nothing was changed, so nothing is sent but the team and that it's an edit.
+    expect(await sent()).toEqual({ slug: "u8-white", changedOnly: true });
   });
 });
 

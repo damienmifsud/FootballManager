@@ -260,6 +260,62 @@ describe("account mode (AUTH_SECRET set)", () => {
       expect(setData.mock.calls[0][1]).toEqual(doc);
     });
 
+    it("keeps the team's settings and details changed since the coach's page loaded, taking only what the page changes", async () => {
+      signedIn({ email: "coach@a.com", role: "coach" });
+      setData.mockResolvedValue();
+      // What is stored now: since the coach's page loaded, another coach added
+      // an assistant to the staff and changed what parents see.
+      const team = {
+        name: "A", whatsapp: "https://chat.whatsapp.com/old",
+        staff: [{ role: "Head coach", name: "Byron" }, { role: "Assistant coach", name: "Sam" }],
+        parentsSee: { planBeforeKickoff: true }
+      };
+      getData.mockResolvedValue({ team, fixtures: [{ id: "f1", round: 1 }] });
+      const { POST } = await loadRoute({ authOn: true });
+      // What the page posts: the team as it loaded, with a new WhatsApp link,
+      // and the list of what that changes.
+      const body = {
+        team: { name: "A", whatsapp: "https://chat.whatsapp.com/new", staff: [{ role: "Head coach", name: "Byron" }], parentsSee: {} },
+        fixtures: [{ id: "f1", round: 1 }],
+        teamChanged: ["whatsapp"]
+      };
+      expect((await POST(fakeRequest({ body }))).status).toBe(200);
+      const saved = setData.mock.calls[0][1];
+      expect(saved).toEqual({ team: { ...team, whatsapp: "https://chat.whatsapp.com/new" }, fixtures: [{ id: "f1", round: 1 }] });
+      expect("teamChanged" in saved).toBe(false); // the list is not stored
+      expect(body.teamChanged).toEqual(["whatsapp"]); // the request body is not mutated
+      // A page loaded before pages sent the list: its details go in as they
+      // always did, but what parents see stays as stored.
+      setData.mockClear();
+      const { teamChanged, ...old } = body;
+      expect((await POST(fakeRequest({ body: old }))).status).toBe(200);
+      expect(setData.mock.calls[0][1].team).toEqual({ ...old.team, parentsSee: { planBeforeKickoff: true } });
+    });
+
+    it("keeps the team's knowledge added since the coach's page loaded when that page saves a score", async () => {
+      signedIn({ email: "coach@a.com", role: "coach" });
+      setData.mockResolvedValue();
+      // Since the coach's page loaded (holding the by-laws), another coach
+      // added the ground map in Team settings.
+      const knowledge = [{ id: "k1", name: "Club by-laws" }, { id: "k2", name: "Ground map" }];
+      getData.mockResolvedValue({ team: { name: "A" }, fixtures: [{ id: "f1", round: 1 }], knowledge });
+      const { POST } = await loadRoute({ authOn: true });
+      const body = {
+        team: { name: "A" }, fixtures: [{ id: "f1", round: 1, us: 2, them: 1 }], knowledge: [knowledge[0]],
+        docChanged: ["fixtures"], teamChanged: []
+      };
+      expect((await POST(fakeRequest({ body }))).status).toBe(200);
+      const saved = setData.mock.calls[0][1];
+      expect(saved).toEqual({ team: { name: "A" }, fixtures: [{ id: "f1", round: 1, us: 2, them: 1 }], knowledge });
+      expect(body.docChanged).toEqual(["fixtures"]); // the request body is not mutated
+      // The page's own paste goes in as sent.
+      setData.mockClear();
+      const pasted = { ...body, knowledge: [knowledge[0], { id: "k3", name: "Kit list" }], docChanged: ["knowledge"] };
+      expect((await POST(fakeRequest({ body: pasted }))).status).toBe(200);
+      expect(setData.mock.calls[0][1].knowledge).toEqual(pasted.knowledge);
+      expect("docChanged" in setData.mock.calls[0][1]).toBe(false);
+    });
+
     it("403s a coach-parent acting as the parent (the worn hat decides)", async () => {
       coachParentSignedIn();
       getData.mockResolvedValue(null);
