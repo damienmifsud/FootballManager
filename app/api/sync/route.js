@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { getData, getMeta } from "@/lib/store";
 import { fetchSquadi } from "@/lib/squadiSync";
 import { applyDraws } from "@/lib/applyDraws";
@@ -7,8 +7,10 @@ import { fetchMajestri } from "@/lib/majestriDraw";
 import { getTeams } from "@/lib/teams";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { cronAuthorized } from "@/lib/cronAuth";
+import { inboxSetting, ensureSubscription, sweep } from "@/lib/planInbox";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300; // a plan sent by email is read after the sync is answered
 const STALE_MS = 15 * 60 * 1000; // sync-on-visit throttle
 
 
@@ -74,6 +76,13 @@ export async function GET(req) {
       } catch (e) {
         results.push({ team: team.slug, ok: false, error: String(e?.message || e) });
       }
+    }
+    // The same job looks for session plans sent by email (lib/planInbox.js)
+    // and keeps Microsoft telling the site when one arrives, once this has
+    // been answered: reading a plan can take a couple of minutes.
+    if (inboxSetting().on) {
+      const inbox = async () => { try { await ensureSubscription(); await sweep(); } catch (e) { console.warn(`[plan-inbox] ${e?.message || e}`); } };
+      try { after(inbox); } catch { await inbox(); }
     }
     return NextResponse.json({ ok: true, results });
   }

@@ -13,7 +13,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "@/lib/pageView";
 import { cropStyle, sanitizePlan } from "@/lib/sessionPlan";
-import { asWritten, planStrings, weekOfLabel, snapBox } from "@/lib/sessionPlanCheck";
+import { asWritten, planStrings, weekOfLabel, snapBox, pageWords } from "@/lib/sessionPlanCheck";
 
 export const PDF_MAX_BYTES = 3.5 * 1024 * 1024;
 
@@ -25,11 +25,7 @@ export async function pagesTextOf(file, loadPdf) {
   const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
   const out = [];
   for (let n = 1; n <= pdf.numPages; n++) {
-    const items = ((await (await pdf.getPage(n)).getTextContent()).items || []).filter((i) => typeof i?.str === "string");
-    const own = items.map((i) => i.str).join(" ");
-    const at = (i) => [Math.round((i.transform?.[5] || 0) / 3), i.transform?.[4] || 0];
-    const sorted = [...items].sort((a, b) => { const [ay, ax] = at(a), [by, bx] = at(b); return by - ay || ax - bx; }).map((i) => i.str).join(" ");
-    out.push(own === sorted ? own : own + "\f" + sorted);
+    out.push(pageWords((await (await pdf.getPage(n)).getTextContent()).items));
   }
   return out;
 }

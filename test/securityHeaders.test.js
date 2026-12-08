@@ -52,6 +52,10 @@ describe("Strict-Transport-Security", () => {
   it("leaves the rest of next.config.js as it was", async () => {
     const { headers, ...rest } = await config();
     expect(typeof headers).toBe("function");
-    expect(rest).toEqual({ reactStrictMode: true, htmlLimitedBots: /.*/ });
+    // pdf.js, for a plan sent by email (lib/pdfText.js), is left in node_modules.
+    const { serverExternalPackages, outputFileTracingIncludes, ...others } = rest;
+    expect(serverExternalPackages).toEqual(["pdfjs-dist"]);
+    expect(Object.keys(outputFileTracingIncludes)).toEqual(["/api/session-plan/inbox", "/api/session-plan/inbox/notify", "/api/sync"]);
+    expect(others).toEqual({ reactStrictMode: true, htmlLimitedBots: /.*/ });
   });
 });

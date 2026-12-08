@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { sanitizePlan, isClubPlan, focusOf } from "@/lib/sessionPlan";
 import { ensurePdfjs } from "@/lib/pdfjs";
 import { pagesOf, sendPlan, knownPlan } from "@/components/SessionPlan";
+import PlanInbox from "@/components/PlanInbox";
 import { readPlanFromPdf, PlanCheck, checkedPlan } from "@/components/SessionPlanRead";
 
 const weekOf = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }); };
@@ -124,6 +125,7 @@ export default function ClubPlans() {
     <>
       {err && <div className="adm-msg err" role="alert">{err}</div>}
       {said && <div className="adm-msg ok" role="status">{said}</div>}
+      <PlanInbox onAdded={load} />
       <section className="adm-card" aria-labelledby="adm-plans">
         <h2 className="adm-label" id="adm-plans">The club's session plans</h2>
         <div className="adm-note">Coaches on a team with Session plans switched on can use these on a training. They cannot change or delete them. Hide a plan to take it away from coaches without deleting it.</div>
