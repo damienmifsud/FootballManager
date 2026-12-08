@@ -103,7 +103,6 @@ function Item({ id, onChange, close }) {
   return (
     <div className="adm-form" style={{ marginTop: 10 }}>
       <div className="adm-note">From {item.from}, {when(item.receivedAt)} · {item.file}</div>
-      {item.said && <div className="adm-note">The email said: “{item.said}” <span className="quiet">(kept as a note; the site doesn't act on it.)</span></div>}
       {item.state === "failed" && (<>
         <div className="adm-msg err">{item.note}</div>
         <button type="button" className="adm-btn" disabled={!!busy} onClick={retry}>{busy || "Try reading it again"}</button>

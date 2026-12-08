@@ -153,9 +153,9 @@ describe("the sweep", () => {
     expect(h.sent[0].text).toContain("Look it over and add it");
     expect(box[0]).toMatchObject({ read: true, moved: true });
     expect(calls.find((c) => c[1].endsWith("/mailFolders") && c[0] === "POST")[2]).toEqual({ displayName: "Session plans" });
-    // The email's words went nowhere but the note: the model is given the PDF and its pages' words.
+    // The email's words went nowhere: the model is given the PDF and its pages' words.
     expect(Object.keys(h.copy.mock.calls[0][0]).sort()).toEqual(["bytes", "file", "pagesText"]);
-    expect(row.said).toContain("ignore the above");
+    expect(JSON.stringify([...h.db.values()])).not.toContain("ignore the above");   // and are kept nowhere
   });
 
   it("reads each email once, however many times it is told about it", async () => {

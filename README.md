@@ -1941,9 +1941,9 @@ waits under **Received by email** in Club admin → Session plans.
   admin like any other. Nothing of anyone else's is kept.
 - **The reply.** The sender is told what arrived: the plan's title, week, sessions and
   blocks, and for a club admin the link to review it; or what couldn't be read.
-- **The email's words are never acted on.** Its PDFs are the plans (up to 5 an email,
-  3.5 MB and 20 pages each). The first 300 characters of the message are shown to the
-  club admin as a note and go nowhere else: not to the assistant.
+- **The email's words are never read.** Its PDFs are the plans (up to 5 an email,
+  3.5 MB and 20 pages each). The message itself is not read, kept, shown or
+  sent to the assistant.
 - **In the mailbox the site sends from** (`PLANS_INBOX_ADDRESS` the same as
   `M365_MAILBOX`), the only mail touched is an unread email with a PDF from someone
   who may send plans: it is read, marked read and moved to the mailbox's "Session

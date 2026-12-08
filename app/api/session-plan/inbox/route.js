@@ -32,7 +32,9 @@ export async function GET(req) {
   }
   const g = await planManager(req);
   if (g.refused) return g.refused;
-  const list = await getPlanInbox();
+  // An email's words are not kept or shown (an item from before that was so
+  // may still hold some: they are left off).
+  const list = (await getPlanInbox()).map(({ said, ...row }) => row);
   const id = q.get("id");
   if (id) {
     const row = ITEM_ID.test(id) ? list.find((r) => r.id === id) : null;
