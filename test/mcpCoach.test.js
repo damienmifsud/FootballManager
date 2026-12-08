@@ -144,7 +144,7 @@ describe("who sees the coach tools", () => {
 describe("rate_player", () => {
   it("reads back from and to, then saves only that with the code", async () => {
     const h = await setup();
-    await twoStep(h, "rate_player", { player: "Sam S.", ratings: { gk: 4, mid: 3 } }, "Sam S. (player:p1): GK 2 to 4; MID not rated to 3.");
+    await twoStep(h, "rate_player", { player: "Sam S.", ratings: { gk: 4, mid: 3 } }, "Sam S. (player:p1): GK rating from 2 to 4; MID rating from none to 3.");
     const p = (await h.doc()).players.find((x) => x.id === "p1");
     expect(p.coach).toEqual({ ratings: { GK: 4, DEF: 3, MID: 3, FWD: null }, note: "Quick" });
     // Replies are untouched.
@@ -163,7 +163,7 @@ describe("rate_player", () => {
     const r = await h.call("rate_player", { player: "Sam S.", ratings: { gk: 5 }, confirm: codeIn(first.text) });
     expect(r.isError).toBe(true);
     expect(r.text).toContain("That code doesn't match");
-    expect(r.text).toContain("GK 2 to 5");
+    expect(r.text).toContain("GK rating from 2 to 5");
     expect((await h.doc()).players[0].coach.ratings.GK).toBe(2);
   });
   it("a code from before another coach changed it saves nothing", async () => {
@@ -174,18 +174,18 @@ describe("rate_player", () => {
     await h.store.setData("u8", d);
     const r = await h.call("rate_player", { player: "Sam S.", ratings: { gk: 4 }, confirm: codeIn(first.text) });
     expect(r.isError).toBe(true);
-    expect(r.text).toContain("GK 1 to 4");
+    expect(r.text).toContain("GK rating from 1 to 4");
     expect((await h.doc()).players[0].coach.ratings.GK).toBe(1);
   });
   it("the note: changed and cleared", async () => {
     const h = await setup();
-    await twoStep(h, "rate_player", { player: "player:p1", note: "", clear: ["gk"] }, "GK 2 to not rated; note cleared");
+    await twoStep(h, "rate_player", { player: "player:p1", note: "", clear: ["gk"] }, "GK rating from 2 to none; note cleared");
     expect((await h.doc()).players[0].coach).toEqual({ ratings: { GK: null, DEF: 3, MID: null, FWD: null }, note: "" });
   });
   it("nothing to change says so", async () => {
     const h = await setup();
     const r = await h.call("rate_player", { player: "Sam S.", ratings: { gk: 2 } });
-    expect(r.text).toContain("Nothing to save");
+    expect(r.text).toBe("Sam S. (player:p1) already has GK 2. Nothing to save.");
   });
   it("the audit log records the change", async () => {
     const h = await setup();

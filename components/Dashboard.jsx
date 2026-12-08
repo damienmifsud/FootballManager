@@ -31,7 +31,7 @@ import { seasonICS } from "@/lib/ics";
 // Competitions (a team's draws beyond its season): labels, list order and
 // what counts toward the season. On a line of its own so the long import
 // above is not a meeting point for every change to this file.
-import { competitionOf, countsForSeason, roundLabel, hasSeveralDraws, byKickOff, competitionSquad, inSquad, playersFor, nextFixtureFor, squadSaveNote, SQUAD_NEEDS_SOMEONE, SQUAD_STILL_SAVING } from "@/lib/dashboardData";
+import { competitionOf, countsForSeason, inSeason, roundLabel, hasSeveralDraws, byKickOff, competitionSquad, inSquad, playersFor, nextFixtureFor, squadSaveNote, SQUAD_NEEDS_SOMEONE, SQUAD_STILL_SAVING } from "@/lib/dashboardData";
 import { fieldOf, sharedGround, roundShort } from "@/lib/dashboardData";
 import { roundNameText, roundTag } from "@/lib/rounds";
 import {
@@ -2945,9 +2945,10 @@ const barPx = (g) => Math.min(66, Math.max(4, g * 9));
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function StatsTab({ data, stats, openMatch, openPlayer }) {
-  // Played fixtures in date order — the same set computeStats counts (so no carnival games).
+  // Played fixtures in date order — the same set computeStats counts (so no
+  // carnival games, and none outside the season's dates).
   const rounds = useMemo(() => data.fixtures
-    .filter(f => f.status === "played" && f.us != null && f.them != null && countsForSeason(data, f))
+    .filter(f => f.status === "played" && f.us != null && f.them != null && countsForSeason(data, f) && inSeason(data, f))
     .sort((a, b) => a.dateISO.localeCompare(b.dateISO)), [data]);
   const diff = stats.gf - stats.ga;
   const scorers = stats.scorers.filter(p => p.goals > 0);

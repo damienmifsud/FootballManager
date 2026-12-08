@@ -617,15 +617,11 @@ describe("duties, as the site's duty pickers allow them", () => {
     expect((await coach.store.getData("u8")).fixtures.find((f) => f.id === "f1").fruit).toBe("p3");
   });
 
-  it("won't let a coach 'hand back' another family's duty; clearing it is asked for as such", async () => {
+  it("a coach with no child on the team hands back any family's duty", async () => {
     const doc = U8();
     doc.fixtures = doc.fixtures.map((f) => (f.id === "f1" ? { ...f, fruit: "p2" } : f));
     const { call, store } = await setup({ email: "coach@example.com", docs: { u8: doc } });
-    const r = await call("set_duty", { event: "Saturday", duty: "fruit", action: "hand_back" });
-    expect(r.isError).toBe(true);
-    expect(r.text).toContain("is Mia T.'s family's, not yours. To empty it anyway, a coach uses action clear.");
-    expect((await store.getData("u8")).fixtures.find((f) => f.id === "f1").fruit).toBe("p2");
-    await readBackThenSave({ call, store }, "set_duty", { event: "Saturday", duty: "fruit", action: "clear" }, "game:f1");
+    await readBackThenSave({ call, store }, "set_duty", { event: "Saturday", duty: "fruit", action: "hand_back" }, "game:f1");
     expect((await store.getData("u8")).fixtures.find((f) => f.id === "f1").fruit).toBe("");
   });
 });
@@ -906,7 +902,8 @@ describe("duties by the words people use", () => {
     const { call, store } = h;
     expect((await readBackThenSave(h, "set_availability", { replies: [{ player: "Tom Ng", event: "Saturday", status: "out", reason: "Sick" }] }, "game:f1")).text).toBe("Tom Ng: out (Sick) for Round 9 vs Rovers, Sat 12 Dec 8:30am.");
     expect((await readBackThenSave(h, "set_duty", { action: "assign", duty: "fruit", event: "Saturday", player: "Tom Ng" }, "game:f1")).text).toBe("Fruit for Sat 12 Dec vs Rovers 8:30am is now Tom Ng's family.");
-    expect((await call("set_duty", { action: "hand_back", duty: "fruit", event: "Saturday" })).text).toBe("Fruit for Sat 12 Dec vs Rovers 8:30am is Tom Ng's family's, not yours. To empty it anyway, a coach uses action clear.");
+    // A coach who is also a parent here, naming nobody, may mean their own: asked.
+    expect((await call("set_duty", { action: "hand_back", duty: "fruit", event: "Saturday" })).text).toBe("Fruit for Sat 12 Dec vs Rovers 8:30am is Tom Ng's family's, not yours. To hand it back for them, name Tom Ng as the player.");
     expect((await readBackThenSave(h, "set_duty", { action: "assign", duty: "gk", event: "Saturday", player: "Tom Nguyen" }, "game:f1")).text).toBe("In goal for Sat 12 Dec vs Rovers 8:30am is now Tom Nguyen. The planner's first keeper is set to match.");
     expect(await duties(store)).toEqual(["f1.fruit=p7", "f1.gk=p6"]);
   });

@@ -272,3 +272,76 @@ describe("saving alongside the site", () => {
     expect((await fx(h, "f1")).availability).toEqual({ p1: { status: "in" }, p2: { status: "out" } });
   });
 });
+
+describe("fixes from a Grok Bot test run", () => {
+  const old = () => { const s = U8(); s.fixtures.push({ id: "o1", round: 1, dateISO: "2020-01-04", time: "09:00", opponent: "Test FC", homeAway: "H", status: "played", us: 3, them: 1, goals: [{ pid: "p2", n: 3 }], assists: [] }); return s; };
+  it("a game dated outside the season isn't in its record or scorers, and is said to be left out", async () => {
+    const h = await setup({ start: old() });
+    const r = await h.call("get_stats", {});
+    expect(r.text).toContain("No season results recorded yet.");
+    expect(r.text).toContain("Not in the season record (dated outside the season, Thu 1 Jan 2026 to Thu 31 Dec 2026): 1 game, vs Test FC Sat 4 Jan 2020 3–1.");
+    const { computeStats } = await import("@/lib/dashboardData");
+    expect(computeStats(await h.doc()).scorers).toEqual([]);
+  });
+  it("adding a game outside the season says its result won't count", async () => {
+    const h = await setup();
+    const r = await h.call("add_game", { date: "2020-01-04", time: "09:00", opponent: "Test FC", home_away: "home" });
+    expect(r.text).toContain("That day is outside the team's season (Thu 1 Jan 2026 to Thu 31 Dec 2026), so its result won't count in the season record.");
+  });
+  it("whoami says what a coach can change from the chat", async () => {
+    const r = await (await setup()).call("whoami", {});
+    expect(r.text).toContain("For a coach it can also add, change or cancel a game");
+    expect(r.text).toContain("Never from the chat: deleting a game, training or player");
+    expect(r.text).not.toContain("adding or changing games");
+    const mum = await (await setup({ email: "mum@example.com" })).call("whoami", {});
+    expect(mum.text).not.toContain("For a coach");
+  });
+  it("a number out of range is refused in words, never moved into range", async () => {
+    const h = await setup();
+    const r = await h.call("add_player", { name: "Zed", number: 150 });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("Shirt numbers go from 0 to 99.");
+    expect((await h.doc()).players).toHaveLength(4);
+    expect((await h.call("record_result", { game: "game:f1", us: -1, them: 0 })).text).toContain("Scores go from 0 to 99.");
+  });
+  it("a code lapses when the game changes after the read-back, or after half an hour", async () => {
+    const h = await setup();
+    const first = await h.call("update_game", { game: "game:f1", kit: "away" });
+    const d = await h.doc();
+    d.fixtures[0].venue = "Field 9";
+    await h.store.setData("u8", d);
+    const r = await h.call("update_game", { game: "game:f1", kit: "away", confirm: codeIn(first.text) });
+    expect(r.text).toContain("That code doesn't match");
+    expect((await fx(h, "f1")).strip).toBeUndefined();
+    // Replies landing don't make it lapse.
+    const again = await h.call("update_game", { game: "game:f1", kit: "away" });
+    d.fixtures[0].availability = { p1: { status: "in" }, p2: { status: "out" } };
+    await h.store.setData("u8", d);
+    expect((await h.call("update_game", { game: "game:f1", kit: "away", confirm: codeIn(again.text) })).text).toMatch(/^Saved/);
+    // Half an hour later, a code no longer saves.
+    const late = await h.call("update_game", { game: "game:f1", kit: "home" });
+    vi.setSystemTime(NOW + 31 * 60 * 1000);
+    expect((await h.call("update_game", { game: "game:f1", kit: "home", confirm: codeIn(late.text) })).text).toContain("over 15 minutes old");
+  });
+  it("in goal: someone who replied Out is saved, and said so", async () => {
+    const h = await setup();
+    const d = await h.doc();
+    d.team.features = { ...(d.team.features || {}), gkDuty: true };
+    d.fixtures[0].availability = { p2: { status: "out", reason: "Sick" } };
+    await h.store.setData("u8", d);
+    const r = await h.call("set_duty", { event: "game:f1", duty: "gk", action: "assign", player: "Mia" });
+    expect(r.isError, r.text).toBe(false);
+    expect(r.text).toContain("Note: Mia T. has replied Out for this game.");
+  });
+  it("days the schedule can't read are said to be the default", async () => {
+    const h = await setup();
+    const r = await h.call("get_schedule", { when: "blorp" });
+    expect(r.text).toContain(`the next 14 days (I couldn't read "blorp" as days, so this is the next 14 days)`);
+    expect((await h.call("get_schedule", { when: "upcoming" })).text).not.toContain("couldn't read");
+  });
+  it("'last game' with none in the past year says how far it looked", async () => {
+    const h = await setup({ start: old() });
+    const r = await h.call("get_event", { event: "last game" });
+    expect(r.text).toContain("Games more than a year old aren't looked through.");
+  });
+});
