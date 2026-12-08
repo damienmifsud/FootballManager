@@ -1883,7 +1883,9 @@ Safari from 16.4); elsewhere the phone's own auto-lock still applies.
 version 1: the plan's title, week (`weekOf`, a Monday), ages, kit and focus, then its
 sessions and each session's blocks (name, minutes, set-up facts, rules, coaching points,
 and `page` and `box`, which say where on which page the block's diagram is). The five
-plans of Cycle 1 are in `test/fixtures/` as examples. `scripts/session-plan-reader/` is
+plans of Cycle 1 are in `lib/sessionPlans/`, and the site finds one of them by its PDF's
+name ("Cycle 1 Week 3 ….pdf"), so adding those takes only the PDF; any other plan needs
+its data file chosen too. `scripts/session-plan-reader/` is
 the reader that makes a data file from one of the club's PDFs without retyping a word,
 and checks every string against the page; its README says how to run it for the next
 plan. The site keeps only the keys it knows (`sanitizePlan`), and refuses a data file

@@ -9,8 +9,8 @@ import { indexEntryOf, sanitizePlan, PLAN_FORMAT } from "@/lib/sessionPlan";
 // The session plan screens (components/SessionPlan.jsx), on the club's own
 // week 1 plan: the plan screen, a block's Set up and Coach tabs, the clock,
 // game day, and the card and chooser that put a plan on a training.
-const WEEK1 = JSON.parse(fs.readFileSync(path.join(process.cwd(), "test", "fixtures", "session-plan-cycle1-week1.json"), "utf8"));
-const WEEK2 = JSON.parse(fs.readFileSync(path.join(process.cwd(), "test", "fixtures", "session-plan-cycle1-week2.json"), "utf8"));
+const WEEK1 = JSON.parse(fs.readFileSync(path.join(process.cwd(), "lib", "sessionPlans", "session-plan-cycle1-week1.json"), "utf8"));
+const WEEK2 = JSON.parse(fs.readFileSync(path.join(process.cwd(), "lib", "sessionPlans", "session-plan-cycle1-week2.json"), "utf8"));
 const ID = "p0123456789ab", ID2 = "pba9876543210";
 const ENTRY = indexEntryOf(ID, WEEK1, { addedBy: "coach@a.com", addedAt: 1 });
 const ENTRY2 = indexEntryOf(ID2, WEEK2, { addedBy: "coach@a.com", addedAt: 2 });
@@ -401,7 +401,35 @@ describe("the chooser", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add a club plan" }));
     expect(screen.getByLabelText("Plan PDF")).toBeTruthy();
     expect(screen.getByLabelText("Plan data file")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Add plan" }).disabled).toBe(true);
+    // The button never does nothing: it says what is missing.
+    fireEvent.click(screen.getByRole("button", { name: "Add plan" }));
+    expect(screen.getByRole("alert").textContent).toBe("Choose the plan's PDF first.");
+  });
+
+  it("a club plan the site knows is added from its PDF alone; another PDF is told it needs its data file", async () => {
+    const page = { getViewport: ({ scale }) => ({ width: 800 * scale, height: 450 * scale }), render: () => ({ promise: Promise.resolve() }) };
+    const loadPdf = async () => ({ getDocument: () => ({ promise: Promise.resolve({ numPages: 5, getPage: async () => page }) }) });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ fillRect() {} });
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,/9j/AAAA");
+    const add = vi.fn(() => json({ id: ID2, pages: 5 }));
+    stubFetch({ index: [], manage: true, add });
+    sheet({ loadPdf });
+    fireEvent.click(await screen.findByRole("button", { name: "Add a club plan" }));
+    const file = (name) => ({ target: { files: [{ name, arrayBuffer: async () => new ArrayBuffer(1) }] } });
+    fireEvent.change(screen.getByLabelText("Plan PDF"), file("skills night.pdf"));
+    await screen.findByText("Plan PDF: skills night.pdf");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add plan" }).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Add plan" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/^The site doesn't have the data for this PDF yet/);
+    expect(add).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Plan PDF"), file("cycle_1_week_2_session_plans.pdf"));
+    expect(await screen.findByText("The site has the data for Cycle 1 · Week 2, so no data file is needed.")).toBeTruthy();
+    await screen.findByText(/3 sessions · .* · 5 pages/);
+    fireEvent.click(screen.getByRole("button", { name: "Add plan" }));
+    await waitFor(() => expect(add).toHaveBeenCalledTimes(1));
+    expect(add.mock.calls[0][0]).toEqual({ plan: WEEK2, owner: "club" });
+    vi.restoreAllMocks();
   });
 
   it("a plan opens on the session this training is offered, and Use puts it on", async () => {

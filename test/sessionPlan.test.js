@@ -4,9 +4,9 @@ import path from "path";
 import { sanitizePlan, indexEntryOf, valueForAge, planFor, offerFor, libraryFor, cropStyle, sessionMeta, PLAN_MAX } from "@/lib/sessionPlan";
 
 // lib/sessionPlan.js against the five Cycle 1 plans as the club's reader made
-// them (test/fixtures), each on the week printed on it.
+// them (lib/sessionPlans), each on the week printed on it.
 const fixture = (name) => JSON.parse(fs.readFileSync(path.join(process.cwd(), "test", "fixtures", name), "utf8"));
-const PLANS = [1, 2, 3, 4, 5].map((n) => fixture(`session-plan-cycle1-week${n}.json`));
+const PLANS = [1, 2, 3, 4, 5].map((n) => JSON.parse(fs.readFileSync(path.join(process.cwd(), "lib", "sessionPlans", `session-plan-cycle1-week${n}.json`), "utf8")));
 const LIBRARY = fixture("session-plan-library.json");
 const INDEX = PLANS.map((p, i) => indexEntryOf(`p00000000000${i + 1}`, sanitizePlan(p)));
 const copy = (v) => JSON.parse(JSON.stringify(v));
@@ -327,5 +327,26 @@ describe("a session drafted from a coach's answers", () => {
     expect(planFromDraft({ title: "x", blocks: [blk("A", 58), blk("B", 30)] }, a).sessions[0].mins).toBe(88);
     expect(planFromDraft({ title: "x", blocks: [] }, a)).toBeNull();
     expect(planFromDraft(null, a)).toBeNull();
+  });
+});
+
+// ---- the plans the site has the data for ------------------------------------
+import { knownPlanFor, KNOWN_PLANS } from "@/lib/sessionPlans";
+
+describe("knownPlanFor", () => {
+  it("finds a plan's data by its PDF's name, however the download renamed it", () => {
+    expect(KNOWN_PLANS).toEqual(PLANS);
+    for (const p of PLANS) expect(knownPlanFor(p.source.file)).toBe(KNOWN_PLANS[p.week - 1]);
+    for (const name of ["CYCLE_1_WEEK_3_SESSION_PLANS.PDF", "cycle_1_week_3_session_plans (2).pdf", "Cycle 1 Week 3 Session Plans copy.pdf", "Cycle 1 - Week 3.pdf", "TD plans cycle1 week3 final.pdf"]) {
+      expect(knownPlanFor(name)?.title).toBe("Cycle 1 · Week 3");
+    }
+  });
+
+  it("is null for a PDF the site has no data for", () => {
+    for (const name of ["Cycle 1 Week 6 Session Plans.pdf", "Cycle 2 Week 1.pdf", "skills night.pdf", "week 3.pdf", "", undefined]) expect(knownPlanFor(name)).toBeNull();
+  });
+
+  it("every one of them is a plan the library keeps as it is", () => {
+    for (const p of KNOWN_PLANS) expect(sanitizePlan(p)).toEqual(p);
   });
 });

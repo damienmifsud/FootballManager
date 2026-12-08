@@ -8,8 +8,8 @@ import { indexEntryOf, sanitizePlan, PLAN_FORMAT } from "@/lib/sessionPlan";
 
 // Session plans at /admin (components/ClubPlans.jsx): whoever looks after the
 // club's plans lists them, hides one from coaches, shows it again and deletes.
-const WEEK1 = JSON.parse(fs.readFileSync(path.join(process.cwd(), "test", "fixtures", "session-plan-cycle1-week1.json"), "utf8"));
-const WEEK2 = JSON.parse(fs.readFileSync(path.join(process.cwd(), "test", "fixtures", "session-plan-cycle1-week2.json"), "utf8"));
+const WEEK1 = JSON.parse(fs.readFileSync(path.join(process.cwd(), "lib", "sessionPlans", "session-plan-cycle1-week1.json"), "utf8"));
+const WEEK2 = JSON.parse(fs.readFileSync(path.join(process.cwd(), "lib", "sessionPlans", "session-plan-cycle1-week2.json"), "utf8"));
 const REF = sanitizePlan({ format: PLAN_FORMAT, version: 1, title: "My rondo sheet", reference: true, source: { file: "r.pdf", pages: 2 }, focus: {} });
 const rowsNow = () => [
   indexEntryOf("p00000000000b", WEEK2, { addedBy: "td@club.com", addedAt: 2 }),
@@ -35,7 +35,25 @@ describe("ClubPlans", () => {
     expect(titles("The club's session plans")).toEqual(["Cycle 1 · Week 1 (hidden)", "Cycle 1 · Week 2"]);
     expect(titles("Coaches' own")).toEqual(["My rondo sheet"]);
     expect(section("Coaches' own").getByText(/added by coach@a.com/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Add plan" }).disabled).toBe(true);
+  });
+
+  it("Add plan never does nothing: it says what is missing", async () => {
+    render(<ClubPlans />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add plan" }));
+    expect(screen.getByRole("alert").textContent).toBe("Choose the plan's PDF first.");
+    fireEvent.change(screen.getByLabelText("Plan PDF"), { target: { files: [{ name: "Under 9 skills night.pdf" }] } });
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Add plan" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/^The site doesn't have the data for this PDF yet, so it needs its data file too\./);
+    expect(writes()).toEqual([]);
+  });
+
+  it("a plan the site knows needs only its PDF: the data is found by the PDF's name", async () => {
+    render(<ClubPlans />);
+    await screen.findByText("Cycle 1 · Week 2");
+    fireEvent.change(screen.getByLabelText("Plan PDF"), { target: { files: [{ name: "Cycle 1 Week 3 Session Plans (1).pdf" }] } });
+    expect(await screen.findByRole("button", { name: "Add Cycle 1 · Week 3" })).toBeTruthy();
+    expect(screen.getByText("The site has the data for Cycle 1 · Week 3, so no data file is needed.")).toBeTruthy();
   });
 
   it("hides a plan from coaches and shows it again, without deleting it", async () => {

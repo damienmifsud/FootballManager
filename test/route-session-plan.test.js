@@ -29,8 +29,8 @@ vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs, isAdminEmail: () => false, isClubAdminEmail: async () => who.manager }));
 vi.mock("@/lib/claude", () => ({ claudeMessages, replyText: (res) => res.text }));
 
-const WEEK1 = JSON.parse(fs.readFileSync(path.join(process.cwd(), "test", "fixtures", "session-plan-cycle1-week1.json"), "utf8"));
-const WEEK2 = JSON.parse(fs.readFileSync(path.join(process.cwd(), "test", "fixtures", "session-plan-cycle1-week2.json"), "utf8"));
+const WEEK1 = JSON.parse(fs.readFileSync(path.join(process.cwd(), "lib", "sessionPlans", "session-plan-cycle1-week1.json"), "utf8"));
+const WEEK2 = JSON.parse(fs.readFileSync(path.join(process.cwd(), "lib", "sessionPlans", "session-plan-cycle1-week2.json"), "utf8"));
 // The smallest thing that passes for a JPEG in base64.
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6]).toString("base64");
 

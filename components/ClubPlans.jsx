@@ -8,7 +8,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { sanitizePlan, isClubPlan, focusOf } from "@/lib/sessionPlan";
 import { ensurePdfjs } from "@/lib/pdfjs";
-import { pagesOf, sendPlan } from "@/components/SessionPlan";
+import { pagesOf, sendPlan, knownPlan } from "@/components/SessionPlan";
 
 const weekOf = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }); };
 
@@ -21,6 +21,9 @@ export default function ClubPlans() {
   const [plan, setPlan] = useState(null);
   const [pdf, setPdf] = useState(null);
   const [formKey, setFormKey] = useState(0);
+  const [found, setFound] = useState(false); // the site had the data for this PDF itself
+  const [byHand, setByHand] = useState(false); // a data file was chosen
+  const [need, setNeed] = useState("");      // what Add is still missing, said beside the button
 
   const load = useCallback(async () => {
     try {
@@ -48,21 +51,37 @@ export default function ClubPlans() {
 
   const onData = async (e) => {
     const f = e.target.files?.[0];
-    setErr(""); setPlan(null);
+    setErr(""); setNeed(""); setPlan(null); setFound(false); setByHand(!!f);
     if (!f) return;
     let raw = null;
     try { raw = JSON.parse(await f.text()); } catch {}
     const clean = sanitizePlan(raw);
-    if (!clean || clean.reference) return setErr("That isn't a session plan data file.");
+    if (!clean || clean.reference) return setNeed("That isn't a session plan data file.");
     setPlan(clean);
+  };
+  // A plan the site knows needs no data file: it is found by the PDF's name.
+  const onPdf = async (e) => {
+    const f = e.target.files?.[0] || null;
+    setPdf(f); setNeed(""); setSaid("");
+    if (!f || byHand) return;
+    const known = await knownPlan(f.name);
+    setPlan(known); setFound(!!known);
+  };
+  // Say what is missing, so the button never does nothing.
+  const tapAdd = () => {
+    if (!pdf) return setNeed("Choose the plan's PDF first.");
+    if (!plan) return setNeed("The site doesn't have the data for this PDF yet, so it needs its data file too. Without one, a coach can still keep the PDF on a training with “Add a PDF for reference”.");
+    setNeed("");
+    add();
   };
   const add = () => act("Reading the PDF…", async () => {
     const pages = await pagesOf(pdf, ensurePdfjs);
     const lost = plan.sessions.flatMap((s) => s.blocks).find((b) => b.page && b.page > pages.length);
     if (lost) throw new Error(`The data file puts "${lost.name}" on page ${lost.page}, and this PDF has ${pages.length}. Check they are the same plan.`);
     await sendPlan({ plan, pages, owner: "club", named: {}, onPage: (n) => setBusy(`Adding… page ${n} of ${pages.length}`) });
-    setPlan(null); setPdf(null); setFormKey((k) => k + 1);
+    setPlan(null); setPdf(null); setFound(false); setByHand(false); setFormKey((k) => k + 1);
   }, `${plan.title} is added. Coaches on teams with Session plans on can use it.`);
+  const adding = /^(Reading|Adding)/.test(busy);
 
   if (!plans && !err) return <div className="adm-card quiet">Loading the session plans…</div>;
   const club = (plans || []).filter(isClubPlan).sort((a, b) => (a.weekOf || "9999").localeCompare(b.weekOf || "9999"));
@@ -95,11 +114,16 @@ export default function ClubPlans() {
       </section>
       <section className="adm-card" aria-labelledby="adm-plans-add">
         <h2 className="adm-label" id="adm-plans-add">Add a club plan</h2>
-        <div className="adm-note">The plan as the club sent it (a PDF) and the data file that goes with it.</div>
+        <div className="adm-note">Choose the plan as the club sent it (a PDF). For a plan the site already knows, that is all it needs; for any other, choose its data file too.</div>
         <div className="adm-form" key={formKey}>
-          <label className="adm-note">Plan PDF <input type="file" accept="application/pdf,.pdf" aria-label="Plan PDF" onChange={(e) => setPdf(e.target.files?.[0] || null)} /></label>
-          <label className="adm-note">Plan data file <input type="file" accept="application/json,.json" aria-label="Plan data file" onChange={onData} /></label>
-          <button type="button" className="adm-btn" disabled={!plan || !pdf || !!busy} onClick={add}>{busy || (plan ? `Add ${plan.title}` : "Add plan")}</button>
+          <label className="adm-note">Plan PDF <input type="file" accept="application/pdf,.pdf" aria-label="Plan PDF" onChange={onPdf} /></label>
+          {found && plan && <div className="adm-msg ok" role="status">The site has the data for {plan.title}, so no data file is needed.</div>}
+          <label className="adm-note">Plan data file{found ? " (not needed)" : ""} <input type="file" accept="application/json,.json" aria-label="Plan data file" onChange={onData} /></label>
+          <button type="button" className="adm-btn" disabled={!!busy} onClick={tapAdd}>{adding ? busy : plan ? `Add ${plan.title}` : "Add plan"}</button>
+          {need && <div className="adm-msg err" role="alert">{need}</div>}
+          {/* Said here too: the messages at the top of the page may be out of sight. */}
+          {!need && err && <div className="adm-msg err">{err}</div>}
+          {!need && !err && said.includes(" is added.") && <div className="adm-msg ok">{said}</div>}
         </div>
       </section>
       {own.length > 0 && (
