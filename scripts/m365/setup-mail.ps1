@@ -25,6 +25,9 @@
       over a management scope that holds the mailbox with that address. Then
       checks with Exchange that this is all the app may do, and that it can't
       reach -Owner's mailbox.
+      With -PlansAddress (session plans by email), that address is added to
+      the mailbox as an alias and the app may also read and file mail in that
+      one mailbox ("Application Mail.ReadWrite", same scope): still no other.
    4. Prints the settings for Render.
 
   Nothing changes until both sign-ins are done and what's there already is
@@ -56,7 +59,11 @@ param(
   # The app registration's name: the website server's identity.
   [ValidateLength(1, 40)][string]$AppName = "FootballMGR server",
   # The address is new: make it, and leave -Owner's other addresses on its domain where they are.
-  [switch]$NewAddress
+  [switch]$NewAddress,
+  # Session plans by email (README, "Session plans by email"): the address
+  # plans are sent to, added as an alias of the mailbox. With it the app may
+  # also read and file mail in that one mailbox; without it, it may only send.
+  [ValidatePattern('^[^@\s]+@[^@\s]+\.[^@\s]+$')][string]$PlansAddress
 )
 $ErrorActionPreference = "Stop"
 # Exchange Online's cmdlets are functions in a module that Connect-ExchangeOnline
@@ -81,6 +88,10 @@ $MailboxName = "$named mailbox"
 $ScopeName = "$named mailbox only"
 $AssignmentName = "$AppName sends from its mailbox"
 $Role = "Application Mail.Send"
+# Only with -PlansAddress: to read mail sent to that address, mark it read and
+# file it. The least Exchange has for that; over the same one-mailbox scope.
+$ReadRole = "Application Mail.ReadWrite"
+$ReadAssignmentName = "$AppName reads its mailbox"
 $Login = "https://login.microsoftonline.com/organizations/oauth2/v2.0"
 
 function Say([string]$text) { Write-Host "-> $text" -ForegroundColor Cyan }
@@ -386,7 +397,7 @@ try {
   # it can go once this script's own is in place, and not before, as the site
   # sends with it until then.
   if ($assignee) {
-    $extraAssignments = @(Get-AppAssignments | Where-Object { "$($_.Name)" -ne $AssignmentName -and "$($_.Enabled)" -eq "True" -and -not ("$($_.Role)" -eq $Role -and (Test-SameScope "$($_.CustomResourceScope)")) })
+    $extraAssignments = @(Get-AppAssignments | Where-Object { "$($_.Name)" -ne $AssignmentName -and "$($_.Enabled)" -eq "True" -and -not ("$($_.Role)" -eq $Role -and (Test-SameScope "$($_.CustomResourceScope)")) -and -not ($PlansAddress -and "$($_.Role)" -eq $ReadRole -and (Test-SameScope "$($_.CustomResourceScope)")) })
     if ($extraAssignments.Count) {
       $what = ($extraAssignments | ForEach-Object { "'$($_.Name)' ($($_.Role) over '$(if ("$($_.CustomResourceScope)") { $_.CustomResourceScope } else { $_.RecipientWriteScope })')" }) -join ', '
       throw "Exchange lets '$AppName' do more than send from its mailbox, with the role assignment$(if ($extraAssignments.Count -gt 1) { 's' }) $what. Remove $(if ($extraAssignments.Count -gt 1) { 'them' } else { 'it' }) (Remove-ManagementRoleAssignment), not '$AssignmentName', which is the one it needs. Nothing has changed. Then run this again."
@@ -556,6 +567,25 @@ try {
     New-ManagementRoleAssignment -Name $AssignmentName -Role $Role -App $app.appId -CustomResourceScope $ScopeName | Out-Null
     $assignedNow = $true
   }
+  # Session plans by email: the plans address on the mailbox, and the app let
+  # read that one mailbox as well as send from it.
+  if ($PlansAddress) {
+    $box = Get-Mailbox -Identity $Mailbox
+    if (@($box.EmailAddresses) -notcontains "smtp:$PlansAddress") {
+      Say "Adding $PlansAddress to the mailbox as an alias"
+      Set-Mailbox -Identity $Mailbox -EmailAddresses @{ add = "smtp:$PlansAddress" }
+    }
+    $reads = Find { Get-ManagementRoleAssignment -Identity $ReadAssignmentName }
+    if ($reads -and ("$($reads.Role)" -ne $ReadRole -or "$($reads.CustomResourceScope)" -ne $ScopeName -or "$($reads.Enabled)" -ne "True")) {
+      Say "Making the role assignment '$ReadAssignmentName' again"
+      Remove-ManagementRoleAssignment -Identity $ReadAssignmentName -Confirm:$false
+      $reads = $null
+    }
+    if (-not $reads) {
+      Say "Letting '$AppName' read mail in $Mailbox"
+      New-ManagementRoleAssignment -Name $ReadAssignmentName -Role $ReadRole -App $app.appId -CustomResourceScope $ScopeName | Out-Null
+    }
+  }
 
   # Check with Exchange (which answers at once, while the running app sees a
   # change only after a while) that the app may send from $Mailbox, and that
@@ -566,6 +596,8 @@ try {
   # role assignment doing what '$AssignmentName' does) lets it do no more.
   $alike = @($extra | Where-Object { "$($_.RoleName)" -eq $Role -and (Test-SameScope "$($_.AllowedResourceScope)") })
   $extra = @($extra | Where-Object { -not ("$($_.RoleName)" -eq $Role -and (Test-SameScope "$($_.AllowedResourceScope)")) })
+  # With -PlansAddress, reading that same mailbox is meant.
+  if ($PlansAddress) { $extra = @($extra | Where-Object { -not ("$($_.RoleName)" -eq $ReadRole -and (Test-SameScope "$($_.AllowedResourceScope)")) }) }
   if ($extra.Count) {
     $names = @(Get-AppAssignments | Where-Object { "$($_.Name)" -ne $AssignmentName } | ForEach-Object { "'$($_.Name)'" })
     throw "Exchange lets '$AppName' do more than send from ${Mailbox}: $(Describe $extra). Remove $(if ($names.Count) { "the role assignment$(if ($names.Count -gt 1) { 's' }) $($names -join ', ')" } else { 'those role assignments' }) (Remove-ManagementRoleAssignment), not '$AssignmentName', which is the one it needs. Then run this again."
@@ -577,7 +609,7 @@ try {
   # And nothing granted to it in Entra since step 1, which Exchange can't see.
   $granted = Get-EntraGrants
   if ($granted.Count) { Stop-ForEntraGrants $granted }
-  Say "Checked: '$AppName' may send from $Mailbox and do nothing else, and can't reach $Owner's mailbox"
+  Say "Checked: '$AppName' may send from $Mailbox$(if ($PlansAddress) { ', read mail in it,' }) and do nothing else, and can't reach $Owner's mailbox"
   if ($alike.Count) {
     # The running site may be sending with those until Exchange applies
     # '$AssignmentName' to it, so they're named, not removed. A scope is named
@@ -626,6 +658,7 @@ Write-Host "Done. In Render, under Environment, $sites, add:" -ForegroundColor G
 Write-Host "  M365_TENANT_ID = $tenantId"
 Write-Host "  M365_CLIENT_ID = $($app.appId)"
 Write-Host "  M365_MAILBOX   = $Mailbox"
+if ($PlansAddress) { Write-Host "  PLANS_INBOX_ADDRESS = $PlansAddress" }
 Write-Host "  M365_CLIENT_SECRET: make one now in https://entra.microsoft.com, at Applications >"
 Write-Host "    App registrations > $AppName > Certificates & secrets > New client secret."
 Write-Host "    Copy its Value (it's shown once) straight into Render."

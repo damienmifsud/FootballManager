@@ -1910,10 +1910,53 @@ over 3.5 MB, or a scan with no words in it, can't be read this way. The site rea
 most 10 plans a day. **Have a plan data file?** under the PDF still takes a data file
 made outside the site.
 
+**Session plans by email.** With the site sending through Microsoft 365 ("Email from
+Microsoft 365") and `PLANS_INBOX_ADDRESS` set (an alias of that mailbox, like
+`sessions@footballmgr.au`), a plan's PDF can be emailed to that address instead of being
+chosen at Club admin. The site reads it as **Read the plan from this PDF** does, and it
+waits under **Received by email** in Club admin → Session plans.
+
+- **Nothing that arrives is in the library until a club admin adds it.** They open the
+  item, answer what the site couldn't settle by itself, look it over and tap **Add to
+  the library**. The questions: the plan's week, when it wasn't found, isn't a Monday
+  or is over six months away; lines that are not on their page of the PDF as written
+  (corrected there, or marked right as written); and a plan of the same title and week
+  already in the library (replace it in its place, or dismiss this one). A plan with
+  nothing to settle says "Nothing to answer. Look it over and add it."
+- **Who may send.** A super admin or club admin, or a coach of a team with Session
+  plans on, from the address they sign in with, and only when the mail server vouches
+  for that address (a DMARC pass, or SPF and DKIM passes for its domain; mail from
+  inside the same Microsoft 365 organisation counts). A coach's plan waits for a club
+  admin like any other. Anyone else gets one reply a day saying the address isn't set
+  up, and nothing of theirs is kept.
+- **The reply.** The sender is told what arrived: the plan's title, week, sessions and
+  blocks, and for a club admin the link to review it; or what couldn't be read.
+- **The email's words are never acted on.** Its PDFs are the plans (up to 5 an email,
+  3.5 MB and 20 pages each). The first 300 characters of the message are shown to the
+  club admin as a note and go nowhere else: not to the assistant.
+- **Only mail addressed to the plans address is touched.** It is read, marked read and
+  moved to the mailbox's "Session plans" folder. Everything else in the mailbox is
+  left unread and unmoved. Each email is read once.
+- **What is kept.** The PDF, until its plan is added (its pages are then pictures, as
+  for any plan) or dismissed, and for 30 days at most. A dismissed item keeps nothing.
+- **Setting it up.** Run `scripts/m365/setup-mail.ps1` again with
+  `-PlansAddress sessions@footballmgr.au` added: it puts the alias on the mailbox and
+  lets the app read that one mailbox as well as send from it (Exchange's "Application
+  Mail.ReadWrite" role over the same one-mailbox scope; without the switch the script
+  goes on refusing anything but sending). Set `PLANS_INBOX_ADDRESS` on the host, then
+  tap **Check for new email** once at Club admin → Session plans: that also asks
+  Microsoft to tell the site when mail arrives (a subscription, which lasts under a week and is renewed by the
+  scheduled sync, `/api/sync` with `CRON_SECRET`; it needs `AUTH_URL` to be the site's
+  https address). If a notification is missed, the scheduled sync or the button finds
+  the mail.
+  Exchange can take up to two hours to apply the new permission.
+- A site sending through Resend has no mailbox to read, so no plans by email.
+
 **What the assistant is sent.** For **Make my own**, when the coach taps **Draft my
 session**: the coach's answers and the team's age group (`buildDraftPrompt` in
 `lib/sessionPlan.js`). For **Read the plan from this PDF**, when a club admin taps it:
-the club's plan (the PDF and its words) and nothing about any team. Both go to
+the club's plan (the PDF and its words) and nothing about any team. A plan that
+arrives by email is sent the same way when it arrives, never with the email's words. Both go to
 Anthropic's Claude with the site's `ANTHROPIC_API_KEY` (model `ANTHROPIC_PLAN_MODEL`,
 by default the one Suggest uses). No player's name or details are sent by either.
 Without the key the buttons say the assistant isn't configured; everything else works.

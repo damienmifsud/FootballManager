@@ -665,6 +665,19 @@ function RefPdf({ named, loadPdf, focus, focuses, occ, back, done }) {
 }
 
 // Bottom sheet "Session plans". payload: { sessionId, occ }.
+// Plans this coach emailed to the club (lib/planInbox.js) that a club admin
+// has still to review, said quietly.
+function Emailed({ named }) {
+  const [items, setItems] = useState([]);
+  useEffect(() => {
+    let live = true;
+    apiFetch("/api/session-plan/inbox?mine=1", { cache: "no-store" }, named)
+      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (live && Array.isArray(j?.items)) setItems(j.items.filter((i) => i.state !== "added")); }).catch(() => {});
+    return () => { live = false; };
+  }, []); // once, when the chooser opens
+  return items.map((i) => <div className="note" style={{ marginTop: 8 }} key={i.id}>You emailed {i.title}. A club admin will review it before it is in the library.</div>);
+}
+
 export function SessionPlansSheet({ data, payload, named, setModal, patchLocal, showToast, close, loadPdf }) {
   const s = (data.sessions || []).find((x) => x.id === payload.sessionId);
   const occ = payload.occ;
@@ -722,6 +735,7 @@ export function SessionPlansSheet({ data, payload, named, setModal, patchLocal, 
       <div className="lib-sec"><span className="label">Your own</span></div>
       <button className="btn ghost lib-add" style={{ marginTop: 8 }} onClick={() => setView({ at: "own" })}><Sparkles size={16} />Make my own</button>
       <button className="btn ghost lib-add" style={{ marginTop: 8 }} onClick={() => setView({ at: "ref" })}><FileText size={16} />Add a PDF for reference</button>
+      <Emailed named={named} />
       {manage && <button className="btn ghost lib-add" onClick={() => setView({ at: "add" })}><Plus size={16} />Add a club plan</button>}
     </>)}
     <div className="lib-note">The club's plan for a week is offered on that week's trainings, in date order. Nothing goes on a training until you tap.</div>
