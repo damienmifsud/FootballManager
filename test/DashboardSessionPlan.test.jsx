@@ -11,7 +11,7 @@ import { indexEntryOf, addDaysISO } from "@/lib/sessionPlan";
 // that it opens the plan. The card's own states are in SessionPlan.test.jsx.
 vi.mock("next-auth/react", () => ({ signOut: vi.fn().mockResolvedValue(undefined) }));
 
-const WEEK1 = JSON.parse(fs.readFileSync(path.join(process.cwd(), "test", "fixtures", "session-plan-cycle1-week1.json"), "utf8"));
+const WEEK1 = JSON.parse(fs.readFileSync(path.join(process.cwd(), "lib", "sessionPlans", "session-plan-cycle1-week1.json"), "utf8"));
 const ID = "p0123456789ab";
 const today = new Date();
 const todayISO = isoLocal(today);

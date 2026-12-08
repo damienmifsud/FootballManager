@@ -269,6 +269,12 @@ const LibRow = ({ p, now, onOpen }) => {
   );
 };
 
+// The data the site already has for a club PDF, by the PDF's name
+// (lib/sessionPlans), read only when a PDF is chosen. Null when it has none.
+export async function knownPlan(fileName) {
+  try { return sanitizePlan((await import("@/lib/sessionPlans")).knownPlanFor(fileName)); } catch { return null; }
+}
+
 // Draw each page of a PDF 1600 px wide and keep it as a JPEG under 350 KB:
 // [{ n, type, w, h, data, url }], data in base64 and url for showing it here.
 // JPEG, not WebP: Safari's canvas does not encode WebP.
@@ -310,10 +316,11 @@ function AddPlan({ named, loadPdf, back, done }) {
   const [err, setErr] = useState("");
   const [state, setState] = useState("idle"); // idle | reading | sending
   const [sent, setSent] = useState(0);
+  const [found, setFound] = useState(false); // the site had the data for this PDF itself
 
   const onData = async (e) => {
     const f = e.target.files?.[0];
-    setErr(""); setPlan(null); setPlanName(f?.name || "");
+    setErr(""); setPlan(null); setFound(false); setPlanName(f?.name || "");
     if (!f) return;
     let raw = null;
     try { raw = JSON.parse(await f.text()); } catch {}
@@ -326,6 +333,8 @@ function AddPlan({ named, loadPdf, back, done }) {
     setErr(""); setPages(null); setPdfFile(f || null);
     if (!f) return;
     setState("reading");
+    // A plan the site knows needs no data file: it is found by the PDF's name.
+    if (!planName) { const known = await knownPlan(f.name); setPlan(known); setFound(!!known); }
     try { setPages(await pagesOf(f, loadPdf)); }
     catch (x) { setErr(x?.message && /Page \d+ is too/.test(x.message) ? x.message : "Couldn't read that PDF."); }
     finally { setState("idle"); }
@@ -335,9 +344,12 @@ function AddPlan({ named, loadPdf, back, done }) {
   const diagrams = blocks.filter((b) => b.box);
   // A data file that names a page the PDF doesn't have is refused.
   const missing = plan && pages ? blocks.find((b) => b.page && b.page > pages.length) : null;
-  const ready = !!plan && !!pages && !missing && state === "idle";
 
   const add = async () => {
+    // Say what is missing, so the button never does nothing.
+    if (!pages) return setErr(pdfFile ? "That PDF couldn't be read. Choose it again." : "Choose the plan's PDF first.");
+    if (!plan) return setErr("The site doesn't have the data for this PDF yet, so it needs its data file too. Without one, a coach can still keep the PDF with “Add a PDF for reference”.");
+    if (missing) return;
     setErr(""); setState("sending"); setSent(0);
     try {
       done(await sendPlan({ plan, pages, owner: "club", named, onPage: setSent }));
@@ -349,16 +361,17 @@ function AddPlan({ named, loadPdf, back, done }) {
       <button className="lib-back" aria-label="Back" onClick={back}><ChevronLeft size={18} /></button>
       <h2>Add a club plan</h2>
     </div>
-    <div className="note" style={{ marginBottom: 12 }}>Choose the plan the club sent as a PDF, and the data file that goes with it. Every team with Session plans on will see it.</div>
+    <div className="note" style={{ marginBottom: 12 }}>Choose the plan the club sent as a PDF. For a plan the site already knows, that is all it needs; for any other, choose its data file too. Every team with Session plans on will see it.</div>
     <label className="filebtn">
       <Upload size={16} aria-hidden="true" />{pdfFile ? "Plan PDF: " + pdfFile.name : "Plan PDF"}
       <input type="file" accept="application/pdf,.pdf" aria-label="Plan PDF" onChange={onPdf} />
     </label>
     <label className="filebtn" style={{ marginTop: 8 }}>
-      <Upload size={16} aria-hidden="true" />{planName ? "Plan data file: " + planName : "Plan data file"}
+      <Upload size={16} aria-hidden="true" />{planName ? "Plan data file: " + planName : found ? "Plan data file (not needed)" : "Plan data file"}
       <input type="file" accept="application/json,.json" aria-label="Plan data file" onChange={onData} />
     </label>
     {state === "reading" && <div className="note" style={{ marginTop: 10 }}>Reading the PDF…</div>}
+    {found && plan && <div className="note" style={{ marginTop: 10 }} role="status">The site has the data for {plan.title}, so no data file is needed.</div>}
     {missing && <div className="lib-err" role="alert">The data file puts “{missing.name}” on page {missing.page}, and this PDF has {pages.length} {pages.length === 1 ? "page" : "pages"}. Check they are the same plan.</div>}
     {err && <div className="lib-err" role="alert">{err}</div>}
     {plan && pages && !missing && (<>
@@ -369,7 +382,7 @@ function AddPlan({ named, loadPdf, back, done }) {
         {diagrams.map((b, i) => <div key={i}><Crop box={b.box} page={pages[b.page - 1]} alt={`Diagram for ${b.name}`} /><small>{b.name}</small></div>)}
       </div>
     </>)}
-    <button className="btn ds-btn" style={{ width: "100%" }} disabled={!ready} onClick={add}>
+    <button className="btn ds-btn" style={{ width: "100%" }} disabled={state !== "idle"} onClick={add}>
       {state === "sending" ? `Adding… page ${Math.min(sent + 1, pages.length)} of ${pages.length}` : "Add plan"}
     </button>
   </>);
