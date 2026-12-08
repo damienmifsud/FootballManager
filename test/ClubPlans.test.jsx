@@ -44,7 +44,7 @@ describe("ClubPlans", () => {
     fireEvent.change(screen.getByLabelText("Plan PDF"), { target: { files: [{ name: "Under 9 skills night.pdf" }] } });
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Add plan" }));
-    expect(screen.getByRole("alert").textContent).toMatch(/^The site doesn't have the data for this PDF yet, so it needs its data file too\./);
+    expect(screen.getByRole("alert").textContent).toMatch(/^The site doesn't have the data for this PDF yet\. Choose “Read the plan from this PDF”, or its data file\./);
     expect(writes()).toEqual([]);
   });
 

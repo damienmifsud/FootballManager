@@ -1829,7 +1829,8 @@ the focus chosen for a week (`lib/visibility.js` takes `plans` off every trainin
 
 - **The club's plans** are looked after by a club admin or super admin, in **Club admin
   → Session plans** (a club admin sees it under their teams): **Add a club plan** takes
-  the plan as the club sent it (a PDF) and its data file (below); **Hide** takes a plan
+  the plan as the club sent it (a PDF), and reads the plan from it for the admin to
+  check ("Adding a club plan from its PDF", below); **Hide** takes a plan
   away from coaches without deleting it, and **Show** brings it back; **Delete** asks
   first. A coach uses the club's plans and cannot add, change, hide or delete one. A
   club admin who also coaches gets **Add a club plan** on a training too.
@@ -1870,15 +1871,45 @@ tap shows the whole page. Where a plan gives sizes by age ("U9–U10: 25 × 20m"
 team's age group picks the one shown.
 
 **The club's own words.** Nothing in a club plan is rewritten, summarised or generated:
-every line on the screen is a line from the data file, and every diagram is the club's
-own page. A club plan is never sent to an AI model.
+every line on the screen is a line from the plan's data, and every diagram is the
+club's own page. Where the data was copied from the PDF by the assistant (next), every
+line was checked against the PDF's own words before the plan was added.
 
-**What the assistant is sent.** Only for **Make my own**, and only when the coach taps
-**Draft my session**: the coach's answers and the team's age group
-(`buildDraftPrompt` in `lib/sessionPlan.js`), to Anthropic's Claude with the site's
-`ANTHROPIC_API_KEY` (model `ANTHROPIC_PLAN_MODEL`, by default the one Suggest uses). No
-player's name or details, no club plan and no PDF are sent. Without the key the button
-says the assistant isn't configured; everything else works.
+**Adding a club plan from its PDF.** A club admin chooses the PDF. For the five plans
+of Cycle 1 the site already has the data (it knows them by the PDF's name) and nothing
+more is needed. For any other PDF, **Read the plan from this PDF** sends the PDF and
+the words on each page to the assistant, which copies the plan into the site's format
+(`/api/session-plan/convert`; it can take a minute or two). Nothing is saved yet. The
+copy comes back as a form:
+
+- Every line of the plan is a box that can be changed. The site looks for each line on
+  the page of the PDF it came from, comparing letters and digits only (capitals,
+  spacing and punctuation don't count, and "&" is read as "and"). A line that is not
+  there as written is tinted amber, with "Not on page 2 as written. Check it." This is
+  what stops a reworded sentence or a changed size getting through: the admin reads
+  the PDF and puts the line right, and the amber goes when it matches
+  (`asWritten` in `lib/sessionPlanCheck.js`).
+- **Week beginning** is worked out from the week the plan prints ("11 Jan" becomes the
+  nearest 11 January that is a Monday, within six months) and can be changed.
+- Each diagram's crop is shown. The assistant's box is rough, so the browser moves each
+  edge onto the diagram panel's edge (`snapBox`); **Use the whole page instead** shows
+  the page uncropped.
+
+**Add plan** then saves it the same way as a plan with a data file. With lines still
+amber it says how many and asks for a second tap, for a line the check has wrong. The check proves
+each line is the PDF's; it cannot prove nothing was left out, or that a line sits under
+the right heading, so the admin should look through the form against the PDF. A PDF
+over 3.5 MB, or a scan with no words in it, can't be read this way. The site reads at
+most 10 plans a day. **Have a plan data file?** under the PDF still takes a data file
+made outside the site.
+
+**What the assistant is sent.** For **Make my own**, when the coach taps **Draft my
+session**: the coach's answers and the team's age group (`buildDraftPrompt` in
+`lib/sessionPlan.js`). For **Read the plan from this PDF**, when a club admin taps it:
+the club's plan (the PDF and its words) and nothing about any team. Both go to
+Anthropic's Claude with the site's `ANTHROPIC_API_KEY` (model `ANTHROPIC_PLAN_MODEL`,
+by default the one Suggest uses). No player's name or details are sent by either.
+Without the key the buttons say the assistant isn't configured; everything else works.
 
 **The clock** counts down on that phone only. It is not saved or shared, and it starts
 again from the block's minutes when the coach leaves the block. While it runs the
@@ -1890,11 +1921,11 @@ version 1: the plan's title, week (`weekOf`, a Monday), ages, kit and focus, the
 sessions and each session's blocks (name, minutes, set-up facts, rules, coaching points,
 and `page` and `box`, which say where on which page the block's diagram is). The five
 plans of Cycle 1 are in `lib/sessionPlans/`, and the site finds one of them by its PDF's
-name ("Cycle 1 Week 3 ….pdf"), so adding those takes only the PDF; any other plan needs
-its data file chosen too. `scripts/session-plan-reader/` is
-the reader that makes a data file from one of the club's PDFs without retyping a word,
-and checks every string against the page; its README says how to run it for the next
-plan. The site keeps only the keys it knows (`sanitizePlan`), and refuses a data file
+name ("Cycle 1 Week 3 ….pdf"), so adding those takes only the PDF; any other plan is
+read from its PDF (above) or added with a data file. `scripts/session-plan-reader/` is
+a reader that makes a data file from one of the club's PDFs outside the site, without
+retyping a word and without the assistant, and checks every string against the page;
+its README says how to run it. The site keeps only the keys it knows (`sanitizePlan`), and refuses a data file
 that names a page the PDF does not have. A coach's own is kept in the same format: a
 drafted session with no pages, a reference PDF with `reference: true` and no blocks.
 
@@ -1924,8 +1955,9 @@ here, the club's plans included, as with everything else in that mode.
 The routes, each its own narrow write: `/api/session-plan` (the list, one plan, put on
 or take off one training, the week's focus, hide and show, delete),
 `/api/session-plan/add` (a new plan's data, or a coach's drafted session saved over), `/api/session-plan/page` (one page, in or
-out) and `/api/session-plan/draft` (a session drafted from a coach's answers; it saves
-nothing).
+out), `/api/session-plan/draft` (a session drafted from a coach's answers; it saves
+nothing) and `/api/session-plan/convert` (a club plan copied from its PDF, for a club
+admin; it saves nothing).
 
 ## Saving on a slow connection
 
@@ -1996,4 +2028,6 @@ A session plan (see "Session plans on a training") holds no child's details: it 
 coaching material. Nothing about a child is stored with a plan. When a coach asks the
 assistant to draft a session, their answers and the team's age group are sent to
 Anthropic, and nothing about a child is: the form asks for numbers, not names, and
-tells the coach not to name players in the free-text box.
+tells the coach not to name players in the free-text box. When a club admin has the
+site read a club plan from its PDF, the PDF is sent to Anthropic: a plan that names
+children should not be added this way.
