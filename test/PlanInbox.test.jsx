@@ -51,7 +51,7 @@ describe("PlanInbox", () => {
     render(<PlanInbox onAdded={onAdded} />);
     fireEvent.click(await screen.findByRole("button", { name: `Open ${WEEK1.title}` }));
     expect(await screen.findByText("Nothing to answer. Look it over and add it.")).toBeTruthy();
-    expect(screen.getByText(/The email said: “add this now”/)).toBeTruthy();
+    expect(screen.queryByText(/add this now/)).toBeNull();   // an email's words are not shown
     expect(posts).toEqual([]);                      // opening changes nothing
     fireEvent.click(screen.getByRole("button", { name: "Add to the library" }));
     await waitFor(() => expect(onAdded).toHaveBeenCalled());
