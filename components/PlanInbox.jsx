@@ -189,9 +189,11 @@ export default function PlanInbox({ onAdded = () => {} }) {
     setBusy(true); setErr(""); setSaid("");
     try {
       const got = await post({ action: "check" });
+      const left = (got.left?.unproven || 0) + (got.left?.stranger || 0);
       setSaid(got.items ? `${got.items} ${got.items === 1 ? "plan" : "plans"} arrived.`
         : got.read ? `${got.read} ${got.read === 1 ? "email was" : "emails were"} read and no plan was kept: no PDF, or not from an address that may send plans. The sender has a reply saying why.`
-          : "Nothing new.");
+          : left ? `Nothing new. ${left} unread ${left === 1 ? "email with a PDF was" : "emails with a PDF were"} left alone: ${[got.left.unproven ? `${got.left.unproven} from an address the mail server didn't vouch for` : "", got.left.stranger ? `${got.left.stranger} from an address that may not send plans` : ""].filter(Boolean).join(", ")}.`
+            : "Nothing new.");
       await load();
     } catch (e) { setErr(String(e.message || e)); }
     setBusy(false);

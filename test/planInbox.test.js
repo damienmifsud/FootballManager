@@ -210,6 +210,32 @@ describe("the sweep", () => {
   });
 });
 
+describe("plans in the mailbox the site sends from", () => {
+  const SHARED = { ...ENV, PLANS_INBOX_ADDRESS: "hello@club.test" };
+  it("takes only a PDF from someone who may send plans, and leaves every other email as it was", async () => {
+    box = [
+      message("plain", { files: [], to: "hello@club.test" }),                       // an ordinary email
+      message("word", { files: [{ name: "notes.docx", type: "application/msword" }] }),
+      message("stranger", { from: "x@else.test" }),                                  // a PDF, from nobody the site knows
+      message("spoof", { proven: false }),                                           // a PDF, claiming to be the manager
+      message("plan")
+    ];
+    box[2].msg.internetMessageHeaders[0].value = "dmarc=pass";
+    const { sweep, inboxSetting } = await lib();
+    expect(inboxSetting(SHARED)).toMatchObject({ on: true, shared: true, mailbox: "hello@club.test" });
+    expect(await sweep(SHARED)).toMatchObject({ ok: true, read: 1, items: 1, left: { unproven: 1, stranger: 1 } });
+    expect(h.db.get("inbox")).toHaveLength(1);
+    expect(box.map((b) => !!b.moved)).toEqual([false, false, false, false, true]);
+    expect(box.map((b) => !!b.read)).toEqual([false, false, false, false, true]);
+    expect(h.sent).toHaveLength(1);                 // the plan's reply only: no one else is answered
+    expect(h.sent[0].to).toEqual(["td@club.com"]);
+    // Left alone means left alone next time too, and the plan is not read twice.
+    box[4].moved = false;
+    expect(await sweep(SHARED)).toMatchObject({ read: 0, items: 0, skipped: 1 });
+    expect(h.sent).toHaveLength(1);
+  });
+});
+
 describe("what a club admin is asked", () => {
   it("the week when it is missing, not a Monday or far off; lines not on their page; a plan already in the library", async () => {
     const { questionsOf } = await lib();

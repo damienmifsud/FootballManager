@@ -25,10 +25,10 @@
       over a management scope that holds the mailbox with that address. Then
       checks with Exchange that this is all the app may do, and that it can't
       reach -Owner's mailbox.
-      With -PlansAddress (session plans by email), that address gets a shared
-      mailbox of its own, and the app may also read and file mail in that one
-      ("Application Mail.ReadWrite" over a scope that holds it alone). It
-      still can't read the mailbox it sends from, or any other.
+      With -PlansAddress (session plans by email) the app may also read and
+      file mail in one mailbox ("Application Mail.ReadWrite"): -Mailbox itself
+      when -PlansAddress is the same address, or else a shared mailbox of its
+      own made for that address, and then not -Mailbox. Never any other.
    4. Prints the settings for Render.
 
   Nothing changes until both sign-ins are done and what's there already is
@@ -62,10 +62,11 @@ param(
   # The address is new: make it, and leave -Owner's other addresses on its domain where they are.
   [switch]$NewAddress,
   # Session plans by email (README, "Session plans by email"): the address
-  # plans are sent to, which gets a shared mailbox of its own. With it the app
-  # may also read and file mail in that mailbox; without it, it may only send.
-  # (Not an alias of -Mailbox: Exchange shows mail sent to an alias from inside
-  # the organisation as sent to the main address, so it couldn't be told apart.)
+  # plans are sent to. The same as -Mailbox: the app may also read and file
+  # mail in that mailbox. Another address: it gets a shared mailbox of its own,
+  # and the app reads that one and not -Mailbox. Without it, the app may only
+  # send. (Never an alias of -Mailbox: Exchange shows mail sent to an alias from
+  # inside the organisation as sent to the main address.)
   [ValidatePattern('^[^@\s]+@[^@\s]+\.[^@\s]+$')][string]$PlansAddress
 )
 $ErrorActionPreference = "Stop"
@@ -586,7 +587,9 @@ try {
   # and the app let read that one mailbox. (An earlier version of this script
   # made the address an alias of -Mailbox and let the app read -Mailbox: both
   # are undone here.)
-  if ($PlansAddress) {
+  $plansOwn = $PlansAddress -and $PlansAddress -ne $Mailbox
+  $readScope = if ($plansOwn) { $PlansScopeName } else { $ScopeName }
+  if ($plansOwn) {
     $plansHolders = @(Find-Recipients "EmailAddresses -eq $(Quote $PlansAddress)" 2)
     if ($plansHolders.Count -gt 1) { throw "$PlansAddress is on more than one recipient. Sort that out, then run this again." }
     $plansHolder = $plansHolders | Select-Object -First 1
@@ -620,16 +623,18 @@ try {
       Set-ManagementScope -Identity $PlansScopeName -RecipientRestrictionFilter $plansFilter
       $narrowed = $true
     }
+  }
+  if ($PlansAddress) {
     $reads = Find { Get-ManagementRoleAssignment -Identity $ReadAssignmentName }
-    if ($reads -and ("$($reads.Role)" -ne $ReadRole -or "$($reads.CustomResourceScope)" -ne $PlansScopeName -or "$($reads.Enabled)" -ne "True")) {
-      Say "Making the role assignment '$ReadAssignmentName' again, over '$PlansScopeName'$(if ("$($reads.CustomResourceScope)" -eq $ScopeName) { ": the app no longer reads $Mailbox" })"
+    if ($reads -and ("$($reads.Role)" -ne $ReadRole -or "$($reads.CustomResourceScope)" -ne $readScope -or "$($reads.Enabled)" -ne "True")) {
+      Say "Making the role assignment '$ReadAssignmentName' again, over '$readScope'$(if ($plansOwn -and "$($reads.CustomResourceScope)" -eq $ScopeName) { ": the app no longer reads $Mailbox" })"
       Remove-ManagementRoleAssignment -Identity $ReadAssignmentName -Confirm:$false
       $reads = $null
       $narrowed = $true
     }
     if (-not $reads) {
       Say "Letting '$AppName' read mail in $PlansAddress"
-      New-ManagementRoleAssignment -Name $ReadAssignmentName -Role $ReadRole -App $app.appId -CustomResourceScope $PlansScopeName | Out-Null
+      New-ManagementRoleAssignment -Name $ReadAssignmentName -Role $ReadRole -App $app.appId -CustomResourceScope $readScope | Out-Null
     }
   }
 
@@ -657,9 +662,9 @@ try {
   if ($granted.Count) { Stop-ForEntraGrants $granted }
   if ($PlansAddress) {
     $plansReach = @(Get-Reach $PlansAddress | Where-Object { "$($_.RoleName)" -eq $ReadRole })
-    if (-not $plansReach.Count) { throw "Exchange doesn't let '$AppName' read $PlansAddress, though it has '$ReadAssignmentName' ($(Describe $all)). Run this again; if it says so again, look at what the scope '$PlansScopeName' finds: Get-Recipient -RecipientPreviewFilter $(Quote $plansFilter)" }
+    if (-not $plansReach.Count) { throw "Exchange doesn't let '$AppName' read $PlansAddress, though it has '$ReadAssignmentName' ($(Describe $all)). Run this again; if it says so again, look at what the scope '$readScope' finds: Get-Recipient -RecipientPreviewFilter $(Quote $plansFilter)" }
     $readsSite = @($here | Where-Object { "$($_.RoleName)" -eq $ReadRole })
-    if ($readsSite.Count) { throw "'$AppName' can still read $Mailbox ($(Describe $readsSite)). It should read $PlansAddress only. Run this again." }
+    if ($plansOwn -and $readsSite.Count) { throw "'$AppName' can still read $Mailbox ($(Describe $readsSite)). It should read $PlansAddress only. Run this again." }
   }
   Say "Checked: '$AppName' may send from $Mailbox$(if ($PlansAddress) { ", read mail in $PlansAddress," }) and do nothing else, and can't reach $Owner's mailbox"
   if ($alike.Count) {

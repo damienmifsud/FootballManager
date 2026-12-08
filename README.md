@@ -1922,8 +1922,8 @@ most 10 plans a day. **Have a plan data file?** under the PDF still takes a data
 made outside the site.
 
 **Session plans by email.** With the site sending through Microsoft 365 ("Email from
-Microsoft 365") and `PLANS_INBOX_ADDRESS` set (a shared mailbox of its own, like
-`sessions@footballmgr.au`), a plan's PDF can be emailed to that address instead of being
+Microsoft 365") and `PLANS_INBOX_ADDRESS` set (the mailbox the site sends from, like
+`hello@footballmgr.au`, or a shared mailbox of its own), a plan's PDF can be emailed to that address instead of being
 chosen at Club admin. The site reads it as **Read the plan from this PDF** does, and it
 waits under **Received by email** in Club admin → Session plans.
 
@@ -1938,26 +1938,32 @@ waits under **Received by email** in Club admin → Session plans.
   plans on, from the address they sign in with, and only when the mail server vouches
   for that address (a DMARC pass, or SPF and DKIM passes for its domain; mail from
   inside the same Microsoft 365 organisation counts). A coach's plan waits for a club
-  admin like any other. Anyone else gets one reply a day saying the address isn't set
-  up, and nothing of theirs is kept.
+  admin like any other. Nothing of anyone else's is kept.
 - **The reply.** The sender is told what arrived: the plan's title, week, sessions and
   blocks, and for a club admin the link to review it; or what couldn't be read.
 - **The email's words are never acted on.** Its PDFs are the plans (up to 5 an email,
   3.5 MB and 20 pages each). The first 300 characters of the message are shown to the
   club admin as a note and go nowhere else: not to the assistant.
-- **Only the plans mailbox is read.** Its mail is read, marked read and moved to its
-  "Session plans" folder, each email once. The mailbox the site sends from is never
-  read: the site isn't allowed to. (The plans address is a mailbox and not an alias
-  of the sending one because Exchange shows mail sent to an alias from inside the
-  organisation as sent to the main address, so it couldn't be told apart.)
+- **In the mailbox the site sends from** (`PLANS_INBOX_ADDRESS` the same as
+  `M365_MAILBOX`), the only mail touched is an unread email with a PDF from someone
+  who may send plans: it is read, marked read and moved to the mailbox's "Session
+  plans" folder, once. Every other email is left as it was, unread and unmoved, and
+  nobody else is answered. **Check for new email** says how many PDFs it left alone
+  and why. The site can read that mailbox's other mail (Exchange has no narrower
+  permission), though it doesn't.
+- **In a mailbox of its own** (any other address), all its mail is plans mail, a
+  stranger gets the one reply a day, and the site can't read the mailbox it sends
+  from. The plans address is never an alias: Exchange shows mail sent to an alias
+  from inside the organisation as sent to the main address.
 - **What is kept.** The PDF, until its plan is added (its pages are then pictures, as
   for any plan) or dismissed, and for 30 days at most. A dismissed item keeps nothing.
-- **Setting it up.** Run `scripts/m365/setup-mail.ps1` again with
-  `-PlansAddress sessions@footballmgr.au` added: it makes the plans address a shared
-  mailbox of its own (free, and shown in the owner's Outlook) and lets the app read
-  that one mailbox (Exchange's "Application Mail.ReadWrite" role over a scope that
-  holds it alone; without the switch the script goes on refusing anything but
-  sending). It runs in PowerShell 7 on a computer or in Azure Cloud Shell. Set `PLANS_INBOX_ADDRESS` on the host, then
+- **Setting it up.** Run `scripts/m365/setup-mail.ps1` again with `-PlansAddress`
+  added, in PowerShell 7 on a computer or in Azure Cloud Shell. With the same address
+  as `-Mailbox` it lets the app read that mailbox as well as send from it; with
+  another address it makes that a shared mailbox of its own and lets the app read
+  that one only (Exchange's "Application Mail.ReadWrite" role over a one-mailbox
+  scope either way; without the switch the script goes on refusing anything but
+  sending). Set `PLANS_INBOX_ADDRESS` on the host, then
   tap **Check for new email** once at Club admin → Session plans: that also asks
   Microsoft to tell the site when mail arrives (a subscription, which lasts under a week and is renewed by the
   scheduled sync, `/api/sync` with `CRON_SECRET`; it needs `AUTH_URL` to be the site's
