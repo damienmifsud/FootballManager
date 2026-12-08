@@ -626,7 +626,7 @@ describe("friendlyCode — a team code made up", () => {
   });
 });
 
-import { sanitizeClub, sanitizeKit, teamKits, gameKit, kitLabel } from "@/lib/teamSetup";
+import { sanitizeClub, sanitizeKit, kitOver, teamKits, gameKit, kitLabel } from "@/lib/teamSetup";
 
 describe("a team's club and the colours of its two kits", () => {
   it("sanitizeClub keeps a directory club as its key, and any other club as typed", () => {
@@ -646,6 +646,19 @@ describe("a team's club and the colours of its two kits", () => {
     expect(sanitizeKit({ home: "sky", away: "teal", third: "red" })).toEqual({ home: "sky" });
     expect(sanitizeKit({ home: "Sky", away: 7 })).toEqual({});
     for (const v of [null, undefined, "sky", ["sky", "navy"], 3, {}]) expect(sanitizeKit(v)).toEqual({});
+  });
+
+  it("kitOver puts each kit sent over the colours stored, takes one away for \"\" or null, and leaves the rest", () => {
+    const stored = { home: "sky", away: "navy" };
+    expect(kitOver(stored, { home: "green" })).toEqual({ home: "green", away: "navy" });
+    expect(kitOver(stored, { away: "" })).toEqual({ home: "sky" });
+    expect(kitOver(stored, { home: null, away: "white" })).toEqual({ away: "white" });
+    // A colour not in the palette, or anything else, leaves that kit as it is.
+    expect(kitOver(stored, { home: "teal", away: 7 })).toEqual(stored);
+    for (const sent of [{}, null, undefined, "green", ["green"]]) expect(kitOver(stored, sent)).toEqual(stored);
+    expect(kitOver(undefined, { home: "green" })).toEqual({ home: "green" });
+    expect(kitOver({ home: "teal", away: "navy" }, {})).toEqual({ away: "navy" });
+    expect(stored).toEqual({ home: "sky", away: "navy" }); // not changed in place
   });
 
   it("teamKits: a team that chose no colours has the red home kit and blue away kit it always had", () => {

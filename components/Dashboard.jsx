@@ -47,6 +47,7 @@ import LogoPicker from "@/components/LogoPicker";
 import { hatLabel, kidNames, isPlayerHat, joinNames as joinKidNames } from "@/lib/hats";
 import { cannedQuestions, cannedAnswer, askFallback } from "@/lib/askCanned";
 import { signOut } from "next-auth/react";
+import { tabSaves } from "@/lib/tabSaves";
 import SessionPlan, { SessionPlanCard, SessionPlansSheet, SESSION_PLAN_CSS } from "@/components/SessionPlan";
 
 /* ============================================================
@@ -1282,25 +1283,41 @@ export default function App({ view } = {}) {
 
   // Local-only patch: the narrow routes have already written the field, so
   // only React state needs to catch up (never a whole-document storage write).
-  const patchLocal = useCallback((fn) => setData((d) => (d ? fn(d) : d)), []);
+  // An answer to a save made before the hub was left and opened again goes to
+  // the hub now on screen (saves.to, below).
+  const patchLocal = useCallback((fn) => (saves.to || setData)((d) => (d ? fn(d) : d)), []); // eslint-disable-line react-hooks/exhaustive-deps
   // A save that waits its turn (those queued below) can go after this page
   // has been left (a client-side Back to the league page, say), when the
   // page's view is another page's or none: each names this page's own team
   // and hat (pageNamed), as every request from this page does.
-  // The match format's saves are queued here rather than in its card, so they
-  // outlive Team settings being left and opened again (formatSaveQueue).
-  const formatSaves = useRef(null);
-  if (!formatSaves.current) formatSaves.current = formatSaveQueue(patchLocal, pageNamed);
-  // The competition squads' saves too, one per competition, with what was
-  // said about each one's last save (CompetitionSquadsCard).
-  const squadSaves = useRef(null);
-  if (!squadSaves.current) squadSaves.current = { writes: {}, said: {}, show: null, players: () => dataRef.current?.players || [] };
+  // The page's saves (below) are kept for the tab, one set per team and hat
+  // (lib/tabSaves.js): a hub left and opened again joins the saves still out
+  // rather than sending a second beside them. `to` is the page on screen, so
+  // an answer to a save made before the hub was left reaches the hub now
+  // showing (patchLocal, above).
+  const [saves] = useState(() => tabSaves(pageNamed?.["X-Page-Team"] ? JSON.stringify(pageNamed) : "", () => {
+    const set = { to: null, data: null, queues: new Map() };
+    const patch = (fn) => set.to?.((d) => (d ? fn(d) : d));
+    // The match format's saves are queued here rather than in its card, so they
+    // outlive Team settings being left and opened again (formatSaveQueue).
+    set.formatSaves = formatSaveQueue(patch, pageNamed);
+    // The competition squads' saves too, one per competition, with what was
+    // said about each one's last save (CompetitionSquadsCard).
+    set.squadSaves = { writes: {}, said: {}, show: null, players: () => set.data?.current?.players || [] };
+    return set;
+  }, idleAsNew));
+  useEffect(() => {
+    saves.to = setData;
+    saves.data = dataRef;
+    return () => { if (saves.to === setData) { saves.to = null; saves.data = null; } };
+  }, [saves]);
+  const formatSaves = { current: saves.formatSaves };
+  const squadSaves = { current: saves.squadSaves };
   // The other saves made on every tap (Parents can see, each player's ratings
   // and note, each game's plan) queue here too, one queue per thing saved
   // (lib/saveQueue.js), so a card or screen left and opened again joins the
   // same queue rather than starting a second save beside it.
-  const queues = useRef(null);
-  if (!queues.current) queues.current = new Map();
+  const queues = { current: saves.queues };
   const queueFor = useCallback((key, send, options) => {
     let q = queues.current.get(key);
     if (!q) { q = saveQueue((value, signal) => send(value, signal, pageNamed), options); queues.current.set(key, q); }
@@ -1387,7 +1404,7 @@ export default function App({ view } = {}) {
   // carried one, go back to what the server last kept, and the page says so.
   const savePlan = useCallback(async (fixtureId, plan, gk, { opening = false } = {}) => {
     if (me?.viewingAs || view?.viewingAs) { setNotice(`Read only while viewing as ${me?.viewingAs || "someone else"}.`); return null; }
-    const setGame = (fn) => setData((d) => d ? { ...d, fixtures: (d.fixtures || []).map((f) => (f.id === fixtureId ? fn(f) : f)) } : d);
+    const setGame = (fn) => patchLocal((d) => ({ ...d, fixtures: (d.fixtures || []).map((f) => (f.id === fixtureId ? fn(f) : f)) }));
     const q = queueFor("plan:" + fixtureId, async (body, signal, named) => {
       const res = await apiFetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal }, named);
       if (!res.ok) throw Object.assign(new Error("plan save " + res.status), { status: res.status, said: await refusalOf(res) });
@@ -3342,10 +3359,46 @@ function KitCard({ team, patchLocal }) {
     }
   };
   const pick = (strip) => { if (strip !== cur) save({ strip }); };
-  // A side's colour: the other side's is sent with it, as the team has it.
+  // A kit's colour: only that kit's is sent (kitChanges), and the server puts
+  // it over the team's as stored, so the other kit keeps a colour another
+  // coach has given it since this page loaded. The answer is both as stored.
+  // Each kit's taps are counted: while one is on its way, the coach's latest
+  // colour stays on the screen, and once the last of them is answered (or
+  // fails) the kit shows what the server last said it has. A kit with nothing
+  // on its way takes its colour from any answer.
+  const taps = useRef({});
+  const setSide = (side, colour) => patchLocal((d) => {
+    const kit = { ...sanitizeKit(d.team?.kit) };
+    if (colour) kit[side] = colour; else delete kit[side];
+    return { ...d, team: { ...d.team, kit } };
+  });
   const paint = (side, key) => {
-    const kit = { ...sanitizeKit(team?.kit), [side]: key };
-    save({ kit });
+    const t = taps.current[side] || (taps.current[side] = { n: 0, out: 0, stored: "" });
+    if (!t.out) t.stored = sanitizeKit(team?.kit)[side] || "";
+    const me = ++t.n;
+    t.out += 1;
+    setErr("");
+    setSide(side, key);
+    (async () => {
+      try {
+        const res = await fetchJson("/api/team-settings", { kitChanges: { [side]: key } }, { named });
+        const answered = res?.team && "kit" in res.team ? sanitizeKit(res.team.kit) : null;
+        if (answered) {
+          t.stored = answered[side] || "";
+          if (me === t.n || t.out === 1) setSide(side, t.stored);
+          for (const other of ["home", "away"]) {
+            if (other === side || taps.current[other]?.out) continue;
+            if (taps.current[other]) taps.current[other].stored = answered[other] || "";
+            setSide(other, answered[other] || "");
+          }
+        } else t.stored = key; // saved, the answer saying no more
+      } catch (e) {
+        if (me === t.n || t.out === 1) setSide(side, t.stored);
+        setErr(saveErrorText(e));
+      } finally {
+        t.out -= 1;
+      }
+    })();
   };
   const k = kits.find((x) => x.strip === cur);
   const same = kits[0].colour === kits[1].colour;
@@ -3551,7 +3604,15 @@ function CompetitionSquadsCard({ data, patchLocal, saves }) {
   if (!comps || comps.length === 0) return null;
 
   const players = [...(data.players || [])].sort((a, b) => (a.number || 0) - (b.number || 0) || String(a.name).localeCompare(String(b.name)));
-  const squadIn = (comp) => competitionSquad(data, comp);
+  // A competition with a write on its way shows the coach's switches in it,
+  // also on a hub opened again since, whose document was read without them.
+  const squadIn = (comp) => {
+    const w = writes[comp];
+    if (!w?.busy) return competitionSquad(data, comp);
+    const squads = { ...(data.competitionSquads || {}) };
+    if (w.want === null) delete squads[comp]; else squads[comp] = w.want;
+    return competitionSquad({ ...data, competitionSquads: squads }, comp);
+  };
   const setSquad = (comp, ids) => patchLocal((d) => {
     const next = { ...(d.competitionSquads || {}) };
     if (ids === null) delete next[comp]; else next[comp] = ids;
@@ -3589,12 +3650,14 @@ function CompetitionSquadsCard({ data, patchLocal, saves }) {
         // With newer switches waiting, their own answer is the one to show
         // and to explain.
         if (!w.changes.length) {
+          w.want = w.stored;
           setSquad(comp, w.stored);
           const note = squadSaveNote(asked, w.stored, known(), { onTeam: res?.onTeam, emptied: !!res?.emptied });
           say(comp, note && { ...note, at: w.at });
         }
       } catch (e) {
         w.changes = [];
+        w.want = w.stored;
         setSquad(comp, w.stored);
         // The route's two 409s (the players switched in have all left the
         // team; no team is chosen any more) each carry a sentence for the
@@ -3794,6 +3857,20 @@ function FormatNumber({ value, min, max, onCommit, own }) {
 // Leaving Team settings inside the half second after a change sends it at once.
 // A last word that comes while Team settings is closed and isn't "Saved" (a
 // failure, or a shape not kept) is said by the card drawn next.
+// A hub opened again joins its tab's saves (lib/tabSaves.js), but what those
+// remember about a visit with nothing still out is that visit's, older than
+// the document this hub has just read: the last value kept, and what was said
+// about the last save. Those go, as for a hub opened for the first time.
+function idleAsNew(set) {
+  for (const q of set.queues.values()) if (!q.pending()) q.kept = undefined;
+  const f = set.formatSaves;
+  if (!f.busy && !f.pending && !f.timer) { f.kept = null; f.said = ""; f.shape = ""; }
+  const sq = set.squadSaves;
+  const said = { ...sq.said };
+  for (const comp of Object.keys(said)) if (!sq.writes[comp]?.busy) delete said[comp];
+  sq.said = said;
+}
+
 function formatSaveQueue(patchLocal, named) {
   const q = {
     busy: false,   // a save is out

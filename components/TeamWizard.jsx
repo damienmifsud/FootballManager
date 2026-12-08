@@ -413,6 +413,13 @@ function editPayload(form, opened, editSlug, { superAdmin = false } = {}) {
     if (JSON.stringify(value) !== JSON.stringify(was[key])) sent[key] = value;
   }
   if ("logo" in sent) { sent.logoFill = now.logoFill; sent.logoSite = now.logoSite; }
+  // The kits' colours go kit by kit (kitChanges): only a kit whose colour was
+  // changed here ("" where it was taken away), so a kit a coach has given a
+  // colour since keeps it.
+  if ("kit" in sent) {
+    delete sent.kit;
+    sent.kitChanges = Object.fromEntries(["home", "away"].filter((k) => (now.kit[k] || "") !== (was.kit?.[k] || "")).map((k) => [k, now.kit[k] || ""]));
+  }
   // What parents see and the features go switch by switch: only those
   // switched here, so one a coach has switched since stays as they left it.
   for (const key of ["parentsSee", "features"]) {

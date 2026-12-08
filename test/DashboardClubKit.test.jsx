@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
+import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testing-library/react";
 import App from "@/components/Dashboard";
 import { isoLocal } from "@/lib/dashboardData";
 import { OUR_CREST } from "@/lib/clubs";
@@ -119,13 +119,14 @@ describe("Team settings: the colours of the two kits", () => {
     expect(within(within(card).getByRole("group", { name: "Away kit colour" })).getAllByRole("button")).toHaveLength(15);
   });
 
-  it("saves a colour on its own, with the other side's as it was, and names the kits by them at once", async () => {
+  it("saves a colour on its own, only that kit's, and names the kits by them at once", async () => {
     await load(makeData({ strip: "Red", kit: { home: "sky", away: "navy" } }));
     const card = await toSettings();
     expect(usual(card)).toEqual(["Home (sky blue) *", "Away (navy)"]);
     paint(card, "Away", "white");
     await waitFor(() => expect(pressed(card, "Away")).toEqual(["white"]));
-    expect(settingsSent()).toEqual([{ kit: { home: "sky", away: "white" } }]);
+    // Only the kit painted: the server puts it over the team's as stored.
+    expect(settingsSent()).toEqual([{ kitChanges: { away: "white" } }]);
     expect(storage.set).not.toHaveBeenCalled(); // no whole-document write for this
     expect(usual(card)).toEqual(["Home (sky blue) *", "Away (white)"]);
     expect(within(card).getByText("Games are in the sky blue home kit unless you switch one on its Edit sheet, for a colour clash.")).toBeTruthy();
@@ -139,7 +140,7 @@ describe("Team settings: the colours of the two kits", () => {
     const card = await toSettings();
     paint(card, "Home", "green");
     await waitFor(() => expect(pressed(card, "Home")).toEqual(["green"]));
-    expect(settingsSent()).toEqual([{ kit: { home: "green" } }]);
+    expect(settingsSent()).toEqual([{ kitChanges: { home: "green" } }]);
     expect(usual(card)).toEqual(["Home (green) *", "Away (blue)"]);
   });
 
@@ -150,6 +151,74 @@ describe("Team settings: the colours of the two kits", () => {
     paint(card, "Home", "pink");
     await waitFor(() => expect(pressed(card, "Home")).toEqual(["sky blue"]));
     expect(usual(card)).toEqual(["Home (sky blue) *", "Away (navy)"]);
+  });
+
+  it("two kits painted at once: each answer, or failure, touches only its own kit, whichever comes first", async () => {
+    const gates = [];
+    settings = (body) => new Promise((resolve) => gates.push({ body, resolve }));
+    await load(makeData({ strip: "Red", kit: { home: "sky", away: "navy" } }));
+    const card = await toSettings();
+    paint(card, "Home", "pink");
+    paint(card, "Away", "white");
+    await waitFor(() => expect(gates).toHaveLength(2));
+    expect(gates.map((g) => g.body)).toEqual([{ kitChanges: { home: "pink" } }, { kitChanges: { away: "white" } }]);
+    // The away kit's answer comes first: both kits as stored, the home kit's not saved yet.
+    await act(async () => { gates[1].resolve({ ok: true, status: 200, json: async () => ({ ok: true, team: { kit: { home: "sky", away: "white" } } }) }); });
+    expect([pressed(card, "Home"), pressed(card, "Away")]).toEqual([["pink"], ["white"]]);
+    // Then the home kit's save fails: only the home kit goes back.
+    await act(async () => { gates[0].resolve({ ok: false, status: 500, json: async () => ({}) }); });
+    await waitFor(() => expect(pressed(card, "Home")).toEqual(["sky blue"]));
+    expect(pressed(card, "Away")).toEqual(["white"]);
+  });
+
+  it("an answer brings the other kit's colour as stored, another coach's since this page loaded", async () => {
+    settings = (body) => Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true, team: { kit: { home: body.kitChanges.home, away: "white" } } }) });
+    await load(makeData({ strip: "Blue", kit: { home: "sky", away: "navy" } }));
+    const card = await toSettings();
+    paint(card, "Home", "pink");
+    await waitFor(() => expect(pressed(card, "Away")).toEqual(["white"]));
+    expect(pressed(card, "Home")).toEqual(["pink"]);
+    expect(within(card).getByText("Games are in the white away kit unless you switch one on its Edit sheet, for a colour clash.")).toBeTruthy();
+    // Navy can be picked again.
+    paint(card, "Away", "navy");
+    expect(settingsSent()).toEqual([{ kitChanges: { home: "pink" } }, { kitChanges: { away: "navy" } }]);
+  });
+
+  // One kit tapped twice before the first answer: the screen ends on what is stored.
+  const twoTaps = async () => {
+    const gates = [];
+    settings = (body) => new Promise((resolve) => gates.push({ body, resolve }));
+    await load(makeData({ strip: "Red", kit: { home: "sky", away: "navy" } }));
+    const card = await toSettings();
+    paint(card, "Home", "pink");
+    paint(card, "Home", "green");
+    await waitFor(() => expect(gates).toHaveLength(2));
+    expect(pressed(card, "Home")).toEqual(["green"]);
+    const ok = (home) => ({ ok: true, status: 200, json: async () => ({ ok: true, team: { kit: { home, away: "navy" } } }) });
+    const fail = { ok: false, status: 500, json: async () => ({}) };
+    return { card, gates, ok, fail };
+  };
+  it("one kit tapped twice, both saves failing: back to the colour stored", async () => {
+    const { card, gates, fail } = await twoTaps();
+    await act(async () => { gates[0].resolve(fail); });
+    expect(pressed(card, "Home")).toEqual(["green"]); // the latest still on its way
+    await act(async () => { gates[1].resolve(fail); });
+    await waitFor(() => expect(pressed(card, "Home")).toEqual(["sky blue"]));
+  });
+  it("one kit tapped twice, the latest saved and then the first failing: the latest stays", async () => {
+    const { card, gates, ok, fail } = await twoTaps();
+    await act(async () => { gates[1].resolve(ok("green")); });
+    await act(async () => { gates[0].resolve(fail); });
+    await act(async () => {});
+    expect(pressed(card, "Home")).toEqual(["green"]);
+  });
+  it("one kit tapped twice, answered out of order: the screen ends on what the last answer says is stored", async () => {
+    const { card, gates, ok } = await twoTaps();
+    await act(async () => { gates[1].resolve(ok("green")); });
+    expect(pressed(card, "Home")).toEqual(["green"]);
+    // The first is made after the second on the server, and its answer says so.
+    await act(async () => { gates[0].resolve(ok("pink")); });
+    await waitFor(() => expect(pressed(card, "Home")).toEqual(["pink"]));
   });
 
   it("says so, gently, when both kits are the same colour", async () => {

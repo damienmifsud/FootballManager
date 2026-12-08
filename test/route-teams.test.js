@@ -1106,7 +1106,7 @@ describe("club and kit — the team's club and the colours of its two kits", () 
       getStoredTeams.mockResolvedValue(WIZ);
       getData.mockResolvedValue({ team: { name: "Wiz B", division: "K1", strip: "Blue" }, players: [{ id: "p1" }], fixtures: [{ id: "f1", strip: "Red" }] });
       const { PATCH } = await as();
-      const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", club: "Olympic FC", kit: { home: "red", away: "navy" } } }));
+      const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", club: "Olympic FC", kitChanges: { home: "red", away: "navy" } } }));
       expect((await res.json()).docUpdated).toBe(true);
       const doc = setData.mock.calls[0][1];
       expect(doc.team).toEqual({ name: "Wiz B", division: "K1", strip: "Blue", club: "olympic-fc", kit: { home: "red", away: "navy" } });
@@ -1115,18 +1115,38 @@ describe("club and kit — the team's club and the colours of its two kits", () 
     }
   });
 
-  it("PATCH sent an empty club or no colours takes them off; a PATCH without them leaves them alone", async () => {
+  it("PATCH sent an empty club or a kit's colour as \"\" takes them off; colours go kit by kit; a PATCH without them leaves them alone", async () => {
     getStoredTeams.mockResolvedValue(WIZ);
     getData.mockResolvedValue({ team: { name: "Wiz B", club: "olympic-fc", kit: { home: "red", away: "navy" } }, players: [] });
     const { PATCH } = await asAdmin();
     await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", division: "K2" } }));
     expect(setData.mock.calls[0][1].team).toEqual({ name: "Wiz B", club: "olympic-fc", kit: { home: "red", away: "navy" }, division: "K2" });
     setData.mockClear();
-    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", club: "", kit: {} } }));
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", club: "", kitChanges: { home: "", away: null } } }));
     expect(setData.mock.calls[0][1].team).toEqual({ name: "Wiz B" });
     setData.mockClear();
-    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", kit: { home: "teal", away: "white" } } }));
-    expect(setData.mock.calls[0][1].team.kit).toEqual({ away: "white" });
+    // A kit sent with no colour of the palette keeps its own.
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", kitChanges: { home: "teal", away: "white" } } }));
+    expect(setData.mock.calls[0][1].team.kit).toEqual({ home: "red", away: "white" });
+    setData.mockClear();
+    // One kit sent: the other keeps the colour stored (another coach's since the page loaded).
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", kitChanges: { home: "white" } } }));
+    expect(setData.mock.calls[0][1].team.kit).toEqual({ home: "white", away: "navy" });
+    setData.mockClear();
+    // Nothing sent for either kit changes neither.
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", kitChanges: {} } }));
+    expect(setData.mock.calls[0][1].team.kit).toEqual({ home: "red", away: "navy" });
+  });
+
+  it("PATCH with both kits' colours together, as a form opened before colours went kit by kit sends them, is refused with words to reload", async () => {
+    getStoredTeams.mockResolvedValue(WIZ);
+    getData.mockResolvedValue({ team: { name: "Wiz B", kit: { home: "red", away: "white" } }, players: [] });
+    const { PATCH } = await asAdmin();
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", kit: { home: "green", away: "navy" } } }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("Club admin has been updated. Reload the page, then make your change again.");
+    expect(setData).not.toHaveBeenCalled();
+    expect(setStoredTeams).not.toHaveBeenCalled();
   });
 
   it("GET reports each team's club and kit colours, none when not set, to the site's owner and to a club admin", async () => {

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getData, setData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
-import { sanitizeParentsSee, teamParentsSee, sanitizeMatchFormat, formationFits, sanitizeRules, teamRules, applyRuleChanges, sanitizeSeason, sanitizeStrip, sanitizeKit, sanitizeLogo } from "@/lib/teamSetup";
+import { sanitizeParentsSee, teamParentsSee, sanitizeMatchFormat, formationFits, sanitizeRules, teamRules, applyRuleChanges, sanitizeSeason, sanitizeStrip, kitOver, sanitizeLogo } from "@/lib/teamSetup";
 import { cleanFill } from "@/lib/clubs";
 import { siteUrl } from "@/lib/clubSite";
 
@@ -19,12 +19,13 @@ export const dynamic = "force-dynamic";
 // trusts any code holder (the original one-code-no-roles model — the settings
 // UI itself is coach-gated).
 //
-// Body: { parentsSee?, matchFormat?, rules?, season?, strip?, kit?, logo?,
+// Body: { parentsSee?, matchFormat?, rules?, season?, strip?, kitChanges?, logo?,
 // logoFill?, logoSite? } — at least one key required. season: { startISO,
 // endISO } sets the window, null clears it. strip: "Red" (home kit) or "Blue"
-// (away kit); anything else clears it. kit: the colours of the two kits,
-// { home, away }, each a palette key (lib/clubDirectory.js KIT_COLOURS); a
-// colour that isn't one is left out. logo: the team's logo as the coach's browser made
+// (away kit); anything else clears it. kitChanges: the colour of either kit or
+// both, { home?, away? }, each a palette key (lib/clubDirectory.js
+// KIT_COLOURS) or "" to take it away; a kit not sent, or sent a colour that
+// isn't one, keeps its colour. (kit, both together, is refused: see below.) logo: the team's logo as the coach's browser made
 // it (a data: URL of a picture, lib/teamSetup.js sanitizeLogo), "" to go back
 // to the club's crest; a logo that isn't one is refused rather than taken as
 // "". logoFill: how far it is enlarged in its circle (1 to FILL_MAX, and 1
@@ -39,7 +40,8 @@ export const dynamic = "force-dynamic";
 // client can patch its local state with exactly what was stored (what parents
 // see whole, every switch; the rules whole). rulesFull: true when a rule
 // added was left out, there being no room for it.
-const SETTING_KEYS = ["parentsSee", "matchFormat", "rules", "ruleChanges", "season", "strip", "kit", "logo", "logoFill", "logoSite"];
+const KIT_RELOAD = "Team settings has been updated. Reload the page, then change the colour again.";
+const SETTING_KEYS = ["parentsSee", "matchFormat", "rules", "ruleChanges", "season", "strip", "kit", "kitChanges", "logo", "logoFill", "logoSite"];
 
 export async function POST(req) {
   let body;
@@ -101,8 +103,14 @@ export async function POST(req) {
   } else if ("rules" in body) patch.rules = sanitizeRules(body.rules);
   if ("season" in body) patch.season = sanitizeSeason(body.season);
   if ("strip" in body) patch.strip = sanitizeStrip(body.strip);
-  // The colours of the two kits ({ home, away }, palette keys): replaced whole.
-  if ("kit" in body) patch.kit = sanitizeKit(body.kit);
+  // The colours of the two kits ({ home, away }, palette keys): each kit sent,
+  // over the team's as stored, so a kit another coach has changed meanwhile
+  // keeps its colour. "" takes a kit's colour away.
+  // Both kits' colours together come only from a page opened before colours
+  // went kit by kit, and would put back the other kit's as it had it: it is
+  // asked to reload (a 403, whose words such a page shows).
+  if ("kit" in body) return NextResponse.json({ error: KIT_RELOAD }, { status: 403 });
+  if ("kitChanges" in body) patch.kit = kitOver(data.team?.kit, body.kitChanges);
   if ("logo" in body) {
     patch.logo = sanitizeLogo(body.logo);
     if (body.logo && !patch.logo) return NextResponse.json({ error: "That picture can't be used as the logo. Try a smaller one." }, { status: 400 });
