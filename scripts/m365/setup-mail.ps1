@@ -327,9 +327,11 @@ $moving = $false    # whether -Mailbox may be off -Owner's mailbox and not on th
 $narrowed = $false  # whether what the app may do changed, which Exchange takes time to apply
 $assignedNow = $false  # whether this run made the app's role assignment
 try {
-  # By the module's own name: Azure Cloud Shell has a Connect-ExchangeOnline of
-  # its own in front of the module's, which takes no -UserPrincipalName.
-  ExchangeOnlineManagement\Connect-ExchangeOnline -AccessToken $exchangeToken -UserPrincipalName $admin -ShowBanner:$false
+  # In Azure Cloud Shell (which sets ACC_CLOUD) the Exchange module signs in
+  # its own way and takes no -UserPrincipalName. This script has its own
+  # sign-in, so for this run the module is not told it is in Cloud Shell.
+  Remove-Item Env:ACC_CLOUD -ErrorAction SilentlyContinue
+  Connect-ExchangeOnline -AccessToken $exchangeToken -UserPrincipalName $admin -ShowBanner:$false
   Say "Connected to Exchange Online"
 
   # Before anything changes ---------------------------------------------------
