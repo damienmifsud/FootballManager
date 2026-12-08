@@ -17,7 +17,7 @@ export const ADMIN_CSS = `
 .adm{
   --pitch:#C8102E; --pitch-d:#7A0A1B; --ink:#1A1012; --muted:#6B5A5D; --paper:#F4F4F3; --card:#ffffff;
   --line:#E7E3E3; --soft:#F1EDEE; --red:#E5484D;
-  --red-tint:#FDEAEC; --red-strong:#C0393D; --amber-tint:#FFF1DA; --amber-strong:#B3760A;
+  --red-tint:#FDEAEC; --red-strong:#C0393D; --amber-tint:#FFF1DA; --amber-strong:#B3760A; --amber-text:#8A5A00;
   --green-tint:#E6F6EC; --green-strong:#1F8A4C; --blue-tint:#E6F0FF; --blue-strong:#2563A8;
   --card-gap:14px; --header-bg:rgba(255,255,255,.96); --header-blur:10px;
   --r-card:18px; --r-btn:13px; --r-input:11px;
@@ -104,12 +104,22 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-pill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:3px 8px;font-size:10px;font-weight:800;
   background:var(--soft);color:var(--muted);white-space:nowrap;}
 .adm-pill.ok{background:var(--green-tint);color:var(--green-strong);}
-.adm-pill.warn{background:var(--amber-tint);color:var(--amber-strong);}
+.adm-pill.warn{background:var(--amber-tint);color:var(--amber-text);}
 .adm-pill.bad{background:var(--red-tint);color:var(--red-strong);}
 .adm-pill.info{background:var(--blue-tint);color:var(--blue-strong);}
 .adm-pill.lg{font-size:11px;padding:5px 10px;}
 .adm-pill.wrap{white-space:normal;border-radius:12px;line-height:1.3;text-align:left;}
 .adm-chips{display:flex;gap:6px;flex-wrap:wrap;}
+.adm-combo{position:relative;}
+.adm-combo-list{list-style:none;margin:4px 0 0;padding:4px;border:1px solid var(--line);border-radius:12px;background:#fff;max-height:260px;overflow:auto;}
+.adm-combo-list li{padding:8px 10px;border-radius:8px;font-size:14px;cursor:pointer;}
+.adm-combo-list li.at,.adm-combo-list li:hover{background:var(--soft,#f1f1f1);}
+.adm-clubline{display:flex;align-items:center;gap:10px;margin-top:8px;}
+.adm-clubcrest{width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0;}
+.adm-kitrow{margin-bottom:12px;}
+.adm-swatches{display:flex;flex-wrap:wrap;gap:8px;}
+.adm-swatch{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);padding:0;cursor:pointer;flex-shrink:0;}
+.adm-swatch.on{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--ink);}
 .adm-chip{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:999px;padding:7px 12px;font:inherit;font-size:12px;font-weight:700;
   cursor:pointer;min-height:34px;}
 .adm-chip.on{background:var(--pitch);color:#fff;border-color:var(--pitch);}
@@ -130,7 +140,7 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-msg{border-radius:14px;padding:11px 13px;font-size:13px;font-weight:700;line-height:1.45;overflow-wrap:anywhere;}
 .adm-msg.err{background:var(--red-tint);color:var(--red-strong);}
 .adm-msg.ok{background:var(--green-tint);color:var(--green-strong);}
-.adm-msg.warn{background:var(--amber-tint);color:var(--amber-strong);}
+.adm-msg.warn{background:var(--amber-tint);color:var(--amber-text);}
 .adm-msg .plain{font-weight:400;color:var(--ink);}
 .adm-back:focus-visible,.adm-hpill:focus-visible,.adm-btn:focus-visible,.adm-link:focus-visible,.adm-iconbtn:focus-visible,.adm-chip:focus-visible,
 .adm-sw:focus-visible,.adm-seg button:focus-visible,.adm-fold summary:focus-visible{outline:2px solid var(--pitch);outline-offset:2px;}
@@ -163,7 +173,7 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-team-acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;}
 .adm-team-meta{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--muted);}
 .adm-team-meta b{color:var(--ink);font-weight:500;font-family:var(--font-mono);}
-.adm-wizard{border-top:1px solid var(--line);margin-top:14px;padding-top:14px;}
+.adm-wizard{border-top:1px solid var(--line);margin-top:14px;padding-top:14px;scroll-margin-top:72px;}
 .adm-fieldset{border:0;padding:0;margin:0;min-width:0;}
 .adm-fieldset:disabled .adm-inp,.adm-fieldset:disabled .adm-chip{opacity:.6;}
 .adm-fieldset:disabled :is(.adm-sw,.adm-seg button,.adm-iconbtn,.adm-link,label.adm-btn){opacity:.45;cursor:default;}
@@ -181,7 +191,8 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-train .times .adm-inp{flex:1;min-width:0;}
 .adm-staff{padding:10px 0;border-bottom:1px solid var(--line);}
 .adm-staff .top{display:flex;gap:8px;align-items:center;}
-.adm-staff .more{display:grid;grid-template-columns:1fr 1.4fr;gap:8px;margin-top:8px;}
+.adm-staff .more{display:grid;grid-template-columns:1.4fr 1fr;gap:8px;margin-top:8px;}
+@media (max-width:480px){.adm-staff .more{grid-template-columns:1fr;}}
 .adm-staff .w110{width:110px;font-size:12px;font-weight:700;color:var(--muted);flex-shrink:0;}
 .adm-comp{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);}
 .adm-comp .top{display:flex;gap:8px;align-items:center;}
@@ -189,6 +200,53 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 .adm-actions{display:flex;gap:8px;margin-top:20px;}
 .adm-actions .adm-btn{flex:1;}
 .adm-foot{font-size:12px;color:var(--muted);text-align:center;padding-top:4px;}
+/* the wizard's steps: numbered pills, the one showing filled in */
+.adm-stepnav{margin-top:12px;}
+.adm-progress{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:6px;}
+.adm-steps{list-style:none;margin:0;padding:0;display:flex;gap:6px;flex-wrap:wrap;}
+.adm-steps button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:999px;
+  padding:5px 10px 5px 5px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;min-height:32px;}
+.adm-steps button .n{width:22px;height:22px;border-radius:50%;background:var(--soft);color:var(--muted);display:inline-flex;align-items:center;
+  justify-content:center;font-size:11px;font-weight:800;}
+.adm-steps button[aria-current="step"]{background:var(--pitch);border-color:var(--pitch);color:#fff;}
+.adm-steps button[aria-current="step"] .n{background:#fff;color:var(--pitch);}
+.adm-steps button:focus-visible,.adm-more-t:focus-visible{outline:2px solid var(--pitch);outline-offset:2px;}
+.adm-step-t:focus{outline:none;}
+.adm-gap{margin-top:16px;}
+.warn-text{color:var(--amber-text);}
+.adm-step .adm-note.warn-text{color:var(--amber-text);}
+/* on a narrow phone the steps not showing are their numbers alone */
+@media (max-width:400px){
+  .adm-steps button:not([aria-current="step"]){padding:5px;}
+  .adm-steps button:not([aria-current="step"]) .t{display:none;}
+}
+/* a fold inside a step, for what most setups leave alone */
+.adm-more{margin-top:10px;}
+.adm-more-t{display:inline-flex;align-items:center;gap:4px;}
+.adm-more-t .chev{transition:transform .15s;}
+.adm-more-t[aria-expanded="true"] .chev{transform:rotate(90deg);}
+.adm-more-body{padding:4px 0 4px 12px;border-left:2px solid var(--line);margin-top:4px;}
+/* a part of the Extras step */
+.adm-sub{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);}
+.adm-sub:first-of-type{border-top:none;padding-top:0;}
+.adm-sub-t{font-size:13px;font-weight:800;margin:0 0 8px;}
+/* the last step: what the team will be set up with */
+.adm-check{margin:0;}
+.adm-check-row{display:grid;grid-template-columns:88px 1fr auto;gap:8px;align-items:start;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px;}
+.adm-check-row:last-child{border-bottom:none;}
+.adm-check-row dt{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding-top:2px;}
+.adm-check-row dd{margin:0;min-width:0;overflow-wrap:anywhere;font-weight:700;}
+.adm-check-row dd .sub{display:block;font-weight:400;color:var(--muted);font-size:12px;margin-top:2px;}
+.adm-check-row dd .line{display:block;}
+.adm-check-row dd .warn-text{display:inline-flex;gap:4px;align-items:baseline;font-weight:700;}
+.adm-check-row dd.adm-check-act{font-weight:400;}
+/* the new team's panel */
+.adm-done{scroll-margin-top:72px;}
+.adm-done:focus{outline:none;}
+.adm-done-t{display:flex;align-items:center;gap:6px;font-size:15px;font-weight:800;}
+.adm-ready{margin:8px 0 0;padding-left:18px;line-height:1.5;}
+.adm-ready li{margin-top:4px;}
+.adm-first .adm-list{margin-top:8px;}
 /* people: one card per person; the head is the button that opens it */
 .adm-people-count{margin:-4px 2px;}
 .adm-people-foot{margin:0 2px;}

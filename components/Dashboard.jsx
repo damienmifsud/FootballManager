@@ -23,7 +23,7 @@ import { apiFetch, answerTeam, headersFor } from "@/lib/pageView";
 import { parsePlayerImport, mergeImportedPlayers, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
 import { parseScheduleImport, onlyGroups, mergeSchedule, scheduleTemplate, stampImport, importBatches, removeImport } from "@/lib/scheduleImport";
 import { planResults, applyResults } from "@/lib/resultsImport";
-import { teamFeatures, teamParentsSee, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, teamRules, ruleLabel, canSuggest, teamSeason, sanitizeSeason, seasonLabel, seasonYears, seasonMonths, KITS, sanitizeStrip, gameKit } from "@/lib/teamSetup";
+import { teamFeatures, teamParentsSee, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, teamRules, ruleLabel, canSuggest, teamSeason, sanitizeSeason, seasonLabel, seasonYears, seasonMonths, sanitizeStrip, sanitizeKit, gameKit, teamKits, kitLabel } from "@/lib/teamSetup";
 import { seasonICS } from "@/lib/ics";
 // Competitions (a team's draws beyond its season): labels, list order and
 // what counts toward the season. On a line of its own so the long import
@@ -38,7 +38,8 @@ import {
 import { shapeCall } from "@/lib/shapes";
 import { followPlans } from "@/lib/liveGame";
 import { downscaleImage } from "@/lib/clientImage";
-import { oppCrestFor, OUR_CREST, ourLogoFill, cleanFill } from "@/lib/clubs";
+import { oppCrestFor, OUR_CREST, ourCrest, clubCrestOrOurs, ourLogoFill, cleanFill } from "@/lib/clubs";
+import { KIT_COLOURS } from "@/lib/clubDirectory";
 import Crest, { OppCrest } from "@/components/Crest";
 import LogoPicker from "@/components/LogoPicker";
 import { hatLabel, kidNames, isPlayerHat, joinNames as joinKidNames } from "@/lib/hats";
@@ -932,6 +933,9 @@ const CSS = `
 .mpills{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;}
 .mpill{border-radius:999px;padding:5px 10px;font-size:12px;font-weight:800;background:var(--soft);color:var(--muted);}
 .mpill.kit{background:var(--red-tint);color:var(--pitch);}
+.kitsw{display:flex;flex-wrap:wrap;gap:8px;}
+.kitsw-b{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);padding:0;cursor:pointer;flex-shrink:0;}
+.kitsw-b.on{box-shadow:0 0 0 2px var(--card,#fff),0 0 0 4px var(--ink);}
 .goals{padding:12px 16px 4px;}
 .goalrow{width:100%;background:none;border:none;border-bottom:1px solid var(--line);padding:11px 0;display:flex;align-items:center;gap:12px;
   cursor:pointer;text-align:left;color:var(--ink);font:inherit;}
@@ -1575,8 +1579,13 @@ export default function App({ view } = {}) {
             {headOpp && <OppCrest name={headOpp} logo={headGame?.opponentLogo} crest={headGame?.opponentCrest} className="hopp" discClass="hopp ph" />}
           </>
         ) : (
-          <img className="hcrest" src={data.team.logo || OUR_CREST} alt=""
-            onError={(e) => { const el = e.currentTarget; if (el.getAttribute("src") !== OUR_CREST) el.src = OUR_CREST; else el.style.display = "none"; }} />
+          // The team's own crest: its logo, else its club's (lib/clubs.js
+          // ourCrest). A logo that won't load gives way to the club's crest,
+          // and a team with neither shows its initials.
+          ourCrest(data.team)
+            ? <img className="hcrest" src={ourCrest(data.team)} alt=""
+                onError={(e) => { const el = e.currentTarget, spare = clubCrestOrOurs(data.team); if (spare && el.getAttribute("src") !== spare) el.src = spare; else el.style.display = "none"; }} />
+            : <span className="hopp ph" aria-hidden="true">{initials(data.team.name)}</span>
         )}
         <div className="hbody">
           <div className={"hname" + (isSub ? " sub" : "")}>{isSub ? subTitle[0] : data.team.name}</div>
@@ -2129,7 +2138,7 @@ function HomeTab({ data, stats, next, setModal, onOpen, onTab, viewer, me, isCoa
           </div>
           <div className="matchup">
             <div className="mu-side">
-              <Crest src={data.team.logo || OUR_CREST} ours fill={ourLogoFill(data.team)} name={data.team.name} className="mu-crest" discClass="mu-disc" />
+              <Crest src={ourCrest(data.team)} fallback={clubCrestOrOurs(data.team)} ours fill={ourLogoFill(data.team)} name={data.team.name} className="mu-crest" discClass="mu-disc" />
               <span className="mu-name ours">{data.team.name}</span>
             </div>
             <div className="mu-centre">
@@ -2156,7 +2165,7 @@ function HomeTab({ data, stats, next, setModal, onOpen, onTab, viewer, me, isCoa
           ) : (
           <div className="ng-venue">
             <span className="ng-place"><MapPin size={12} /><span>{next.venue || "Venue to be confirmed"}</span></span>
-            {nextKit && <span className="mpill kit ng-kit">{nextKit.strip} kit</span>}
+            {nextKit && <span className="mpill kit ng-kit">{kitLabel(nextKit)}</span>}
             <button className="softpill" onClick={() => openMatch(next)}>Details</button>
           </div>
           )}
@@ -2463,7 +2472,7 @@ const shortDate = (iso) => { if (!iso) return "TBC"; const d = new Date(iso + "T
 // our side gets the crest ring and 800-weight ink text.
 function MatchRow({ data, f, onTap }) {
   const home = f.homeAway === "H";
-  const us = data.team.name, usLogo = data.team.logo || OUR_CREST, opp = oppCrestFor(f.opponent, f.opponentLogo, f.opponentCrest);
+  const us = data.team.name, usLogo = ourCrest(data.team), opp = oppCrestFor(f.opponent, f.opponentLogo, f.opponentCrest);
   const { cancelled, scored, result } = fixtureState(f);
   // A carnival game: the carnival's name on a tag line, and a medal in the
   // round column when the game has no round (most don't).
@@ -2478,7 +2487,7 @@ function MatchRow({ data, f, onTap }) {
   const named = f.round ? "" : roundNameText(f.roundName) && roundTag(f.roundName) ? roundNameText(f.roundName) : "";
   const side = (ours, away) => (
     <div className={"mr-side" + (ours ? " ours" : "") + (away ? " away" : "")}>
-      <Crest src={ours ? usLogo : opp.src} drawn={!ours && opp.drawn} name={ours ? us : f.opponent} ours={ours} fill={ours ? ourLogoFill(data.team) : 1} />
+      <Crest src={ours ? usLogo : opp.src} drawn={!ours && opp.drawn} name={ours ? us : f.opponent} ours={ours} fallback={clubCrestOrOurs(data.team)} fill={ours ? ourLogoFill(data.team) : 1} />
       <span className="mr-name">{ours ? us : f.opponent}</span>
     </div>
   );
@@ -3271,10 +3280,12 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
 // The game's kit on its Edit sheet. With the team's kit set (Team settings),
 // the two kits, the team's chosen unless this game was switched: picking the
 // team's kit again puts the game back on it. With none set, "Not set" too, as
-// before the team had one.
+// before the team had one. Each kit is named with the team's colour for it.
 const kitButton = (k) => `${k.side} (${k.colour})`; // "Home (red)"
 function GameKitField({ team, f, setF }) {
+  const kits = teamKits(team);
   const usual = sanitizeStrip(team?.strip);
+  const usualKit = kits.find((k) => k.strip === usual);
   const shown = gameKit(team, f)?.strip || "";
   const pick = (strip) => setF({ ...f, strip: usual && strip === usual ? "" : strip });
   const switched = !!usual && shown !== usual;
@@ -3282,46 +3293,71 @@ function GameKitField({ team, f, setF }) {
     <div className="field"><label>Playing kit</label>
       <div className="seg" role="group" aria-label="Playing kit">
         {!usual && <button className={!shown ? "sel" : ""} aria-pressed={!shown} onClick={() => setF({ ...f, strip: "" })}>Not set</button>}
-        {KITS.map((k) => <button key={k.strip} className={shown === k.strip ? "sel" : ""} aria-pressed={shown === k.strip} onClick={() => pick(k.strip)}>{kitButton(k)}</button>)}
+        {kits.map((k) => <button key={k.strip} className={shown === k.strip ? "sel" : ""} aria-pressed={shown === k.strip} onClick={() => pick(k.strip)}>{kitButton(k)}</button>)}
       </div>
       {usual && <div className="note" style={{ marginTop: 6 }}>{switched
-        ? `Switched for this game. The team usually wears the ${KITS.find((k) => k.strip === usual).colour} ${KITS.find((k) => k.strip === usual).name}.`
+        ? `Switched for this game. The team usually wears the ${usualKit.colour} ${usualKit.name}.`
         : "The team's kit, from Team settings. Switch it for a colour clash."}</div>}
     </div>
   );
 }
 
-// The kit this team wears (team.strip): home (red) or away (blue). Written
-// through /api/team-settings like the cards below; a game can still be
-// switched to the other kit on its Edit sheet.
+// The kit this team wears (team.strip): home or away, and the colour of each
+// (team.kit, from the palette in lib/clubDirectory.js; red and blue until one
+// is chosen). Written through /api/team-settings like the cards below; a game
+// can still be switched to the other kit on its Edit sheet.
 function KitCard({ team, patchLocal }) {
   const named = useContext(PageNamed);
   const cur = sanitizeStrip(team?.strip);
+  const kits = teamKits(team);
   const [err, setErr] = useState("");
-  const pick = async (strip) => {
-    if (strip === cur) return;
-    const prev = team.strip;
+  // One field of the team saved: shown at once, and put back if the save fails.
+  const save = async (patch) => {
+    const prev = Object.fromEntries(Object.keys(patch).map((key) => [key, team[key]]));
     setErr("");
-    teamPatch(patchLocal, { strip });
+    teamPatch(patchLocal, patch);
     try {
-      const res = await fetchJson("/api/team-settings", { strip }, { named });
-      if (res?.team && "strip" in res.team) teamPatch(patchLocal, { strip: res.team.strip });
+      const res = await fetchJson("/api/team-settings", patch, { named });
+      const answered = Object.fromEntries(Object.keys(patch).filter((key) => res?.team && key in res.team).map((key) => [key, res.team[key]]));
+      if (Object.keys(answered).length) teamPatch(patchLocal, answered);
     } catch (e) {
-      teamPatch(patchLocal, { strip: prev });
+      teamPatch(patchLocal, prev);
       setErr(saveErrorText(e));
     }
   };
-  const k = KITS.find((x) => x.strip === cur);
+  const pick = (strip) => { if (strip !== cur) save({ strip }); };
+  // A side's colour: the other side's is sent with it, as the team has it.
+  const paint = (side, key) => {
+    const kit = { ...sanitizeKit(team?.kit), [side]: key };
+    save({ kit });
+  };
+  const k = kits.find((x) => x.strip === cur);
+  const same = kits[0].colour === kits[1].colour;
   return (
     <div className="card">
       <div className="label" style={{ marginBottom: 10 }}>Playing kit</div>
       <div className="seg" role="group" aria-label="Playing kit">
-        {KITS.map((x) => <button key={x.strip} className={cur === x.strip ? "sel" : ""} aria-pressed={cur === x.strip} onClick={() => pick(x.strip)}>{kitButton(x)}</button>)}
+        {kits.map((x) => <button key={x.strip} className={cur === x.strip ? "sel" : ""} aria-pressed={cur === x.strip} onClick={() => pick(x.strip)}>{kitButton(x)}</button>)}
       </div>
       {err && <div className="note" style={{ color: "var(--red)", marginTop: 8 }}>{err}</div>}
       <div className="note" style={{ marginTop: 10 }}>{k
         ? `Games are in the ${k.colour} ${k.name} unless you switch one on its Edit sheet, for a colour clash.`
         : "Pick the kit this team wears. You can still switch any one game to the other kit on its Edit sheet."}</div>
+      {kits.map((x) => {
+        const side = x.side.toLowerCase();
+        return (
+          <div key={x.strip} style={{ marginTop: 14 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", marginBottom: 6 }}>{x.side} kit colour: {x.colour}</div>
+            <div className="kitsw" role="group" aria-label={`${x.side} kit colour`}>
+              {KIT_COLOURS.map((c) => {
+                const on = x.hex === c.hex;
+                return <button key={c.key} type="button" className={"kitsw-b" + (on ? " on" : "")} aria-label={c.name} title={c.name} aria-pressed={on} style={{ background: c.hex }} onClick={() => { if (!on) paint(side, c.key); }} />;
+              })}
+            </div>
+          </div>
+        );
+      })}
+      {same && <div className="note" style={{ marginTop: 10 }}>The home and away kits are the same colour, so switching kits won't help with a colour clash.</div>}
     </div>
   );
 }
@@ -3353,7 +3389,7 @@ function ClubLogoCard({ team, patchLocal, sites }) {
   return (
     <div className="card">
       <div className="label" style={{ marginBottom: 12 }}>Club logo</div>
-      <LogoPicker value={draft} onChange={(v) => { setDraft(v); setSaid(""); setErr(""); }} ui="dash" name={team?.name} sites={sites} disabled={busy} named={named} />
+      <LogoPicker value={draft} onChange={(v) => { setDraft(v); setSaid(""); setErr(""); }} ui="dash" name={team?.name} sites={sites} disabled={busy} named={named} fallback={clubCrestOrOurs(team)} />
       {err && <div className="note" role="alert" style={{ color: "var(--red)", marginTop: 8 }}>{err}</div>}
       {said && <div className="note" role="status" style={{ marginTop: 8 }}>{said}</div>}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
@@ -3702,8 +3738,8 @@ const PERIOD_LABELS = { 1: "Straight through", 2: "2 halves", 3: "3 thirds", 4: 
 // Team-size chips for the default match format: [players on the pitch, keeper by
 // default]. 4v4 is U6-U7 (no keeper); 5v5 is the small-sided variant
 // some hubs and carnivals run (keeper on by default, switch it off below);
-// 6v6 with a keeper is the men's over-35s format; 7v7 U8-U9; 9v9 U10-U11;
-// 11v11 for U12 and up. The keeper switch and the planner's per-game
+// 6v6 with a keeper is the men's over-35s format; 7v7 U8-U9; 9v9 U10-U12;
+// 11v11 for U13 and up. The keeper switch and the planner's per-game
 // override can still set any size from 3 to 11.
 const TEAM_SIZES = [[4, false], [5, true], [6, true], [7, true], [9, true], [11, true]];
 const fits = (formation, outfield) => parseFormation(formation).reduce((s, n) => s + n, 0) === outfield;
@@ -4268,7 +4304,7 @@ function MatchScreen({ data, f, persist, patchLocal, isCoach, viewer, me, setMod
     : null;
   const todayISO = isoLocal(new Date());
   const home = f.homeAway === "H";
-  const us = data.team.name, usLogo = data.team.logo || OUR_CREST, opp = oppCrestFor(f.opponent, f.opponentLogo, f.opponentCrest);
+  const us = data.team.name, usLogo = ourCrest(data.team), opp = oppCrestFor(f.opponent, f.opponentLogo, f.opponentCrest);
   const { cancelled, scored, past, upcoming, result } = fixtureState(f);
   // The kit for this game: its own when the coach switched it, else the team's.
   const kit = gameKit(data.team, f);
@@ -4300,7 +4336,7 @@ function MatchScreen({ data, f, persist, patchLocal, isCoach, viewer, me, setMod
   const openCarnival = () => setModal({ type: "session", payload: carnival, occ: carnival.dateISO });
   const side = (ours) => (
     <div className="mu-side">
-      <Crest src={ours ? usLogo : opp.src} drawn={!ours && opp.drawn} name={ours ? us : f.opponent} ours={ours} fill={ours ? ourLogoFill(data.team) : 1} className="mu-crest" discClass="mu-disc" />
+      <Crest src={ours ? usLogo : opp.src} drawn={!ours && opp.drawn} name={ours ? us : f.opponent} ours={ours} fallback={clubCrestOrOurs(data.team)} fill={ours ? ourLogoFill(data.team) : 1} className="mu-crest" discClass="mu-disc" />
       <span className={"mu-name" + (ours ? " ours" : "")}>{ours ? us : f.opponent}</span>
     </div>
   );
@@ -4328,7 +4364,7 @@ function MatchScreen({ data, f, persist, patchLocal, isCoach, viewer, me, setMod
       )}
       {upcoming && (kit || f.time) && (
         <div className="mpills">
-          {kit && <span className="mpill kit">{kit.strip} kit</span>}
+          {kit && <span className="mpill kit">{kitLabel(kit)}</span>}
           {f.time && <span className="mpill">Arrive {addMin(f.time, -30)}</span>}
         </div>
       )}
@@ -4482,7 +4518,7 @@ function MatchScreen({ data, f, persist, patchLocal, isCoach, viewer, me, setMod
             ? `Result: ${f.us}–${f.them}` +
               ((f.goals || []).length ? `\nGoals: ${(f.goals || []).map(g => `${pname(g.pid)}${g.n > 1 ? " ×" + g.n : ""}`).join(", ")}` : "")
             : `${fmtDate(f.dateISO)} · ${f.time}\n📍 ${f.venue || "TBC"}`) +
-          (gameKit(data.team, f) ? `\n👕 Strip: ${gameKit(data.team, f).strip}` : "") +
+          (gameKit(data.team, f) ? `\n👕 Strip: ${kitLabel(gameKit(data.team, f)).replace(/ kit$/, "")}` : "") +
           (f.focusTitle ? `\n🎯 Focus: ${f.focusTitle}` : "") +
           (f.fruit ? `\n🍊 Fruit: ${pname(f.fruit)}` : "")
         )}>

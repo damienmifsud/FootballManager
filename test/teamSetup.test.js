@@ -1,10 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   DEFAULT_FEATURES, teamFeatures, sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo,
   DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, teamParentsSee, sanitizeParentsSee,
   BUILTIN_RULES, DEFAULT_RULES, teamRules, sanitizeRules,
   sanitizeCoachFields, formationFits, sanitizeMatchFormat,
-  sanitizeSeason, teamSeason, seasonLabel, seasonYears, seasonMonths
+  sanitizeSeason, teamSeason, seasonLabel, seasonYears, seasonMonths, SEASON_YEAR
 } from "@/lib/teamSetup";
 import { defaultFormatForAgeGroup } from "@/lib/planner";
 
@@ -337,12 +337,35 @@ describe("formationFits", () => {
   });
 });
 
+describe("SEASON_YEAR", () => {
+  it("is the year a new team is set up for, and makes a season the server keeps", () => {
+    expect(SEASON_YEAR).toBe(2027);
+    const season = { startISO: `${SEASON_YEAR}-01-01`, endISO: `${SEASON_YEAR}-12-31` };
+    expect(sanitizeSeason(season)).toEqual({ startISO: "2027-01-01", endISO: "2027-12-31" });
+    expect(seasonLabel(season)).toBe("2027");
+  });
+});
+
 describe("sanitizeMatchFormat", () => {
   it("returns the age-group default for junk input", () => {
     expect(sanitizeMatchFormat(undefined, "U7")).toEqual(defaultFormatForAgeGroup("U7"));
     expect(sanitizeMatchFormat(null, "U9")).toEqual({ gameLength: 40, periods: 2, playersOnField: 7, hasGK: true, formation: "2-3-1", subInterval: 10 });
     expect(sanitizeMatchFormat("junk", "U11")).toEqual(defaultFormatForAgeGroup("U11"));
     expect(sanitizeMatchFormat({}, "U11")).toEqual(defaultFormatForAgeGroup("U11"));
+  });
+
+  it("the older age groups' defaults pass as they are: their shapes fit 9 and 11 a side", () => {
+    for (const age of ["U12", "U13", "U14", "U15", "U16"]) {
+      const base = defaultFormatForAgeGroup(age);
+      expect(formationFits(base.formation, base.playersOnField - 1), age).toBe(true);
+      expect(sanitizeMatchFormat(null, age), age).toEqual(base);
+      expect(sanitizeMatchFormat({ ...base }, age), age).toEqual(base);
+    }
+    expect(sanitizeMatchFormat(null, "U12")).toEqual({ gameLength: 60, periods: 2, playersOnField: 9, hasGK: true, formation: "3-4-1", subInterval: 10 });
+    expect(sanitizeMatchFormat(null, "U14")).toEqual({ gameLength: 60, periods: 2, playersOnField: 11, hasGK: true, formation: "4-3-3", subInterval: 10 });
+    expect(sanitizeMatchFormat(null, "U16")).toEqual({ gameLength: 80, periods: 2, playersOnField: 11, hasGK: true, formation: "4-3-3", subInterval: 10 });
+    // A shape that doesn't fit eleven a side falls back to one that does.
+    expect(sanitizeMatchFormat({ formation: "3-4-1" }, "U13").formation).toBe("4-4-2");
   });
 
   it("keeps a valid format as-is", () => {
@@ -473,5 +496,90 @@ describe("Suggest: which teams and which coaches", () => {
     expect(canSuggest({ suggestCoaches: ["coach@a.com"] }, "coach@a.com")).toBe(false); // off by default
     expect(canSuggest(team, "")).toBe(false); // team-code mode has no email
     expect(canSuggest(team, null)).toBe(false);
+  });
+});
+
+import { friendlyCode } from "@/lib/teamSetup";
+
+// The team code the server makes up when the setup sends none (app/api/teams):
+// two words and a number, easy to read out, drawn with Web Crypto.
+describe("friendlyCode — a team code made up", () => {
+  const SHAPE = /^(red|gold|swift|lucky|mighty|brave|flying|rapid)-(kanga|roo|striker|keeper|winger|boot|goal|eagle)-[1-9]\d$/;
+
+  it("is two words and a number from 10 to 99, joined by dashes", () => {
+    for (let i = 0; i < 200; i++) expect(friendlyCode()).toMatch(SHAPE);
+  });
+
+  it("varies from one code to the next", () => {
+    const codes = new Set(Array.from({ length: 50 }, () => friendlyCode()));
+    expect(codes.size).toBeGreaterThan(40);
+  });
+
+  it("takes each part from crypto.getRandomValues, the whole range of each", () => {
+    const spy = vi.spyOn(globalThis.crypto, "getRandomValues");
+    for (const p of [[0, 0, 0], [7, 15, 89], [4294967295, 4294967295, 4294967295]]) spy.mockImplementationOnce((arr) => { arr.set(p); return arr; });
+    try {
+      expect([friendlyCode(), friendlyCode(), friendlyCode()]).toEqual(["red-kanga-10", "rapid-eagle-99", "rapid-eagle-85"]);
+      expect(spy).toHaveBeenCalledTimes(3);
+      expect(spy.mock.calls[0][0]).toBeInstanceOf(Uint32Array);
+      expect(spy.mock.calls[0][0]).toHaveLength(3);
+    } finally { spy.mockRestore(); }
+  });
+});
+
+import { sanitizeClub, sanitizeKit, teamKits, gameKit, kitLabel } from "@/lib/teamSetup";
+
+describe("a team's club and the colours of its two kits", () => {
+  it("sanitizeClub keeps a directory club as its key, and any other club as typed", () => {
+    expect(sanitizeClub("brisbane-city")).toBe("brisbane-city");
+    expect(sanitizeClub("  Brisbane   City FC ")).toBe("brisbane-city");
+    expect(sanitizeClub("uq fc")).toBe("uqfc");
+    expect(sanitizeClub("  Valley   Wanderers FC ")).toBe("Valley Wanderers FC");
+    expect(sanitizeClub("x".repeat(200))).toHaveLength(80);
+  });
+
+  it("sanitizeClub answers no club for anything that is not a name", () => {
+    for (const v of ["", "   ", null, undefined, 7, ["brisbane-city"], { key: "brisbane-city" }]) expect(sanitizeClub(v)).toBe("");
+  });
+
+  it("sanitizeKit keeps the home and away colours that are in the palette, and drops the rest", () => {
+    expect(sanitizeKit({ home: "sky", away: "navy" })).toEqual({ home: "sky", away: "navy" });
+    expect(sanitizeKit({ home: "sky", away: "teal", third: "red" })).toEqual({ home: "sky" });
+    expect(sanitizeKit({ home: "Sky", away: 7 })).toEqual({});
+    for (const v of [null, undefined, "sky", ["sky", "navy"], 3, {}]) expect(sanitizeKit(v)).toEqual({});
+  });
+
+  it("teamKits: a team that chose no colours has the red home kit and blue away kit it always had", () => {
+    for (const team of [undefined, null, {}, { kit: {} }, { kit: { home: "teal" } }]) {
+      expect(teamKits(team)).toEqual([
+        { strip: "Red", side: "Home", name: "home kit", colour: "red", hex: "#C8102E" },
+        { strip: "Blue", side: "Away", name: "away kit", colour: "blue", hex: "#2857C4" }
+      ]);
+    }
+  });
+
+  it("teamKits: the team's colours, by name and swatch, with the stored strip unchanged", () => {
+    expect(teamKits({ kit: { home: "sky", away: "navy" } })).toEqual([
+      { strip: "Red", side: "Home", name: "home kit", colour: "sky blue", hex: "#6CB4EE" },
+      { strip: "Blue", side: "Away", name: "away kit", colour: "navy", hex: "#14213D" }
+    ]);
+    // One side chosen: the other keeps its old colour and word. Royal blue chosen is said in full.
+    expect(teamKits({ kit: { home: "green" } }).map((k) => k.colour)).toEqual(["green", "blue"]);
+    expect(teamKits({ kit: { away: "blue" } }).map((k) => k.colour)).toEqual(["red", "royal blue"]);
+  });
+
+  it("gameKit says the kit in the team's colours, for the team's usual kit and for a game switched", () => {
+    const team = { strip: "Red", kit: { home: "sky", away: "navy" } };
+    expect(gameKit(team, {})).toEqual({ strip: "Red", side: "Home", name: "home kit", colour: "sky blue", hex: "#6CB4EE", from: "team" });
+    expect(gameKit(team, { strip: "Blue" })).toEqual({ strip: "Blue", side: "Away", name: "away kit", colour: "navy", hex: "#14213D", from: "game" });
+    expect(gameKit({ kit: { home: "sky" } }, {})).toBeNull();
+    expect(gameKit({ strip: "Blue" }, {})).toMatchObject({ colour: "blue", hex: "#2857C4" });
+  });
+
+  it("kitLabel names a kit by its colour, as the old red and blue kits were", () => {
+    expect(kitLabel(gameKit({ strip: "Red" }, {}))).toBe("Red kit");
+    expect(kitLabel(gameKit({ strip: "Red" }, { strip: "Blue" }))).toBe("Blue kit");
+    expect(kitLabel(gameKit({ strip: "Red", kit: { home: "sky" } }, {}))).toBe("Sky blue kit");
+    expect(kitLabel(null)).toBe("");
   });
 });

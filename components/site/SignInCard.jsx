@@ -50,7 +50,9 @@ function Person() {
   );
 }
 
-export default function SignInCard({ club: own = null, clubs = [], change = "/login", screen = "signin", error = null, email: who = "", viewAs = false, admin = null }) {
+// `callbackUrl` is where a sign-in finishes: "/" unless /login was asked to
+// come back somewhere (an AI assistant's consent page, app/oauth/authorize).
+export default function SignInCard({ club: own = null, clubs = [], change = "/login", screen = "signin", error = null, email: who = "", viewAs = false, admin = null, callbackUrl = "/" }) {
   const signingIn = screen === "signin";
   const [providers, setProviders] = useState(null);
   const [email, setEmail] = useState("");
@@ -74,13 +76,13 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
     if (!pw || busy) return; setBusy(true); setErr(false);
     try {
       const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pw }) });
-      if (res.ok) { router.push("/"); router.refresh(); } else { setErr(true); setBusy(false); }
+      if (res.ok) { router.push(callbackUrl); router.refresh(); } else { setErr(true); setBusy(false); }
     } catch { setErr(true); setBusy(false); }
   };
 
   const sendLink = () => {
     if (!looksLikeEmail(email)) return;
-    signIn("resend", { email: email.trim(), callbackUrl: "/", redirect: false });
+    signIn("resend", { email: email.trim(), callbackUrl, redirect: false });
     if (failed) { setFailed(false); dropError(); }
     setView("sent");
   };
@@ -139,8 +141,8 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
           {accounts && (<>
             {sso && (
               <div className="fm-si-sso">
-                {has("google") && <button type="button" className="fm-btn fm-btn-out fm-btn-block" onClick={() => signIn("google", { callbackUrl: "/" })}>Continue with Google</button>}
-                {has("microsoft-entra-id") && <button type="button" className="fm-btn fm-btn-out fm-btn-block" onClick={() => signIn("microsoft-entra-id", { callbackUrl: "/" })}>Continue with Microsoft</button>}
+                {has("google") && <button type="button" className="fm-btn fm-btn-out fm-btn-block" onClick={() => signIn("google", { callbackUrl })}>Continue with Google</button>}
+                {has("microsoft-entra-id") && <button type="button" className="fm-btn fm-btn-out fm-btn-block" onClick={() => signIn("microsoft-entra-id", { callbackUrl })}>Continue with Microsoft</button>}
               </div>
             )}
             {sso && magic && <div className="fm-si-or" aria-hidden="true">or</div>}

@@ -137,6 +137,14 @@ describe("askTeamData — training, the record and the squad", () => {
     expect(text).toMatch(/Squad: 3 players\.$/);
   });
 
+  it("says the kits in the team's own colours once it has chosen them", () => {
+    const team = { name: "Riverside FC U10", strip: "Red", kit: { home: "sky", away: "navy" } };
+    const text = askTeamData(doc({ team, fixtures: [game("a"), game("b", { round: 2, dateISO: "2026-06-20", opponent: "Seaside", strip: "Blue" })] }), TODAY);
+    expect(linesOf(text)[2]).toBe("Kit: the club's home kit is sky blue and its away kit is navy. This team wears the sky blue home kit, unless a game below says it was switched.");
+    expect(gameLine(text, "Valley")).toContain("| kit: sky blue (home kit)");
+    expect(gameLine(text, "Seaside")).toContain("| kit: navy (away kit), switched for this game");
+  });
+
   it("gives no record before a season game has a score", () => {
     const text = askTeamData(doc({ fixtures: [game("a"), game("b", { round: 2, comp: "cw", compName: "Winter Cup", status: "played", us: 2, them: 0, dateISO: "2026-06-01" })] }), TODAY);
     expect(text).not.toContain("Season record");

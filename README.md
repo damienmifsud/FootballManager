@@ -95,6 +95,9 @@ can't message families. Sign-in links are the only emails it sends, and, if you 
 them up, the register interest emails from its copy of the public site (see
 "FootballMGR's own address"): their subjects start "[Development site]".
 
+It can run on Render, as below, or on Azure App Service (next section), with the real
+site staying on Render either way.
+
 Setting it up, once:
 
 1. **A `dev` branch** on GitHub, made from `main`.
@@ -129,6 +132,108 @@ Setting it up, once:
 Then every change goes to `dev` first, and the development site updates by itself. When
 it's right there, a pull request from `dev` to `main` puts it on the real site, and `dev`
 is then brought level with `main` again. `CLAUDE.md` has the steps Claude sessions follow.
+
+---
+
+## The development site on Azure
+
+The development site can run on Azure App Service in Australia East instead of Render.
+GitHub Actions tests, builds and deploys it on every push to `dev`
+(`.github/workflows/azure-dev.yml`), signing in to Azure with no stored password, and
+the site sends its emails with no client secret (see "Email from Microsoft 365"). The
+real site stays on Render. It costs a Basic (B1) App Service plan, billed by the hour
+whether it is busy or not; the Azure pricing calculator gives the current price for
+Australia East.
+
+### 1. An Azure subscription, and who pays for it
+
+Decide this first: a grant arrives as a subscription of its own, and anything built in
+another would have to be moved into it.
+
+- **Microsoft for Nonprofits.** A club registered as a charity or not-for-profit (in
+  Australia, with the ACNC) can claim an Azure grant of US$2,000 a year. Check the club
+  qualifies (learn.microsoft.com, "Microsoft for Nonprofits eligibility"), then sign in
+  at nonprofit.microsoft.com with the Microsoft 365 admin account, register the club and
+  wait for it to be verified. In the Nonprofit portal, activate the Azure grant offer
+  with the same account: it becomes an "Azure Sponsorship" subscription in the club's
+  Microsoft 365 organisation, renewed each year. Use it below.
+- **Microsoft for Startups** isn't for clubs: it takes privately held, for-profit
+  companies that make software of their own.
+- **Pay as you go**, otherwise:
+  1. Sign in at portal.azure.com with the Microsoft 365 admin **work** account, not a
+     personal Microsoft account. The subscription then belongs to the club's Microsoft
+     365 organisation, which email with no secret needs.
+  2. Subscriptions, **+ Add**. If the organisation already has a billing account (it
+     buys Microsoft 365 straight from Microsoft), choose it, plan **Microsoft Azure
+     Plan**, name `FootballMGR Dev`. If not, the portal takes you to pay-as-you-go
+     sign-up: country **Australia** (it bills in Australian dollars, and the country
+     can't be changed later), the club's legal address and a card.
+  3. **A budget**, since pay as you go has no limit: Cost Management, Budgets, **+ Add**,
+     the subscription, monthly, about A$40, with emails at 50%, 80% and 100% (and 100%
+     forecast) to the club's admin mailbox. A budget warns; it doesn't stop anything.
+
+### 2. Set it up (Azure Cloud Shell, about 15 minutes)
+
+Open shell.azure.com and choose **Bash** ("No storage account required" is fine, as
+nothing needs keeping there), then:
+
+    git clone -b dev https://github.com/damienmifsud/FootballManager.git
+    bash FootballManager/scripts/azure/setup-dev.sh --subscription "FootballMGR Dev"
+
+`--subscription` takes your subscription's name: `FootballMGR Dev` if you made it as
+above, the grant's own name (often "Azure Sponsorship") if the club has one.
+`az account list -o table` lists them; left out, the one Cloud Shell is on is used.
+
+`scripts/azure/setup-dev.sh` makes:
+
+- A resource group, a B1 Linux plan and a Node 24 web app: HTTPS only, TLS 1.2 or
+  later, no FTP and no publishing passwords, always on (free on B1, so no waking up),
+  logs kept. Its address is like
+  `footballmgr-dev-<letters>.australiaeast-01.azurewebsites.net`, and comes back the
+  same if the app is ever made again.
+- Its settings: `APP_ENV=development` and `AUTH_URL` (its own address). Then it asks
+  for the ones to copy from the Render development service: the development database's
+  Upstash URL and token (never the real site's), `ADMIN_EMAILS`, sign-in, Ask. Secret
+  ones are typed unseen; Enter leaves one out, or for `AUTH_SECRET`, `CALENDAR_KEY` and
+  `CRON_SECRET` makes a new one.
+- The identity GitHub Actions deploys as: a managed identity that trusts a job on this
+  repository's `dev` branch, and may deploy to this one web app and nothing else.
+- Email with no secret, if `scripts/m365/setup-mail.ps1` has made "FootballMGR server"
+  (see "Email from Microsoft 365"). It asks for the mailbox address. If you gave the
+  development site an app and mailbox of its own (`setup-mail.ps1 -AppName ...`), add
+  `--mail-app "<its name>" --mailbox <its mailbox>`.
+- The five GitHub Actions variables the workflow reads (`AZURE_CLIENT_ID`,
+  `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_WEBAPP_NAME`,
+  `AZURE_RESOURCE_GROUP`), none of them secret: set for you if `gh auth login` was run
+  first, or printed to add under the repository's Settings, Secrets and variables,
+  Actions, Variables. Until they're there, the workflow does nothing.
+
+It asks before making anything that costs money, and is safe to run again: each step
+looks first. Cloud Shell closes after 20 minutes without typing; just run it again.
+
+### 3. Deploy it and move over
+
+1. **The first deploy** is the next push to `dev` (ask a Claude session to make one), or,
+   once this workflow is on `main` too, GitHub, **Actions**, "Development site on
+   Azure", **Run workflow** on `dev` (GitHub offers that button only for a workflow on
+   the default branch). From then on every push to `dev` deploys it, after the tests
+   pass, and checks it answers.
+2. Google or Microsoft sign-in: add the two callback addresses the script printed to
+   the same apps as the Render development site's.
+3. Open the address and sign in. Try a team page, `/connect`, and an assistant
+   connected to the address plus `/api/mcp`.
+4. When it all works, turn off **Auto-Deploy** on the Render development service, so
+   `dev` goes only to Azure. Assistants connected to the Render address must be
+   connected again at the new one.
+
+**Good to know.** A request gets 230 seconds at most. Logs:
+`az webapp log tail -g rg-footballmgr-dev -n footballmgr-dev`, or the portal's Log
+stream. For a domain of its own, add it under the web app's Custom domains, then set
+`AUTH_URL` to it. To take it all down: `az group delete -n rg-footballmgr-dev`; remove
+the federated credential `footballmgr-dev-appservice-mail` from "FootballMGR server"
+(Microsoft Entra admin center, App registrations, Certificates & secrets); and delete
+the five `AZURE_` variables from the repository (Settings, Secrets and variables,
+Actions), or every push to `dev` will try to deploy and fail.
 
 ---
 
@@ -379,6 +484,17 @@ expired secret, or `ErrorAccessDenied` for a missing permission, and the ids Mic
 support asks for: a sign-in's AADSTS number, trace id and correlation id, or Graph's
 request-id and date. Microsoft's own message isn't logged, as it can quote an address.
 
+**On Azure, with no secret.** On the development site on Azure, the site needs no client
+secret: `scripts/azure/setup-dev.sh` gives the web app a managed identity and has
+"FootballMGR server" trust it (a federated credential). The site asks Azure for the
+identity's token and signs in as "FootballMGR server" with it, so Exchange still lets it
+send from its one mailbox and no other. Its settings are `M365_TENANT_ID`,
+`M365_CLIENT_ID`, `M365_MAILBOX` and `M365_MANAGED_IDENTITY_CLIENT_ID` (the identity's
+client ID) in place of `M365_CLIENT_SECRET`; the script takes the secret off if it was
+there. There's nothing to renew. A failed send is logged with Microsoft's code, like
+`AADSTS70021` if the trust is missing. It works only on Azure: the real site on Render
+keeps its secret.
+
 ---
 
 ## Team-code mode vs. account mode
@@ -489,6 +605,233 @@ Requires `ANTHROPIC_API_KEY` (server-side; never sent to the browser). Optional
 "not configured" message. Document text is capped per request so a large rulebook
 can't blow the context; keep it to a few key PDFs (scanned/image-only PDFs won't
 extract — use a text PDF or paste the text).
+
+---
+
+## Connect an AI assistant (MCP)
+
+People can use the site from their own AI assistant, by chat or by voice: Claude, ChatGPT,
+Grok, Grok Bot, or anything else that speaks MCP (the Model Context Protocol). "Is Sam in for
+Saturday?", "Mark Mia out of training on Thursday, she's sick", "Who's on fruit this
+week?", "How many goals has Levi scored?" The assistant works **as the person who
+connected it**: it sees only their teams, with the role they have there, and every
+change goes through the same route code a browser uses, so it can do nothing their
+login can't do on the site. A parent can answer only for their own child.
+
+**What it can do now:** read the schedule, any game, training or event (kick-off,
+arrive-by, venue, kit, result, duties, who's in), duties, the squad, season stats, the
+team overview and the team's documents. Changes: replies (in or out, with a reason) and
+duties (taking or handing back fruit and jersey washing; coaches also assign duties and
+goalkeeper). Adding or changing games, training and players, lineups and match day, and
+club admin are still done on the site.
+
+Nothing is changed straight from what you say: the assistant first says the change back
+to you (the child, and the game or event with its day and time) and saves it only once
+you say that's the one.
+
+**Switching it on.** It needs account sign-in (`AUTH_SECRET`); with only a team code it
+stays off, since a shared code says nothing about who is asking. Then:
+
+- `MCP_ENABLED` = `true` turns it on, `false` turns it off. Left unset, it is **on for
+  the development site only** (`APP_ENV=development`), so the real site sends nothing
+  to any AI company until the club decides it should.
+- Off, `/api/mcp`, `/oauth/...`, `/.well-known/oauth-...`, `/connect` and `/assistant`
+  all answer 404, and no token works.
+- `AUTH_URL` must be the site's own address: sign-in for assistants happens there.
+- The address people give their assistant is that address plus `/api/mcp`, exactly
+  (no final slash), e.g. `https://olympicfc.footballmgr.au/api/mcp`. `/connect` shows it
+  with a Copy button and how to add it to Claude, ChatGPT, Grok and Grok Bot. A club's own
+  address works too; for a club on a domain of its own, add the host name to
+  `MCP_HOSTS` (comma-separated).
+
+**Signing in.** An assistant that adds a server by its address (Claude's connectors,
+ChatGPT's developer mode, Grok's connectors, Grok Bot, Claude Code, Grok Build) registers itself and
+sends the person here to sign in and choose Allow (OAuth 2.1 with PKCE; apps register
+by dynamic client registration or a client metadata document). The person chooses
+whether it may make changes, and a club admin whether it may use that role. Its access
+lasts a day and renews itself for up to 90 days of use; then the person allows it again.
+Voice agents, bots and scripts that take a key instead (the xAI and OpenAI APIs,
+ElevenLabs, Vapi, n8n) use a **personal token** made on `/connect`, for 30, 90 or 365
+days, shown once, sent as `Authorization: Bearer <token>`.
+
+**Grok and Grok Bot** are two apps. Grok (grok.com) adds the site under Connectors, New
+Connector, Custom, and signs in with its own metadata document. Grok Bot (the agent app,
+on the plans that include it: Premium, Super or Ultra on The X Subscription, a linked
+SuperGrok or X Premium+, Grok Business, or a paid Cursor plan) adds it by asking a Bot to
+add the MCP server, or under Connect apps, Add a custom connector, Remote HTTPS, then
+Authenticate; it most likely signs in with Cursor's metadata document (Cursor runs its
+sign-in), so the Allow page may name Cursor, and says why. Adding the site to one doesn't
+add it to the other, unless Grok Bot has been linked under Grok's Connectors, which lets
+the Bots use Grok's connectors. Tagging @bot on X doesn't work for accounts based in
+Australia, and Grok's connectors are documented for grok.com and the Grok apps, not for
+@grok replies on X. A bot built on the xAI API passes a personal token in its remote MCP
+tool's `authorization` field; "Bearer" there is optional, as a doubled "Bearer Bearer" is
+read as one.
+
+**Ending it.** Each person sees their connections on `/connect`, with a Disconnect each.
+A super admin can end every connection on the site at once from the same page. Each
+connection may make 120 calls and 30 changes a minute. Every change an assistant
+makes is logged (which connection, which team, what), as are new connections and
+ended ones; refused tokens go to the server's log.
+
+**Children's data.** What a person asks about goes to the AI company they chose, under
+their own account with it, as anything they type there would. The tools send the
+least that answers: no contact details or coach notes unless asked for, a reason for
+being away only to a coach or about the person's own child, never the calendar key,
+photos or video links. A team document is passed on marked as information to read,
+not instructions to follow. Tell families in the club's privacy notice before
+turning it on for the real site.
+
+**On the development site.** The free Render plan sleeps after 15 minutes idle and takes
+about a minute to wake, which can be longer than an assistant waits when it connects.
+Open the site in a browser first, or keep it awake with a free scheduled ping (e.g.
+cron-job.org, every 10 minutes, to `/robots.txt`). On Azure it is always on.
+
+**Checking a site from outside:**
+
+```bash
+node scripts/mcp-smoke.mjs https://YOUR-SITE/api/mcp
+MCP_TOKEN=fmgr_pat_... node scripts/mcp-smoke.mjs https://YOUR-SITE/api/mcp   # also lists the tools
+```
+
+### Apps for the club
+
+Most assistants register themselves when they connect. Microsoft's don't: Copilot and
+Copilot Studio want an app ID and secret made beforehand, and that app mustn't run out
+(one that registered itself goes if it isn't used within a day, or for 180 days). A
+super admin makes these on `/connect`, under **Apps for the club**: choose what it's for
+(the return address is filled in), **Make**, and copy the ID and secret into Microsoft's
+form. The secret is shown once; **New secret** makes another, and the old one stops at
+once. The card lists the sign-in, token and refresh addresses Microsoft asks for too.
+
+A club app never runs out, and the consent page says the club set it up. Each person
+still signs in as themselves and chooses Allow, so it can do only what they can. One
+ticked "may sign in without PKCE" (Copilot Studio's sign-in can't do PKCE) must send
+its secret every time. Removing an app stops it signing anyone in or renewing a
+connection; what it holds already runs out within a day.
+
+### Microsoft Copilot and Copilot Studio
+
+#### Microsoft Copilot for coaches
+
+An agent in Microsoft 365 Copilot Chat, Teams and Outlook, for coaches and the committee
+with accounts in the club's Microsoft 365. It needs no Copilot licence and no
+pay-as-you-go: Copilot Chat comes with Microsoft 365, and an agent that only calls the
+site is included. Each person signs in to Football MGR once, with their own account, so
+the email on their Microsoft account must be the one they have here.
+
+1. **The club app.** On `/connect`, Apps for the club, choose "Microsoft Copilot (Teams,
+   Copilot Chat)" and Make. Keep the ID and secret to hand.
+2. **Register it with Microsoft.** In the Teams Developer Portal (dev.teams.microsoft.com,
+   Tools, OAuth client registration, Register client), signed in as a Microsoft 365
+   admin:
+   - Registration name: `FootballMGR Copilot` (`FootballMGR Copilot Dev` for the
+     development site)
+   - Base URL: the site's address plus `/api/mcp`, exactly
+   - Restrict usage by org: **My organization only**; by app: **Any Teams app**
+   - Client ID and secret: the club app's
+   - Authorization endpoint `…/oauth/authorize`; token and refresh endpoint
+     `…/oauth/token` (the site's address in front of each, as the card shows)
+   - Scope `read write`; PKCE on
+   Save, and copy the **OAuth client registration ID**.
+3. **Build the agent's package:**
+
+       node scripts/microsoft/copilot-agent.mjs --site https://SITE --reference-id ID
+
+   (`--name "FootballMGR Dev"` for the development site; `--privacy` and `--terms` for
+   the club's pages, which Microsoft shows.) It writes a zip from the templates in
+   `microsoft/copilot-agent`, with an app ID worked out from the site's address, so the
+   development site's agent never replaces the real one's.
+4. **Upload it.** Microsoft 365 admin center, Agents, Settings: allow agents built by
+   your organisation. Then Agents, All agents, **Add agent**, choose the zip; publish
+   and deploy it to yourself first. Open Copilot Chat (m365.cloud.microsoft/chat),
+   choose FootballMGR, ask "What's on for my teams this week?", Allow, sign in, Allow on
+   the site. Then publish it to a coaches group or everyone.
+5. **Changing it.** New or changed tools on the site need nothing done: Copilot asks the
+   site for them. A changed package needs a higher `--version` and the new zip uploaded
+   to the same agent.
+
+Copilot asks before every change ("Mark Sam out for Saturday"), but not before reading.
+
+#### Copilot Studio for coaches
+
+Copilot Studio builds agents of its own, published to Teams and Copilot. It needs a
+Power Platform environment linked to pay-as-you-go billing on the Azure subscription
+(Copilot Credits, US$0.01 each; a call to the site uses about 5, an answer about 2).
+Coaches with a Microsoft 365 Copilot licence use it without credits.
+
+1. In copilotstudio.microsoft.com, a new agent (generative orchestration; turn off web
+   knowledge). Tools, Add a tool, New tool, **Model Context Protocol**: the site's
+   address plus `/api/mcp`, authentication OAuth 2.0.
+2. Try **Dynamic discovery** first: it registers itself. If that fails, choose
+   **Manual**: make a club app on `/connect` ("Copilot Studio tool") and give Copilot
+   Studio its ID, secret, the authorization and token addresses (the refresh address is
+   the token one) and scope `read write`. Create; Copilot Studio then shows a callback
+   address (`https://global.consent.azure-apim.net/redirect/…`). Add that to the club
+   app (Change, Return addresses) and save.
+3. Open the tool and set **Credentials to use** to **End user credentials**, so each
+   coach signs in as themselves; never the maker's.
+4. New tools on the site take 12 to 24 hours to show in Copilot Studio.
+
+#### Copilot Studio for parents
+
+Parents have no account in the club's Microsoft 365, so their agent signs them in to
+Football MGR itself:
+
+1. A second agent, with **Settings, Security, Authentication, Authenticate manually**,
+   service provider **Generic OAuth 2**, and a club app made on `/connect` with "Copilot
+   Studio chat sign-in" (its return address is
+   `https://token.botframework.com/.auth/web/redirect`; it signs in without PKCE):
+   - Client ID and secret: the club app's
+   - Authorization URL template `https://SITE/oauth/authorize`, query string
+     `?client_id={ClientId}&response_type=code&redirect_uri={RedirectUrl}&scope={Scopes}&state={State}`
+   - Token URL template and refresh URL template `https://SITE/oauth/token`, query
+     string `?`
+   - Token body
+     `code={Code}&grant_type=authorization_code&redirect_uri={RedirectUrl}&client_id={ClientId}&client_secret={ClientSecret}`
+   - Refresh body
+     `refresh_token={RefreshToken}&redirect_uri={RedirectUrl}&grant_type=refresh_token&client_id={ClientId}&client_secret={ClientSecret}`
+   - Scope list delimiter `,`; scopes `read write`; require users to sign in
+2. Topics that call the site: for each ("Next games", "My duties", "Mark my child
+   in or out"), a Send HTTP request node, POST to `https://SITE/api/mcp`, headers
+   `Authorization` = `"Bearer " & System.User.AccessToken`, `Content-Type` =
+   `application/json`, `Accept` = `application/json, text/event-stream`, body like
+   `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_schedule","arguments":{}}}`.
+   In "Mark my child in or out", a reply saves only when its `event` is a ref. Any
+   other words are answered "Not saved yet", naming the game or event found with its
+   ref: ask the parent whether that's the one, and on yes send the request again with
+   that ref as the `event` (and no `from` or `to`). If it names several, send one
+   reply per ref, each with the child it names as the `player`. A ref is one child's
+   event; an answer that says a ref is another team's names that child's own event and
+   its ref, to ask about the same way. Send days as the parent said them ("tomorrow",
+   not a date worked out), and use `from` and `to` only when they mean every event on
+   those days.
+3. **On the site.** Channels, Web app (or Custom website): copy the address in the
+   embed code's `src`, and set `COPILOT_STUDIO_CHAT_URL` to it. Signed-in families then
+   find the chat at `/assistant`, and `/connect` links to it. Only an https address at
+   microsoft.com is taken.
+
+WhatsApp isn't possible for now: Copilot Studio's WhatsApp channel goes through Azure
+Communication Services, which takes no new WhatsApp connections since 23 October 2026.
+Send families the `/assistant` link instead.
+
+### VS Code and GitHub Copilot
+
+GitHub Copilot's agent mode in VS Code (and Visual Studio) uses MCP servers too. Add the
+site to `.vscode/mcp.json` in a project, or to the user settings (MCP: Open User
+Configuration):
+
+```json
+{ "servers": { "footballmgr": { "type": "http", "url": "https://SITE/api/mcp" } } }
+```
+
+Start it from the file's Start link; VS Code registers itself and opens the site to sign
+in and Allow. Claude Code: `claude mcp add --transport http footballmgr https://SITE/api/mcp`.
+
+The code is in `app/api/mcp` (the endpoint), `lib/mcp/tools` (what an assistant can do),
+`lib/mcp/oauth.js` and `app/oauth` (signing in), `app/connect` (the page),
+`lib/mcp/clubApps.js` (apps for the club), `microsoft/copilot-agent` and
+`scripts/microsoft` (the Copilot agent), and `app/assistant` (the club's chat).
 
 ---
 
@@ -668,6 +1011,124 @@ role held there.
 
 A club admin sees the team wizard, the role table and the league link on one page.
 
+### Setting up a team
+
+**Add a team** (on an empty club, **Set up the first team**, with a list of what helps to
+have to hand) walks through the questions in the order they come up, one step at a time.
+Only the name is needed; every other step can be skipped. Team, Coaches, Fixtures and
+Extras can be filled in later with **Edit**; players and training are added in the team
+itself, on its Squad and Calendar tabs. The numbered steps at the top go straight to any
+step, and nothing typed in one is lost by moving to another.
+
+1. **Team**: its club first, then its age group (U8 to U16, which sets how it plays to
+   begin with, said under the chips), its division (shown on the team's home screen, and
+   used to find the team's draw) and its name.
+   - **Club** is typed, with the clubs built into the app offered underneath as it is
+     typed (the arrow keys and Enter work too). Picking one decides the logo the team
+     shows, when the app has that club's crest (it is shown beside the name), and fills
+     in its kit colours on the Extras step. A club that isn't listed can be typed in
+     full: the team then shows its initials until a logo is added. The list is
+     `CLUB_DIRECTORY` in `lib/clubDirectory.js`, the one place to add a club.
+   - **Team name** is suggested from the club, age group and division ("Brisbane City FC
+     U10 FQA2") until a name is typed in the box, which is then the team's. It needs at
+     least two letters or numbers in it, as the team's ID is made from it.
+
+   The season is not asked: a new team is set up for 2027, 1 January to
+   31 December, and the step says so. (The year is `SEASON_YEAR` in `lib/teamSetup.js`,
+   the one place to change each year.)
+2. **Coaches**: the staff list, up to six people. Everyone given an email here can sign
+   in and coach the team. Families see each person's name and title, and can call,
+   WhatsApp or email them on the mobile and email given. **Coach logins not on the staff
+   list** takes any other coach emails, which families don't see.
+3. **Fixtures**: the link to the team's fixtures page on Squadi, and a row for each
+   other competition (Squadi, Dribl or Majestri), each read back as it is pasted. A link
+   typed out rather than pasted is read with **Read link**; until then, a row with no
+   draw says no games come in from it. A club admin who changes a draw's link takes the
+   old draw away with it, so the new link is the draw once it is read; a draw the site's
+   owner entered by hand stays when a link to another site is added. The main league's
+   scores are entered by the coaches; another competition can take its scores from its
+   draw. Draws not out yet are added later with Edit.
+4. **Players and families**: the Majestri export or a pasted list. Parents' emails come
+   with it, so families can sign in.
+5. **Training**: weekly sessions, up to seven, on the team calendar and every family's
+   subscribed one. A day with no start time isn't kept.
+6. **Extras**: the kit (the colour of the home kit and of the away kit, and which of
+   them the team usually wears), duties and features, what parents see, the team's
+   logo, and the WhatsApp link on the team's home screen. Each starts with a default.
+   The kit colours come from the club when it is one of those in Football Queensland's
+   kit register, and either can be changed. The team's logo is not asked for when the
+   app has the club's crest and the team has no logo of its own.
+7. **Check and create**: what the team will be set up with, a **Change** button for each
+   part, and a warning when no coach has an email (nobody could sign in to run it) or a
+   draw is added that no games can come in from yet.
+
+**Create team** and **Save changes** are never greyed out: pressed with something
+missing or wrong, they say what it is, with **Go to** the step it is on. Once it is
+created the page says who can sign in now (the coaches by name, how many families),
+whether games will come in and from which draws not yet, what is still missing, and where
+everyone signs in, with **Open** for the team. Editing a team shows the Team, Coaches,
+Fixtures and Extras steps, with **Save changes** on each. A team set up before clubs
+were asked for has none: its Club box is empty and can stay that way, and nothing about
+it changes until one is given. An edit never changes the team's name by itself, and
+changes its kit colours only when its club is changed to one in the kit register (and
+no colour was picked by hand in the form). An edit leaves the team's
+season as it is: the Team step says which it is (or that the team follows the calendar
+year), and the coach changes it in Team settings.
+
+A team starts with its age group's format, which its coach can change in Team settings:
+
+| Age group | Players a side | Game |
+|---|---|---|
+| U8, U9 | 7 with a keeper | 2 x 20 minutes |
+| U10, U11 | 9 with a keeper | 2 x 25 minutes |
+| U12 | 9 with a keeper | 2 x 30 minutes |
+| U13, U14 | 11 with a keeper | 2 x 30 minutes |
+| U15, U16 | 11 with a keeper | 2 x 40 minutes |
+
+U6 and U7 are not offered: they play in-house games, with no draw to find. A team already
+saved as U6 or U7 keeps its age group, which shows as a chip of its own on Edit.
+
+A team saved as U12+ before (how U12 was offered then) shows U12 chosen on Edit, and is
+saved as U12 when its form is saved. Its match format stays as it was until then, and
+after it if the coach had set one or it was the 7 a side one it began with.
+
+In the team list, **No fixtures yet** marks a team no games come in for, and **Draw not
+connected** one with a link to a draw's page on Squadi, Dribl or Majestri that nothing
+was read from (a link kept when its read failed, or a club admin's Dribl link whose draw
+couldn't be read): **Edit** and **Read link**, or the site's owner entering the draw by
+hand, connect it.
+
+The team code (only used in team-code mode) is shown to nobody in the setup, the site's
+owner included: the server makes one up for a new team, and an edit leaves it as it is.
+Some of the rest is for the site's owner only, so a club admin never sees it: the team's
+ID and where it is defined, **Remove**, the calendar link and key, **Suggest** (the AI lineup, which the
+owner pays for), a draw's IDs or Dribl request typed by hand, and what a Dribl link says
+about the opposition's logos (the club logo library, below) and the shape of Dribl's
+answer. The server holds the same lines: a club admin's request can't set a team code
+or calendar key, turn Suggest on or choose who has it, and the team list sent to a club
+admin carries no codes or keys. (A club admin who opens a team can still copy its
+calendar subscribe link from the team itself, as anyone in the team can.) Nor can the
+whole-document save behind the team's own pages (`/api/data`) change who has Suggest:
+that is only ever set here. In team-code mode a **Coach PIN** is set in the team's own
+Team settings; with accounts there is none.
+
+A team's ID is made from its name when it is created (cut to 40 characters), and never
+changes. When a team set up under another name already has that ID (one renamed since,
+or a long name that differs only after the cut), the new team gets the same with a
+number on the end (`u9-blue-2`); a team already set up under the same name is refused.
+The super admin sees the ID on the Team step. Changing a team's age group with Edit
+changes how it plays too, unless its coach has set a format of their own.
+
+Re-creating a team that was removed with its data kept brings that data back, and the
+page says so. A team given a numbered ID comes back for the name it was set up under,
+whatever its coach has called it since, and never for the name its ID makes: `U9 Blue 2`
+doesn't bring back a `U9 Blue` kept at `u9-blue-2` (renamed `U9 Blue 2` in the setup, it
+becomes that name's). A long name brings back only kept data with the same name.
+Otherwise the new team takes a numbered ID, as above. The kept team takes the name, age group and season
+given on the Team step; the staff, players, training and extras entered in the other
+steps are not used, and the page says that too. Brought back by a club admin, Suggest is
+off until the site's owner turns it on again.
+
 The choice is stored in the `team_slug` and `act_as` cookies and re-validated on every
 request: a cookie can only narrow what the person is entitled to, never widen it. The
 home page and every API route resolve the team with the same rule (`resolveTeamSlug` in
@@ -732,8 +1193,8 @@ hat's player ids, so there is no second set of checks to keep in step.
   - The file's "Coach" becomes the team's Head coach unless it already has one.
   - Nothing else about a staff member is kept: no date of birth, no gender.
   When creating a team in the wizard, the same rows are offered under Players and
-  parents: **Use them as this team's staff** fills the staff rows under Team identity,
-  which stay editable.
+  families: **Add them to the coaches** fills the staff rows in the Coaches step, which
+  stay editable.
 - **Importing a season's results:** Results tab, **Import results** (coaches only). For a
   season whose draw keeps no scores: Squadi shows every game of a MiniRoos-age season as
   an unconfirmed 0-0, and the sync never takes a season's scores. Paste one game per
@@ -842,12 +1303,13 @@ fails closed (no writes, error logged) rather than guessing.
 ### More than one competition
 
 A team often plays something alongside its season: a winter tournament with part of the
-squad, an invitational league on other days. In the `/admin` wizard the **Competitions**
-step holds the season's Squadi IDs (one team, or two: see below) and a row for each
-other competition: a name and its three IDs (or, for a draw on Dribl, its fixtures
-request, or for one on Majestri, its page and your team: see below). A row can be saved
-with just its name while its draw is not
-published yet; the sync leaves it alone until its source is added with Edit.
+squad, an invitational league on other days. In the `/admin` wizard the **Fixtures**
+step holds the main league, which is the season (its link, for one team or two: see
+below), and a row for each other competition: its link and the name the club knows it by
+(its draw is read from the link: see below). A row can be saved with just its name while
+its draw is not published yet; the sync leaves it alone until its link is added with Edit.
+The super admin can also type a draw's three Squadi IDs, or a Dribl fixtures request, by
+hand under **Enter by hand**.
 
 Every sync pulls each draw that has its IDs. A game from another competition is labelled
 with that competition's name wherever its round shows (Results, the match screen, Home,
@@ -862,10 +1324,10 @@ For a team defined in `TEAMS`, the same list goes on the team entry:
 **How it is played.** Each competition can have its own match format, since a tournament
 often differs from the season: players a side (4v4 to 11v11), keepers or not, the game
 straight through or in halves, thirds or quarters, and the minutes of each. A competition
-being added is asked for it, starting from the team's own format (Team settings), with a
-read-back in words ("5 a side with a keeper, 2 halves of 15 minutes: 30 minutes in all"),
-and the team is saved only once it is confirmed. One saved before this was asked shows
-"Not set yet" and plans in the team's format until it is given one. Its games then open in
+being added plans in the team's own format (Team settings) until it is given one: under
+its **More options**, **Set its format** starts from the team's format, reads it back in
+words ("5 a side with a keeper, 2 halves of 15 minutes: 30 minutes in all"), and the team
+is saved only once it is confirmed. Its games then open in
 the match day planner in that format (a game's own format, set in the planner, still comes
 first), and Ask gives it with each game to come. The season always plays the team's own
 format. In `TEAMS`: `"format":{"playersOnField":5,"hasGK":true,"periods":2,"gameLength":30}`
@@ -886,8 +1348,8 @@ name beside it for a screen reader or on a long press.
 
 Each draw has the name the club knows it by. A competition's is the name box at the top
 of its row (a link read fills it in only while it is empty, and it can be typed over at
-any time), and its games are labelled with it. The season can have one too, **Season
-name** at the top of the step (for example "FQ Season"): it names the season's draw on
+any time), and its games are labelled with it. The season can have one too, **Its name on games**
+under the main league's **More options** (for example "FQ Season"): it names the season's draw on
 the league page and in the Sync button's report when it could not be fetched, and left
 empty the season is simply "Season". In `TEAMS` it is `"seasonName":"…"` on the team.
 
@@ -940,8 +1402,12 @@ away.
 
 The Dribl lookup has not been tried against the real Dribl from the build environment,
 which Dribl turns away. If Dribl's answer is not what the app expects, the box says so,
-naming the fields it found, the link is still kept, and the request can be pasted by
-hand as below.
+naming the fields it found, the link is still kept, and the super admin can paste the
+request by hand as below. A club admin is told only that the link will be kept when the
+team is saved, to try **Read link** again later or ask whoever runs the site, and that
+the team list shows **Draw not connected** until then; the link is kept with no request,
+so it does. A saved link that can't be read again keeps the draw it had, and says so. A Dribl or Majestri link pasted into the main
+league's row is moved to a competition row of its own and read there.
 
 #### A competition whose draw is on Dribl
 
@@ -1091,7 +1557,7 @@ For a team defined in `TEAMS`:
 The season's scores are entered by hand: MiniRoos keeps no results at U8, and Squadi
 shows every one of those games as 0–0. Any other competition can take its scores from its
 draw instead. In the wizard, a competition whose draw is on Squadi, Dribl or Majestri has a
-**Scores from …** switch under its draw: on for a competition being added, off for one
+**Scores from …** switch under its **More options**: on for a competition being added, off for one
 saved before the switch existed, and changed with Edit at any time. With it on:
 
 - A game's score comes in once its result is final: on Squadi, once the competition has
@@ -1149,8 +1615,8 @@ on it leaves the new player out until it is reloaded.
 ### One squad that plays as two teams
 
 Some squads enter the season as two teams and play two games each round. In the
-**Competitions** step, under Season, **Add a second team** gives the season a second
-row; each row then needs a short label (at most 12 characters, and different from the
+**Fixtures** step, under the main league's **More options**, **Add a second team** gives
+the season a second row; each row then needs a short label (at most 12 characters, and different from the
 other), which names that side on every one of its games.
 
 Each sync applies both feeds onto the same squad. A round with a game on each side is a
@@ -1275,8 +1741,19 @@ second one:
 
 ### The team's own logo
 
-A team shows the club's crest until it has a logo of its own. The coach sets one in
-**Team settings → Club logo**, and an admin in Club admin → the team → **Team identity**:
+A team shows its club's crest until it has a logo of its own (`ourCrest` in
+`lib/clubs.js`):
+
+- its own logo, when it has one;
+- else the crest of the club chosen in team setup, when the app has artwork for it
+  (`public/crests`);
+- else, for a team whose club has no artwork here, its initials;
+- a team with no club set (one set up before clubs were asked for) shows Olympic FC's
+  crest, as every team did when the app was that club's.
+
+The coach sets a logo in **Team settings → Club logo**, and an admin in Club admin → the
+team → **Edit** → **Extras**. That part of Extras is left out while the team's club has a
+crest here and the team has no logo of its own: there is nothing to choose.
 
 - **Upload a picture**, or **find it on the club's website**: paste the website, tap
   **Find logos**, and pick the club's logo from what the page offers, read the same careful
@@ -1292,7 +1769,7 @@ A team shows the club's crest until it has a logo of its own. The coach sets one
   families' phones never ask the club's site for it. **Save logo** saves the logo, its size
   and the website it came from (for finding it again) on their own, through
   `/api/team-settings`; **Undo changes** goes back to what is saved, and **Remove** goes
-  back to the club's crest.
+  back to the club's crest (or the initials, as above).
 - **Who can.** Reading a website needs someone signed in: the team's coaches, club admins
   and the super admin (`/api/logo-site`), not while viewing as someone else, and each
   sign-in gets 30 reads in ten minutes. In team-code mode only an upload is offered.
@@ -1302,15 +1779,30 @@ and the Ask tab's answers are plain text, so they name the opposition without a 
 
 ### The kit to wear
 
-The club has two kits: home (red) and away (blue). Each team wears one of them as a
-rule, set in **team setup**: Club admin → the team → **Playing kit**, or the coach's
-Team settings → **Playing kit**. A new team starts in the home kit. For a colour clash
-the coach switches one game to the other kit on its **Edit** sheet, and choosing the
-team's kit there again puts the game back on it.
+A team has two kits, home and away, each in a colour chosen from fifteen (`KIT_COLOURS`
+in `lib/clubDirectory.js`): red and blue until others are chosen. Each team wears one of
+them as a rule. Both are set in **team setup**: Club admin → the team → **Extras** →
+**Playing kit**, or the coach's Team settings → **Playing kit**, where a colour saves as
+it is tapped. A new team starts in the home kit. For a colour clash the coach switches
+one game to the other kit on its **Edit** sheet, and choosing the team's kit there again
+puts the game back on it.
 
-A coming game's kit shows on the Next game card, on the game's own screen ("Red kit",
-beside when to arrive), in its WhatsApp message, on the match day pitch, and in Ask.
-A team with no kit set shows none, unless the coach gave a game its own.
+Choosing a club in team setup fills in its home and away colours when it is in the
+lookup built into the app, read off the jersey pictures in
+[Football Queensland's kit register for the FQ Academy, 2026](https://footballqueensland.com.au/wp-content/uploads/2026/02/FQ-Kit-Register-2026-FQ-Academy.pdf).
+They are a starting point: the form says where they came from, and either can be
+changed. A colour picked by hand is never replaced.
+
+A coming game's kit shows on the Next game card, on the game's own screen ("Sky blue
+kit", beside when to arrive), in its WhatsApp message, on the match day pitch (the
+shirts are that colour), and in Ask. A team with no kit set shows none, unless the
+coach gave a game its own.
+
+What is stored: `team.club` (the club's key in the directory, or its name as typed),
+`team.kit` (`{ home, away }`, colour keys) and `team.strip`, which is still `"Red"` for
+the home kit and `"Blue"` for the away kit whatever colour they are now, as is a game's
+own `strip`: those were the two kits' colours when the app was one club's, and every
+game already saved holds them.
 
 ---
 
@@ -1355,8 +1847,8 @@ left as it was typed; other failures, such as removing a team, are said at the t
 the team rows. With changes in the form, or a new logo on its way, Edit on a team
 (another, or the same one, which starts the form again) and Open ask before throwing
 them away; the team's own logo loading after the form opens, and reading a saved link
-again, are not changes. Cancel throws them away without asking, and so, for now, do the
-other ways off the page: the back arrow, the League page, View as, Sign out, the
+again, are not changes. Cancel asks first too. The other ways off the page throw them
+away without asking, for now: the back arrow, the League page, View as, Sign out, the
 phone's back gesture and reloading.
 
 ## Honest limits (unchanged by going to a website)

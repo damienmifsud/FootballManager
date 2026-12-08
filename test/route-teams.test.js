@@ -1,5 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { fakeRequest } from "./helpers/fakeRequest";
+import { defaultFormatForAgeGroup } from "@/lib/planner";
+
+// A team code the server made up (lib/teamSetup friendlyCode): "red-kanga-42".
+const FRIENDLY = /^(red|gold|swift|lucky|mighty|brave|flying|rapid)-(kanga|roo|striker|keeper|winger|boot|goal|eagle)-[1-9]\d$/;
 
 // /api/teams powers the /admin team wizard: create/edit/remove teams live,
 // no env edits. Uses the REAL lib/teams merge (TEAMS env + mocked store) so
@@ -88,6 +92,148 @@ describe("club admins can run the wizard but not delete", () => {
   });
 });
 
+// Suggest (the AI lineup, which the site's owner pays for), the team code and
+// the calendar key are the super admin's: a club admin's save never changes
+// them, and a club admin's list never shows the code, the key or the coach PIN.
+describe("club admins: Suggest, the team code and the calendar key stay the super admin's", () => {
+  const asClubAdmin = async () => {
+    process.env.CLUB_ADMIN_EMAILS = "td@club.com";
+    const route = await loadRoute();
+    auth.mockResolvedValue({ user: { email: "td@club.com" } });
+    return route;
+  };
+  const stored = () => getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
+  const ASKS_FOR_SUGGEST = { name: "Club Made", features: { suggest: true, jerseyDuty: true, focus: false }, suggestCoaches: ["Dee@A.com"] };
+
+  it("a club admin's new team starts with Suggest off and nobody ticked for it; its other features are as sent", async () => {
+    const { POST } = await asClubAdmin();
+    const res = await POST(fakeRequest({ body: ASKS_FOR_SUGGEST }));
+    expect(res.status).toBe(200);
+    const [, doc] = setData.mock.calls[0];
+    expect(doc.team.features).toEqual({ fruitDuty: true, jerseyDuty: true, gkDuty: true, focus: false, suggest: false });
+    expect(doc.team.suggestCoaches).toEqual([]);
+  });
+
+  it("the super admin's new team keeps Suggest on, with the coaches ticked for it", async () => {
+    const { POST } = await asAdmin();
+    const res = await POST(fakeRequest({ body: ASKS_FOR_SUGGEST }));
+    expect(res.status).toBe(200);
+    const [, doc] = setData.mock.calls[0];
+    expect(doc.team.features).toEqual({ fruitDuty: true, jerseyDuty: true, gkDuty: true, focus: false, suggest: true });
+    expect(doc.team.suggestCoaches).toEqual(["dee@a.com"]);
+  });
+
+  it("a club admin's edit leaves Suggest and its coaches as they were: on stays on, off stays off", async () => {
+    stored();
+    getData.mockResolvedValue({ team: { name: "Wiz B", features: { suggest: true, gkDuty: true }, suggestCoaches: ["dee@a.com"] }, players: [{ id: "p1" }] });
+    const { PATCH } = await asClubAdmin();
+    let res = await PATCH(fakeRequest({ body: { slug: "wiz-b", features: { suggest: false, gkDuty: false }, suggestCoaches: [] } }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).docUpdated).toBe(true);
+    let team = setData.mock.calls[0][1].team;
+    // The other switches are the club admin's to change.
+    expect(team.features).toEqual({ fruitDuty: true, jerseyDuty: false, gkDuty: false, focus: true, suggest: true });
+    expect(team.suggestCoaches).toEqual(["dee@a.com"]);
+    expect(setData.mock.calls[0][1].players).toEqual([{ id: "p1" }]);
+
+    setData.mockClear();
+    getData.mockResolvedValue({ team: { name: "Wiz B" }, players: [] });
+    res = await PATCH(fakeRequest({ body: { slug: "wiz-b", features: { suggest: true }, suggestCoaches: ["td@club.com"] } }));
+    expect(res.status).toBe(200);
+    team = setData.mock.calls[0][1].team;
+    expect(team.features.suggest).toBe(false);
+    expect(team).not.toHaveProperty("suggestCoaches");
+  });
+
+  it("a club admin's edit can't change the team code or the calendar key, or rotate the key; the super admin's can", async () => {
+    stored();
+    const { PATCH } = await asClubAdmin();
+    // Even a code too short or another team's, or a key another team has, is simply left out.
+    for (const change of [{ password: "new-code" }, { password: "ab" }, { password: "code-a" }, { calendarKey: "new-key" }, { calendarKey: "key-a" }, { rotateCalendarKey: true },
+      { password: "new-code", calendarKey: "new-key", rotateCalendarKey: true }]) {
+      setStoredTeams.mockClear();
+      const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", name: "Wiz B", ...change } }));
+      expect(res.status, JSON.stringify(change)).toBe(200);
+      expect(setStoredTeams.mock.calls[0][0][0], JSON.stringify(change)).toMatchObject({ slug: "wiz-b", password: "code-b", calendarKey: "key-b" });
+    }
+
+    setStoredTeams.mockClear();
+    const { PATCH: superPatch } = await asAdmin();
+    expect((await superPatch(fakeRequest({ body: { slug: "wiz-b", password: "new-code", calendarKey: "new-key" } }))).status).toBe(200);
+    expect(setStoredTeams.mock.calls[0][0][0]).toMatchObject({ password: "new-code", calendarKey: "new-key" });
+  });
+
+  it("GET leaves out every team's code, calendar key and coach PIN for a club admin; the super admin sees them", async () => {
+    stored();
+    getData.mockImplementation(async (slug) => (slug === "wiz-b" ? { team: { name: "Wiz B", coachPin: "2468" }, players: [] } : null));
+    const club = await (await (await asClubAdmin()).GET()).json();
+    expect(club.teams.map((t) => t.slug).sort()).toEqual(["env-a", "wiz-b"]);
+    for (const t of club.teams) {
+      for (const key of ["password", "calendarKey", "coachPin"]) expect(t, `${t.slug} ${key}`).not.toHaveProperty(key);
+    }
+    expect(JSON.stringify(club)).not.toMatch(/code-a|key-a|code-b|key-b|2468/);
+    // Everything else is listed as before.
+    const clubBySlug = Object.fromEntries(club.teams.map((t) => [t.slug, t]));
+    expect(clubBySlug["env-a"]).toMatchObject({ name: "Env A", source: "env", coachEmails: ["coach@a.com"] });
+    expect(clubBySlug["wiz-b"]).toMatchObject({ name: "Wiz B", source: "stored", hasData: true });
+
+    const owner = await (await (await asAdmin()).GET()).json();
+    const bySlug = Object.fromEntries(owner.teams.map((t) => [t.slug, t]));
+    expect(bySlug["env-a"]).toMatchObject({ password: "code-a", calendarKey: "key-a", coachPin: "" });
+    expect(bySlug["wiz-b"]).toMatchObject({ password: "code-b", calendarKey: "key-b", coachPin: "2468" });
+  });
+
+  it("a club admin's new team is answered without its code or calendar key", async () => {
+    const { POST } = await asClubAdmin();
+    const made = await POST(fakeRequest({ body: { name: "Club Made" } }));
+    expect(made.status).toBe(200);
+    const madeBody = await made.json();
+    // The new team still gets a code and a key of its own: they are stored, not sent back.
+    const kept = setStoredTeams.mock.calls[0][0].find((t) => t.slug === "club-made");
+    expect(kept.password).toMatch(FRIENDLY);
+    expect(kept.calendarKey).toMatch(/^[0-9a-f]{32}$/);
+    expect(madeBody.team).toMatchObject({ slug: "club-made", name: "Club Made" });
+    expect(madeBody.team).not.toHaveProperty("password");
+    expect(madeBody.team).not.toHaveProperty("calendarKey");
+  });
+
+  it("a club admin's new team never takes a calendar key they send, nor is told whether another team has it", async () => {
+    const { POST } = await asClubAdmin();
+    for (const [name, calendarKey] of [["Kids U9", "u9"], ["Kids U10", "key-a"]]) {
+      const made = await POST(fakeRequest({ body: { name, calendarKey } }));
+      expect(made.status, calendarKey).toBe(200);
+      const kept = setStoredTeams.mock.calls.at(-1)[0].find((t) => t.name === name);
+      expect(kept.calendarKey).toMatch(/^[0-9a-f]{32}$/);
+    }
+    // The super admin's is taken as sent.
+    const { POST: superPost } = await asAdmin();
+    await superPost(fakeRequest({ body: { name: "Owner Made", calendarKey: "owner-key" } }));
+    expect(setStoredTeams.mock.calls.at(-1)[0].find((t) => t.name === "Owner Made").calendarKey).toBe("owner-key");
+  });
+
+  it("a club admin's new team never takes a code they send: the server makes one up", async () => {
+    const { POST } = await asClubAdmin();
+    const made = await POST(fakeRequest({ body: { name: "Club Chosen", password: "my-own-code" } }));
+    expect(made.status).toBe(200);
+    const kept = setStoredTeams.mock.calls[0][0].find((t) => t.slug === "club-chosen");
+    expect(kept.password).toMatch(FRIENDLY);
+    expect(kept.password).not.toBe("my-own-code");
+    // Nor is a short one refused for them: it is simply not theirs to give.
+    const short = await POST(fakeRequest({ body: { name: "Club Short", password: "ab" } }));
+    expect(short.status).toBe(200);
+  });
+
+  it("a club admin's edit of any team is answered without its code or calendar key", async () => {
+    stored();
+    const { PATCH } = await asClubAdmin();
+    const edited = await PATCH(fakeRequest({ body: { slug: "wiz-b", name: "Wiz B", division: "K1" } }));
+    expect(edited.status).toBe(200);
+    const editedBody = await edited.json();
+    expect(editedBody.team).toMatchObject({ slug: "wiz-b", name: "Wiz B" });
+    expect(JSON.stringify(editedBody)).not.toMatch(/code-b|key-b/);
+  });
+});
+
 describe("GET", () => {
   it("lists env and stored teams with codes and source flags", async () => {
     getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
@@ -113,6 +259,24 @@ describe("POST — create", () => {
     expect(slug).toBe(team.slug);
     expect(doc.team).toMatchObject({ name: team.name, ageGroup: "U9", matchFormat: expect.objectContaining({ playersOnField: 7 }) });
     expect(doc.players).toEqual([]);
+  });
+
+  it("a new team of an older age group starts with that age group's format: 9 a side at U12, 11 a side from U13", async () => {
+    const { POST } = await asAdmin();
+    const SEASON = { startISO: "2027-01-01", endISO: "2027-12-31" };
+    for (const [ageGroup, format] of [
+      ["U12", { gameLength: 60, periods: 2, playersOnField: 9, hasGK: true, formation: "3-4-1", subInterval: 10 }],
+      ["U13", { gameLength: 60, periods: 2, playersOnField: 11, hasGK: true, formation: "4-3-3", subInterval: 10 }],
+      ["U14", { gameLength: 60, periods: 2, playersOnField: 11, hasGK: true, formation: "4-3-3", subInterval: 10 }],
+      ["U15", { gameLength: 80, periods: 2, playersOnField: 11, hasGK: true, formation: "4-3-3", subInterval: 10 }],
+      ["U16", { gameLength: 80, periods: 2, playersOnField: 11, hasGK: true, formation: "4-3-3", subInterval: 10 }]
+    ]) {
+      // As the setup sends it: this year's season, a division, and no team code.
+      const res = await POST(fakeRequest({ body: { name: `Riverside ${ageGroup}`, ageGroup, season: SEASON, division: "FQA2" } }));
+      expect(res.status, ageGroup).toBe(200);
+      expect((await res.json()).team.password, ageGroup).toMatch(/^[a-z]+-[a-z]+-\d\d$/);
+      expect(setData.mock.calls.at(-1)[1].team, ageGroup).toMatchObject({ ageGroup, matchFormat: format, season: SEASON, division: "FQA2" });
+    }
   });
 
   it("seeds an imported Majestri roster (sanitized) into the starter doc", async () => {
@@ -176,12 +340,16 @@ describe("POST — create", () => {
     expect(doc.team.staff).toEqual([{ role: "Head coach", name: "Byron", mobile: "0400111222", email: "", photo: "" }]);
   });
 
-  it("does not overwrite existing data when re-adding a known slug", async () => {
+  it("does not overwrite existing data when re-adding a known slug: only the team step's answers go on it", async () => {
     getData.mockResolvedValue({ team: { name: "Old" }, players: [{ id: "p1" }] });
     const { POST } = await asAdmin();
-    const res = await POST(fakeRequest({ body: { name: "Wiz B", password: "code-b2" } }));
+    const res = await POST(fakeRequest({ body: { name: "Wiz B", password: "code-b2", division: "New", staff: [{ role: "Head coach", name: "Byron" }] } }));
     expect(res.status).toBe(200);
-    expect(setData).not.toHaveBeenCalled();
+    expect(setData).toHaveBeenCalledTimes(1);
+    const [slug, doc] = setData.mock.calls[0];
+    expect(slug).toBe("wiz-b");
+    expect(doc.players).toEqual([{ id: "p1" }]);
+    expect(doc.team).toEqual({ name: "Wiz B" });
   });
 
   it("rejects duplicate slugs and team codes across BOTH sources", async () => {
@@ -196,6 +364,276 @@ describe("POST — create", () => {
     expect((await POST(fakeRequest({ body: { password: "long-enough" } }))).status).toBe(400);
     expect((await POST(fakeRequest({ body: { name: "X", slug: "Bad Slug!", password: "long-enough" } }))).status).toBe(400);
     expect((await POST(fakeRequest({ body: { name: "X", password: "abc" } }))).status).toBe(400);
+  });
+
+  it("a team set up again under a name whose data was kept gets that data back: restored, nothing seeded over it", async () => {
+    getData.mockResolvedValue({ team: { name: "Wiz R", division: "Old" }, players: [{ id: "p1" }], sessions: [{ id: "s1" }] });
+    const { POST } = await asAdmin();
+    const body = { name: "Wiz R", players: [{ name: "Leo K.", number: 1, position: "MID" }], training: [{ weekday: 2, time: "17:00" }] };
+    const res = await POST(fakeRequest({ body }));
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json).toMatchObject({ ok: true, restored: true, playersImported: 0, trainingSeeded: 0 });
+    expect(json.team).toMatchObject({ slug: "wiz-r", name: "Wiz R" });
+    expect(setStoredTeams).toHaveBeenCalledWith([json.team]);
+    // The kept players, training and settings stay: none of what was sent for them is used.
+    expect(setData).toHaveBeenCalledTimes(1);
+    expect(setData.mock.calls[0][1]).toEqual({ team: { name: "Wiz R", division: "Old" }, players: [{ id: "p1" }], sessions: [{ id: "s1" }] });
+    setData.mockClear();
+
+    // A name never used before is set up fresh, and says nothing of restoring.
+    getData.mockResolvedValue(null);
+    const fresh = await (await POST(fakeRequest({ body: { ...body, name: "Wiz New" } }))).json();
+    expect(fresh).toMatchObject({ ok: true, playersImported: 1, trainingSeeded: 1 });
+    expect(fresh).not.toHaveProperty("restored");
+    expect(setData).toHaveBeenCalledTimes(1);
+  });
+});
+
+// With account sign-in nobody types a team code, so the setup sends one only
+// when the super admin chose it; otherwise the server makes one up
+// (lib/teamSetup friendlyCode), unique across both sources like a chosen one.
+describe("POST — the team code", () => {
+  let spy = null;
+  afterEach(() => { spy?.mockRestore(); spy = null; });
+  // friendlyCode draws three numbers at a time: the first word, the second, the number.
+  const draw = (...picks) => {
+    spy = vi.spyOn(globalThis.crypto, "getRandomValues");
+    for (const p of picks) spy.mockImplementationOnce((arr) => { arr.set(p); return arr; });
+    return spy;
+  };
+
+  it("makes one up when none is sent, or one of only spaces: two words and a number, stored on the team", async () => {
+    const { POST } = await asAdmin();
+    for (const [name, sent] of [["Wiz Code A", {}], ["Wiz Code B", { password: "" }], ["Wiz Code C", { password: "   " }]]) {
+      const res = await POST(fakeRequest({ body: { name, ...sent } }));
+      expect(res.status, name).toBe(200);
+      const { team } = await res.json();
+      expect(team.password).toMatch(FRIENDLY);
+      expect(setStoredTeams.mock.calls.at(-1)[0].find((t) => t.name === name).password).toBe(team.password);
+    }
+  });
+
+  it("draws again when the code it made up is another team's, and says so when it can't find a free one", async () => {
+    getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "red-kanga-10", calendarKey: "key-b" }]);
+    draw([0, 0, 0], [1, 1, 1]); // red-kanga-10 (Wiz B's), then gold-roo-11
+    const { POST } = await asAdmin();
+    const res = await POST(fakeRequest({ body: { name: "Wiz Fresh" } }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).team.password).toBe("gold-roo-11");
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
+
+    // Every code it draws is taken: nothing is stored.
+    setStoredTeams.mockClear();
+    setData.mockClear();
+    spy = vi.spyOn(globalThis.crypto, "getRandomValues").mockImplementation((arr) => { arr.set([0, 0, 0]); return arr; });
+    const stuck = await POST(fakeRequest({ body: { name: "Wiz Stuck" } }));
+    expect(stuck.status).toBe(500);
+    expect(await stuck.json()).toEqual({ error: "Couldn't make up a team code. Try again." });
+    expect(spy).toHaveBeenCalledTimes(50);
+    expect(setStoredTeams).not.toHaveBeenCalled();
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("keeps a code the super admin chose, trimmed; refuses one under 4 characters or one another team has", async () => {
+    getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }]);
+    spy = vi.spyOn(globalThis.crypto, "getRandomValues");
+    const { POST } = await asAdmin();
+    let res = await POST(fakeRequest({ body: { name: "Wiz Short", password: " abc " } }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "team code must be at least 4 characters", at: "extras" });
+    for (const taken of ["code-a", " code-b "]) { // the env team's, the stored team's
+      res = await POST(fakeRequest({ body: { name: "Wiz Taken", password: taken } }));
+      expect(res.status, taken).toBe(409);
+      expect(await res.json()).toEqual({ error: "that team code is already used by another team — codes must be unique", at: "extras" });
+    }
+    expect(setStoredTeams).not.toHaveBeenCalled();
+    expect(setData).not.toHaveBeenCalled();
+
+    res = await POST(fakeRequest({ body: { name: "Wiz Chosen", password: " my-own-code " } }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).team.password).toBe("my-own-code");
+    // A chosen code is never swapped for a made-up one.
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("refuses a name another team already has, naming it and its ID", async () => {
+    getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", password: "code-b" }]);
+    const { POST } = await asAdmin();
+    for (const [name, slug] of [["Env A", "env-a"], ["Wiz B", "wiz-b"]]) {
+      const res = await POST(fakeRequest({ body: { name } }));
+      expect(res.status, name).toBe(409);
+      expect(await res.json()).toEqual({ error: `A team called "${name}" is already set up (its ID is ${slug}). Give this one a different name.`, at: "team" });
+    }
+    expect(setStoredTeams).not.toHaveBeenCalled();
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("names the team already set up when a different name comes to the same ID", async () => {
+    const { POST } = await asAdmin();
+    // "ENV-A!" comes to env-a, the ID of the team called "Env A".
+    const res = await POST(fakeRequest({ body: { name: "ENV-A!" } }));
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'A team called "Env A" is already set up (its ID is env-a). Give this one a different name.', at: "team" });
+  });
+});
+
+// The ID comes from the name, cut to 40 characters. Two names that differ
+// only after the cut, or a team renamed since, are different teams: the new
+// one takes the next free ID with a number on the end.
+describe("POST — where a new team goes", () => {
+  const LONG = "Olympic FC Under 9 Kangaroos White Division";
+  const CUT = "olympic-fc-under-9-kangaroos-white-divis"; // 40 characters
+  const storedTeams = () => setStoredTeams.mock.calls.at(-1)[0];
+
+  it("a name that makes no ID is said as a name, pointing at the team step", async () => {
+    const { POST } = await asAdmin();
+    for (const name of ["A", "7", "!!", "東京"]) {
+      const res = await POST(fakeRequest({ body: { name } }));
+      expect(res.status, name).toBe(400);
+      expect(await res.json()).toEqual({ error: "Give the team a name with at least two letters or numbers (A to Z, 0 to 9) in it.", at: "team" });
+    }
+    // An ID the super admin chose is still checked as an ID.
+    const res = await POST(fakeRequest({ body: { name: "Fine", slug: "Bad Slug!" } }));
+    expect(await res.json()).toEqual({ error: "bad slug (lowercase letters, numbers, dashes)", at: "team" });
+    expect(setStoredTeams).not.toHaveBeenCalled();
+  });
+
+  it("two long names the same for their first 40 characters are two teams: the second takes the ID with -2", async () => {
+    getStoredTeams.mockResolvedValue([{ slug: CUT, name: `${LONG} One`, password: "code-one", calendarKey: "key-one" }]);
+    const { POST } = await asAdmin();
+    const res = await POST(fakeRequest({ body: { name: `${LONG} Two` } }));
+    expect(res.status).toBe(200);
+    const { team } = await res.json();
+    expect(team.slug).toBe("olympic-fc-under-9-kangaroos-white-di-2");
+    expect(team.slug.length).toBeLessThanOrEqual(40);
+    expect(storedTeams().map((t) => t.slug)).toEqual([CUT, team.slug]);
+    // The same long name again is the team already set up.
+    getStoredTeams.mockResolvedValue(storedTeams());
+    const again = await POST(fakeRequest({ body: { name: `${LONG} Two` } }));
+    expect(again.status).toBe(409);
+    expect((await again.json()).error).toContain(`(its ID is ${team.slug})`);
+  });
+
+  it("a long name never brings back another team's kept data: only its own", async () => {
+    getData.mockImplementation(async (slug) => (slug === CUT ? { team: { name: `${LONG} One` }, players: [{ id: "p1" }] } : null));
+    const { POST } = await asAdmin();
+    const other = await (await POST(fakeRequest({ body: { name: `${LONG} Two` } }))).json();
+    expect(other).not.toHaveProperty("restored");
+    expect(other.team.slug).toBe("olympic-fc-under-9-kangaroos-white-di-2");
+    expect(setData.mock.calls.at(-1)[0]).toBe(other.team.slug);
+    expect(setData.mock.calls.at(-1)[1].players).toEqual([]);
+
+    getStoredTeams.mockResolvedValue([]);
+    const own = await (await POST(fakeRequest({ body: { name: `${LONG} One` } }))).json();
+    expect(own).toMatchObject({ restored: true, team: { slug: CUT } });
+    expect(setData.mock.calls.at(-1)[1].players).toEqual([{ id: "p1" }]);
+  });
+
+  it("a team renamed since keeps its ID; a new team under its old name takes the next one", async () => {
+    getStoredTeams.mockResolvedValue([{ slug: "u9-blue", name: "U9 Sharks", password: "code-s", calendarKey: "key-s" }]);
+    const { POST } = await asAdmin();
+    const res = await POST(fakeRequest({ body: { name: "U9 Blue" } }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).team.slug).toBe("u9-blue-2");
+  });
+
+  it("a short name brings back whatever was kept under its ID, as it always has, even renamed by its coach", async () => {
+    getData.mockImplementation(async (slug) => (slug === "u9-blue" ? { team: { name: "U9 Blue Sharks" }, players: [{ id: "p1" }] } : null));
+    const { POST } = await asAdmin();
+    const res = await (await POST(fakeRequest({ body: { name: "U9 Blue" } }))).json();
+    expect(res).toMatchObject({ restored: true, team: { slug: "u9-blue" } });
+  });
+
+  it("a team put at another name's ID with a number on the end says whose it is: never brought back for a name that makes that ID, always for its own", async () => {
+    // "U9 Blue" is placed at u9-blue-2 (u9-blue being a renamed team's): its document says for whom.
+    getStoredTeams.mockResolvedValue([{ slug: "u9-blue", name: "U9 Sharks", password: "code-s", calendarKey: "key-s" }]);
+    const { POST: first } = await asAdmin();
+    await first(fakeRequest({ body: { name: "U9 Blue" } }));
+    expect(setData.mock.calls.at(-1)[0]).toBe("u9-blue-2");
+    expect(setData.mock.calls.at(-1)[1].team.numberedFor).toBe("u9-blue");
+    setData.mockClear();
+    // Then renamed by its coach, and removed with its data kept.
+    getStoredTeams.mockResolvedValue([{ slug: "u9-blue", name: "U9 Sharks", password: "code-s", calendarKey: "key-s" }]);
+    getData.mockImplementation(async (slug) => (slug === "u9-blue-2" ? { team: { name: "U9 Blue Sharks", numberedFor: "u9-blue" }, players: [{ id: "p1", parentEmails: ["mum@x.com"] }] } : null));
+    const { POST } = await asAdmin();
+    const other = await (await POST(fakeRequest({ body: { name: "U9 Blue 2" } }))).json();
+    expect(other).not.toHaveProperty("restored");
+    expect(other.team.slug).toBe("u9-blue-2-2");
+    expect(setData.mock.calls.at(-1)[1].players).toEqual([]);
+    // The name it was placed for brings it back, whatever its coach called it since.
+    getStoredTeams.mockResolvedValue([{ slug: "u9-blue", name: "U9 Sharks", password: "code-s", calendarKey: "key-s" }]);
+    const own = await (await POST(fakeRequest({ body: { name: "U9 Blue" } }))).json();
+    expect(own).toMatchObject({ restored: true, team: { slug: "u9-blue-2" } });
+    expect(setData.mock.calls.at(-1)[1].players).toEqual([{ id: "p1", parentEmails: ["mum@x.com"] }]);
+    // A team kept at its own name's ID is still that name's, whatever its coach renamed it.
+    getStoredTeams.mockResolvedValue([]);
+    getData.mockImplementation(async (slug) => (slug === "tigers-2025" ? { team: { name: "Tigers" }, players: [{ id: "p2" }] } : null));
+    const plain = await (await POST(fakeRequest({ body: { name: "Tigers 2025" } }))).json();
+    expect(plain).toMatchObject({ restored: true, team: { slug: "tigers-2025" } });
+  });
+
+  it("a team at the ID its own name makes isn't marked", async () => {
+    const { POST } = await asAdmin();
+    await POST(fakeRequest({ body: { name: "U9 Blue" } }));
+    expect(setData.mock.calls.at(-1)[1].team).not.toHaveProperty("numberedFor");
+  });
+
+  it("a numbered team renamed in the setup to the name its ID makes is that name's from then on", async () => {
+    getStoredTeams.mockResolvedValue([{ slug: "u9-blue-2", name: "U9 Blue", password: "code-b", calendarKey: "key-b" }]);
+    getData.mockResolvedValue({ team: { name: "U9 Blue", numberedFor: "u9-blue" }, players: [] });
+    const { PATCH } = await asAdmin();
+    await PATCH(fakeRequest({ body: { slug: "u9-blue-2", name: "U9 Blue Rockets" } }));
+    expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "U9 Blue Rockets", numberedFor: "u9-blue" });
+    await PATCH(fakeRequest({ body: { slug: "u9-blue-2", name: "U9 Blue 2" } }));
+    expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "U9 Blue 2" });
+    // Kept after a coach's rename, "U9 Blue 2" brings it back.
+    getStoredTeams.mockResolvedValue([]);
+    getData.mockImplementation(async (slug) => (slug === "u9-blue-2" ? { team: { name: "Blue Sharks" }, players: [{ id: "p1" }] } : null));
+    const { POST } = await asAdmin();
+    expect(await (await POST(fakeRequest({ body: { name: "U9 Blue 2" } }))).json()).toMatchObject({ restored: true, team: { slug: "u9-blue-2" } });
+  });
+});
+
+// A team set up again under a name whose data was kept comes back with that
+// data, and takes the team step's answers: its name, age group and season.
+describe("POST — a team brought back", () => {
+  const U8 = defaultFormatForAgeGroup("U8"), U10 = defaultFormatForAgeGroup("U10");
+  const SEASON = { startISO: "2027-01-01", endISO: "2027-12-31" };
+  const keptDoc = (team) => getData.mockResolvedValue({ team: { name: "Riverside U9", ...team }, players: [{ id: "p1" }] });
+
+  it("takes the age group (its format with it, unless the coach made one of their own) and a season chosen", async () => {
+    keptDoc({ ageGroup: "U8", matchFormat: { ...U8 }, season: { startISO: "2026-01-01", endISO: "2026-12-31" }, division: "K1" });
+    const { POST } = await asAdmin();
+    const res = await (await POST(fakeRequest({ body: { name: "Riverside U9", ageGroup: "U10", season: SEASON, division: "K9" } }))).json();
+    expect(res.restored).toBe(true);
+    expect(setData.mock.calls[0][1]).toEqual({ team: { name: "Riverside U9", ageGroup: "U10", matchFormat: U10, season: SEASON, division: "K1" }, players: [{ id: "p1" }] });
+    expect(setStoredTeams.mock.calls[0][0][0].ageGroup).toBe("U10");
+
+    setData.mockClear();
+    const own = { ...U8, gameLength: 30 };
+    keptDoc({ ageGroup: "U8", matchFormat: own, season: { startISO: "2026-01-01", endISO: "2026-12-31" } });
+    await POST(fakeRequest({ body: { name: "Riverside U9", ageGroup: "U10", season: null } }));
+    // No season chosen: the kept one stays.
+    expect(setData.mock.calls[0][1].team).toEqual({ name: "Riverside U9", ageGroup: "U10", matchFormat: own, season: { startISO: "2026-01-01", endISO: "2026-12-31" } });
+  });
+
+  it("brought back by a club admin, the team has Suggest off and nobody ticked for it; by the super admin, as it was", async () => {
+    process.env.CLUB_ADMIN_EMAILS = "td@club.com";
+    const kept = { ageGroup: "U8", features: { suggest: true, gkDuty: false }, suggestCoaches: ["old@x.com"] };
+    keptDoc(kept);
+    let route = await loadRoute();
+    auth.mockResolvedValue({ user: { email: "td@club.com" } });
+    expect((await (await route.POST(fakeRequest({ body: { name: "Riverside U9", ageGroup: "U8" } }))).json()).restored).toBe(true);
+    expect(setData.mock.calls[0][1].team).toMatchObject({ features: { suggest: false, gkDuty: false }, suggestCoaches: [] });
+
+    setData.mockClear();
+    keptDoc(kept);
+    route = await asAdmin();
+    await route.POST(fakeRequest({ body: { name: "Riverside U9", ageGroup: "U8" } }));
+    expect(setData.mock.calls[0][1].team).toMatchObject({ features: { suggest: true, gkDuty: false }, suggestCoaches: ["old@x.com"] });
+    delete process.env.CLUB_ADMIN_EMAILS;
   });
 });
 
@@ -274,6 +712,127 @@ describe("PATCH — edit", () => {
     const { PATCH } = await asAdmin();
     expect((await PATCH(fakeRequest({ body: { slug: "ghost", name: "X" } }))).status).toBe(404);
     expect((await PATCH(fakeRequest({ body: { slug: "wiz-b", password: "code-a" } }))).status).toBe(409);
+  });
+});
+
+// The name and age group the team shows are its document's, which its coach
+// can also change (Team settings). The setup always sends both, so they are
+// written only when they differ from the registry's; the match format follows
+// a new age group unless the coach made it the team's own.
+describe("PATCH — the name and age group the team shows", () => {
+  const U8 = defaultFormatForAgeGroup("U8"), U9 = defaultFormatForAgeGroup("U9"), U10 = defaultFormatForAgeGroup("U10"), U11 = defaultFormatForAgeGroup("U11");
+
+  it("a team with no age group of its own in the setup (one set in the environment) shows its document's, and saving it back changes nothing", async () => {
+    getData.mockResolvedValue({ team: { name: "Env A", ageGroup: "U10", matchFormat: { ...U10 } }, players: [] });
+    const { GET, PATCH } = await asAdmin();
+    const listed = (await (await GET()).json()).teams.find((t) => t.slug === "env-a");
+    expect(listed.ageGroup).toBe("U10");
+    // An edit of something else sends back the age group it was shown.
+    await PATCH(fakeRequest({ body: { slug: "env-a", name: "Env A", ageGroup: "U10", whatsapp: "https://chat.whatsapp.com/x" } }));
+    expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "Env A", ageGroup: "U10", matchFormat: U10, whatsapp: "https://chat.whatsapp.com/x" });
+    expect(setStoredTeams.mock.calls.at(-1)[0][0].ageGroup).toBe("U10");
+  });
+
+  it("an age group sent empty leaves the one the team has; one chosen is written, and a format of the coach's own is kept", async () => {
+    const own = { ...U10, gameLength: 44 };
+    getData.mockResolvedValue({ team: { name: "Env A", ageGroup: "U10", matchFormat: own }, players: [] });
+    const { PATCH } = await asAdmin();
+    await PATCH(fakeRequest({ body: { slug: "env-a", name: "Env A", ageGroup: "" } }));
+    expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "Env A", ageGroup: "U10", matchFormat: own });
+    await PATCH(fakeRequest({ body: { slug: "env-a", name: "Env A", ageGroup: "U8" } }));
+    // Not the default of any age group the team was: the coach's, so kept.
+    expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "Env A", ageGroup: "U8", matchFormat: own });
+  });
+
+  it("a save with no team code, as the setup sends it, leaves the code and the calendar key as they are, for the super admin too", async () => {
+    getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", ageGroup: "U8", password: "code-b", calendarKey: "key-b" }]);
+    getData.mockResolvedValue({ team: { name: "Wiz B", ageGroup: "U8", matchFormat: { ...U8 } }, players: [] });
+    const { PATCH } = await asAdmin();
+    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", name: "Wiz B Blue", ageGroup: "U8", division: "K1", season: null } }));
+    expect(res.status).toBe(200);
+    expect(setStoredTeams.mock.calls.at(-1)[0][0]).toMatchObject({ slug: "wiz-b", name: "Wiz B Blue", password: "code-b", calendarKey: "key-b" });
+    expect(setData.mock.calls.at(-1)[1].team).toMatchObject({ name: "Wiz B Blue", division: "K1" });
+  });
+
+  it("a team saved as U12+ is written as U12 when the setup saves it so; a format that is U12's default stays, and so does one from before", async () => {
+    const U12 = defaultFormatForAgeGroup("U12");
+    getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", ageGroup: "U12+", password: "code-b", calendarKey: "key-b" }]);
+    getData.mockResolvedValue({ team: { name: "Wiz B", ageGroup: "U12+", matchFormat: { ...U12 } }, players: [] });
+    const { PATCH } = await asAdmin();
+    await PATCH(fakeRequest({ body: { slug: "wiz-b", name: "Wiz B", ageGroup: "U12" } }));
+    expect(setStoredTeams.mock.calls.at(-1)[0][0].ageGroup).toBe("U12");
+    expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "Wiz B", ageGroup: "U12", matchFormat: U12 });
+    // The 7 a side format a U12+ team was given before is no age group's default now: it is kept as the team's own.
+    getData.mockResolvedValue({ team: { name: "Wiz B", ageGroup: "U12+", matchFormat: { ...U8 } }, players: [] });
+    await PATCH(fakeRequest({ body: { slug: "wiz-b", name: "Wiz B", ageGroup: "U12" } }));
+    expect(setData.mock.calls.at(-1)[1].team).toEqual({ name: "Wiz B", ageGroup: "U12", matchFormat: U8 });
+  });
+
+  it("a format still the default of the age group the setup knew moves too, when the coach had changed only the age group", async () => {
+    getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", ageGroup: "U8", password: "code-b", calendarKey: "key-b" }]);
+    // Set up as U8 (7v7); the coach then made it U10 in Team details, which leaves the format.
+    getData.mockResolvedValue({ team: { name: "Wiz B", ageGroup: "U10", matchFormat: { ...U8 } }, players: [] });
+    const { PATCH } = await asAdmin();
+    await PATCH(fakeRequest({ body: { slug: "wiz-b", name: "Wiz B", ageGroup: "U11" } }));
+    expect(setData.mock.calls.at(-1)[1].team).toMatchObject({ ageGroup: "U11", matchFormat: U11 });
+  });
+  const stored = () => getStoredTeams.mockResolvedValue([{ slug: "wiz-b", name: "Wiz B", ageGroup: "U9", password: "code-b", calendarKey: "key-b" }]);
+  const docTeam = () => setData.mock.calls.at(-1)[1].team;
+
+  it("a new age group goes on the document, and a match format still the old age group's moves to the new one's", async () => {
+    stored();
+    getData.mockResolvedValue({ team: { name: "Wiz B", ageGroup: "U9", matchFormat: { ...U9 } }, players: [{ id: "p1" }], fixtures: [{ id: "f1" }] });
+    const { PATCH } = await asAdmin();
+    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", name: "Wiz B", ageGroup: "U10" } }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).docUpdated).toBe(true);
+    expect(setStoredTeams.mock.calls[0][0][0].ageGroup).toBe("U10");
+    expect(docTeam()).toEqual({ name: "Wiz B", ageGroup: "U10", matchFormat: U10 });
+    expect(U10).not.toEqual(U9); // (it did move)
+    // The rest of the document is untouched.
+    expect(setData.mock.calls[0][1]).toMatchObject({ players: [{ id: "p1" }], fixtures: [{ id: "f1" }] });
+  });
+
+  it("a team with no match format yet gets the new age group's, from an edit that sends only the age group", async () => {
+    stored();
+    getData.mockResolvedValue({ team: { name: "Wiz B", ageGroup: "U9" }, players: [] });
+    const { PATCH } = await asAdmin();
+    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", ageGroup: "U10" } }));
+    expect((await res.json()).docUpdated).toBe(true);
+    expect(docTeam()).toMatchObject({ ageGroup: "U10", matchFormat: U10 });
+  });
+
+  it("a match format the coach made the team's own stays when the age group changes", async () => {
+    stored();
+    const own = { ...U9, gameLength: 50, formation: "3-2-1" };
+    getData.mockResolvedValue({ team: { name: "Wiz B", ageGroup: "U9", matchFormat: own }, players: [] });
+    const { PATCH } = await asAdmin();
+    await PATCH(fakeRequest({ body: { slug: "wiz-b", name: "Wiz B", ageGroup: "U10" } }));
+    expect(docTeam()).toMatchObject({ ageGroup: "U10", matchFormat: own });
+  });
+
+  it("the age group the setup showed, sent back unchanged, leaves the document's alone: a coach's change stays", async () => {
+    stored();
+    // The coach made it U8, with a format of their own, in Team settings.
+    const own = { ...U9, gameLength: 30 };
+    getData.mockResolvedValue({ team: { name: "Wiz B", ageGroup: "U8", matchFormat: own }, players: [] });
+    const { PATCH } = await asAdmin();
+    await PATCH(fakeRequest({ body: { slug: "wiz-b", name: "Wiz B", ageGroup: "U9", division: "K3" } }));
+    expect(docTeam()).toEqual({ name: "Wiz B", ageGroup: "U8", matchFormat: own, division: "K3" });
+  });
+
+  it("a new name goes on the document; the name the setup showed, sent back unchanged, leaves a coach's own alone", async () => {
+    stored();
+    getData.mockResolvedValue({ team: { name: "Wiz B Wallabies", ageGroup: "U9" }, players: [] });
+    const { PATCH } = await asAdmin();
+    await PATCH(fakeRequest({ body: { slug: "wiz-b", name: "Wiz B", ageGroup: "U9", division: "K3" } }));
+    expect(docTeam()).toMatchObject({ name: "Wiz B Wallabies", ageGroup: "U9", division: "K3" });
+    expect(setStoredTeams.mock.calls.at(-1)[0][0].name).toBe("Wiz B");
+
+    const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", name: "  Wiz Bees  ", ageGroup: "U9" } }));
+    expect((await res.json()).docUpdated).toBe(true);
+    expect(docTeam().name).toBe("Wiz Bees");
+    expect(setStoredTeams.mock.calls.at(-1)[0][0].name).toBe("Wiz Bees");
   });
 });
 
@@ -367,6 +926,105 @@ describe("strip — the kit the team wears", () => {
     const bySlug = Object.fromEntries((await (await GET()).json()).teams.map((t) => [t.slug, t]));
     expect(bySlug["wiz-b"].strip).toBe("Blue");
     expect(bySlug["env-a"].strip).toBe("");
+  });
+});
+
+describe("club and kit — the team's club and the colours of its two kits", () => {
+  const asClubAdmin = async () => {
+    process.env.CLUB_ADMIN_EMAILS = "td@club.com";
+    const route = await loadRoute();
+    auth.mockResolvedValue({ user: { email: "td@club.com" } });
+    return route;
+  };
+  afterEach(() => { delete process.env.CLUB_ADMIN_EMAILS; });
+  const WIZ = [{ slug: "wiz-b", name: "Wiz B", password: "code-b", calendarKey: "key-b" }];
+
+  it("POST seeds the club and the kit colours into the starter doc, for the site's owner and for a club admin", async () => {
+    for (const as of [asAdmin, asClubAdmin]) {
+      setData.mockClear();
+      const { POST } = await as();
+      const res = await POST(fakeRequest({ body: { name: "City U10", club: "brisbane-city", kit: { home: "sky", away: "navy" }, strip: "Red" } }));
+      expect(res.status).toBe(200);
+      expect(setData.mock.calls[0][1].team).toMatchObject({ name: "City U10", club: "brisbane-city", kit: { home: "sky", away: "navy" }, strip: "Red" });
+    }
+  });
+
+  it("POST keeps a directory club as its key however it was written, and any other club as typed", async () => {
+    const { POST } = await asAdmin();
+    await POST(fakeRequest({ body: { name: "City U11", club: "  brisbane city fc " } }));
+    expect(setData.mock.calls[0][1].team.club).toBe("brisbane-city");
+    setData.mockClear();
+    await POST(fakeRequest({ body: { name: "Valley U11", club: "  Valley   Wanderers FC  " } }));
+    expect(setData.mock.calls[0][1].team.club).toBe("Valley Wanderers FC");
+    setData.mockClear();
+    await POST(fakeRequest({ body: { name: "Long U11", club: "x".repeat(200) } }));
+    expect(setData.mock.calls[0][1].team.club).toHaveLength(80);
+  });
+
+  it("POST with no club, or colours that aren't in the palette, seeds neither", async () => {
+    const { POST } = await asAdmin();
+    await POST(fakeRequest({ body: { name: "Plain U9", club: "  ", kit: { home: "teal", away: 7 } } }));
+    const team = setData.mock.calls[0][1].team;
+    expect(team).not.toHaveProperty("club");
+    expect(team).not.toHaveProperty("kit");
+    setData.mockClear();
+    await POST(fakeRequest({ body: { name: "Half U9", kit: { home: "green", away: "teal" } } }));
+    expect(setData.mock.calls[0][1].team.kit).toEqual({ home: "green" });
+  });
+
+  it("a team brought back takes the club given, and keeps the kit colours it had", async () => {
+    getData.mockResolvedValue({ team: { name: "Back U9", kit: { home: "green", away: "white" } }, players: [{ id: "p1" }], fixtures: [] });
+    const { POST } = await asAdmin();
+    const res = await POST(fakeRequest({ body: { name: "Back U9", club: "the-gap", kit: { home: "sky", away: "navy" } } }));
+    expect((await res.json()).restored).toBe(true);
+    expect(setData.mock.calls[0][1].team).toMatchObject({ club: "the-gap", kit: { home: "green", away: "white" } });
+    // Brought back with no club given, the club it had stays.
+    setData.mockClear();
+    getStoredTeams.mockResolvedValue([]);
+    getData.mockResolvedValue({ team: { name: "Kept U9", club: "olympic-fc" }, players: [], fixtures: [] });
+    await POST(fakeRequest({ body: { name: "Kept U9", club: "" } }));
+    expect(setData.mock.calls[0][1].team.club).toBe("olympic-fc");
+  });
+
+  it("PATCH sets the club and the kit colours on the doc, for the site's owner and for a club admin, and leaves the rest", async () => {
+    for (const as of [asAdmin, asClubAdmin]) {
+      setData.mockClear();
+      getStoredTeams.mockResolvedValue(WIZ);
+      getData.mockResolvedValue({ team: { name: "Wiz B", division: "K1", strip: "Blue" }, players: [{ id: "p1" }], fixtures: [{ id: "f1", strip: "Red" }] });
+      const { PATCH } = await as();
+      const res = await PATCH(fakeRequest({ body: { slug: "wiz-b", club: "Olympic FC", kit: { home: "red", away: "navy" } } }));
+      expect((await res.json()).docUpdated).toBe(true);
+      const doc = setData.mock.calls[0][1];
+      expect(doc.team).toEqual({ name: "Wiz B", division: "K1", strip: "Blue", club: "olympic-fc", kit: { home: "red", away: "navy" } });
+      expect(doc.players).toEqual([{ id: "p1" }]);
+      expect(doc.fixtures).toEqual([{ id: "f1", strip: "Red" }]);
+    }
+  });
+
+  it("PATCH sent an empty club or no colours takes them off; a PATCH without them leaves them alone", async () => {
+    getStoredTeams.mockResolvedValue(WIZ);
+    getData.mockResolvedValue({ team: { name: "Wiz B", club: "olympic-fc", kit: { home: "red", away: "navy" } }, players: [] });
+    const { PATCH } = await asAdmin();
+    await PATCH(fakeRequest({ body: { slug: "wiz-b", division: "K2" } }));
+    expect(setData.mock.calls[0][1].team).toEqual({ name: "Wiz B", club: "olympic-fc", kit: { home: "red", away: "navy" }, division: "K2" });
+    setData.mockClear();
+    await PATCH(fakeRequest({ body: { slug: "wiz-b", club: "", kit: {} } }));
+    expect(setData.mock.calls[0][1].team).toEqual({ name: "Wiz B" });
+    setData.mockClear();
+    await PATCH(fakeRequest({ body: { slug: "wiz-b", kit: { home: "teal", away: "white" } } }));
+    expect(setData.mock.calls[0][1].team.kit).toEqual({ away: "white" });
+  });
+
+  it("GET reports each team's club and kit colours, none when not set, to the site's owner and to a club admin", async () => {
+    for (const as of [asAdmin, asClubAdmin]) {
+      getStoredTeams.mockResolvedValue(WIZ);
+      getData.mockImplementation(async (slug) => (slug === "wiz-b" ? { team: { name: "Wiz B", club: "brisbane-city", kit: { home: "sky", away: "navy", third: "red" } }, players: [] } : null));
+      const { GET } = await as();
+      const bySlug = Object.fromEntries((await (await GET()).json()).teams.map((t) => [t.slug, t]));
+      expect(bySlug["wiz-b"]).toMatchObject({ club: "brisbane-city", kit: { home: "sky", away: "navy" } });
+      expect(bySlug["wiz-b"].kit).toEqual({ home: "sky", away: "navy" });
+      expect(bySlug["env-a"]).toMatchObject({ club: "", kit: {} });
+    }
   });
 });
 
@@ -880,20 +1538,20 @@ describe("website links — a copy of each draw's page", () => {
   it("refuses a link that is not a plain https address, naming its row, and stores nothing", async () => {
     const { POST, PATCH } = await asAdmin();
     for (const [body, sentence] of [
-      [{ squadi: { ...IDS, link: "registration.squadi.com/liveScoreSeasonFixture" } }, "Season: " + NOT_ONE],
-      [{ squadi: { ...IDS, link: "http://registration.squadi.com/x" } }, "Season: " + NOT_ONE],
+      [{ squadi: { ...IDS, link: "registration.squadi.com/liveScoreSeasonFixture" } }, "Main league: " + NOT_ONE],
+      [{ squadi: { ...IDS, link: "http://registration.squadi.com/x" } }, "Main league: " + NOT_ONE],
       [{ squadi: IDS, competitions: [{ name: "Winterfest", link: "javascript:alert(1)" }] }, "Winterfest: " + NOT_ONE],
       [{ competitions: [{ name: "Premier Invitational", link: "https://user:pw@premierinvitational.dribl.com/fixtures" }] }, "Premier Invitational: " + NOT_ONE],
       [{ competitions: [{ name: "Cup", link: "https://x.example/" + "a".repeat(1000) }] }, "Cup: A website link can be at most 1000 characters"]
     ]) {
       const res = await POST(fakeRequest({ body: { name: "U10 Red", password: "red-code-1", ...body } }));
       expect(res.status).toBe(400);
-      expect(await res.json()).toEqual({ error: sentence });
+      expect(await res.json()).toEqual({ error: sentence, at: "fixtures" });
     }
     getStoredTeams.mockResolvedValue([{ slug: "u10-red", name: "U10 Red", password: "red-code-1", calendarKey: "k", squadi: { competitionId: "1439", divisionId: "10661", teamId: 110020, link: SEASON } }]);
     const res = await PATCH(fakeRequest({ body: { slug: "u10-red", name: "Renamed", competitions: [{ name: "Winterfest", link: "www.fq.com.au" }] } }));
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "Winterfest: " + NOT_ONE });
+    expect(await res.json()).toEqual({ error: "Winterfest: " + NOT_ONE, at: "fixtures" });
     expect(setStoredTeams).not.toHaveBeenCalled();
     expect(setData).not.toHaveBeenCalled();
   });
@@ -958,7 +1616,7 @@ describe("website links — a copy of each draw's page", () => {
       { label: "McKain", competitionId: "", divisionId: "", teamId: "", link: WINTER }
     ] } }));
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: "each Squadi team needs its competition ID, division ID and team ID" });
+    expect(await res.json()).toEqual({ error: "each Squadi team needs its competition ID, division ID and team ID", at: "fixtures" });
     expect(setStoredTeams).not.toHaveBeenCalled();
   });
 });
