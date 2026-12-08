@@ -21,6 +21,7 @@ import MatchDayPlanner from "@/components/MatchDayPlanner";
 import { saveQueue, giveUpAfter, SAVE_TIMEOUT_MS } from "@/lib/saveQueue";
 import { changedKeys, undoChanges } from "@/lib/protect";
 import { apiFetch, answerTeam, headersFor } from "@/lib/pageView";
+import { ensurePdfjs } from "@/lib/pdfjs";
 import { parsePlayerImport, mergeImportedPlayers, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
 import { parseScheduleImport, onlyGroups, mergeSchedule, scheduleTemplate, stampImport, importBatches, removeImport } from "@/lib/scheduleImport";
 import { planResults, applyResults } from "@/lib/resultsImport";
@@ -132,26 +133,6 @@ const fmtWhen = (ts) => {
 
 // Extract text from a PDF in the browser via pdf.js (loaded from CDN on demand).
 // We store the extracted text (not the PDF) so the Ask feature stays small/fast.
-let _pdfjs;
-function ensurePdfjs() {
-  return new Promise((resolve, reject) => {
-    if (_pdfjs) return resolve(_pdfjs);
-    if (typeof window !== "undefined" && window.pdfjsLib) {
-      _pdfjs = window.pdfjsLib;
-      _pdfjs.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-      return resolve(_pdfjs);
-    }
-    const s = document.createElement("script");
-    s.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
-    s.onload = () => {
-      _pdfjs = window.pdfjsLib;
-      _pdfjs.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-      resolve(_pdfjs);
-    };
-    s.onerror = () => reject(new Error("Could not load the PDF reader"));
-    document.head.appendChild(s);
-  });
-}
 async function pdfToText(file) {
   const pdfjsLib = await ensurePdfjs();
   const buf = await file.arrayBuffer();

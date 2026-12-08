@@ -25,6 +25,8 @@ vi.mock("@/components/PeopleDirectory", () => ({
 
 // The questions asked have their own test file too (test/AskLog.test.jsx).
 vi.mock("@/components/AskLog", () => ({ default: () => <div data-testid="questions">questions stub</div> }));
+// The club's session plans have their own test file too.
+vi.mock("@/components/ClubPlans", () => ({ default: () => <div data-testid="plans">plans stub</div> }));
 
 import AccessManager from "@/components/AccessManager";
 import { ADMIN_CSS } from "@/components/AdminShell";
@@ -305,7 +307,7 @@ describe("AccessManager — club admin scope", () => {
     expect(screen.getByTestId("wizard").getAttribute("data-hook")).toBe("no");
     // One page, nothing to choose between, and no people directory.
     expect(screen.queryByRole("group", { name: "Club admin sections" })).toBeNull();
-    expect(column()).toEqual(["wizard", "Who can do what", "League page"]);
+    expect(column()).toEqual(["wizard", "plans", "Who can do what", "League page"]);
     expect(screen.queryByTestId("people")).toBeNull();
     expect(screen.getByRole("link", { name: /League page/ })).toBeTruthy();
     for (const h of ["Club admins", "View as a user", "Per-team role overrides"]) expect(screen.queryByRole("heading", { name: h })).toBeNull();
@@ -318,7 +320,7 @@ describe("AccessManager — club admin scope and the address", () => {
   it("a club admin's address cannot open the other sections", async () => {
     window.history.replaceState(null, "", "/admin?section=people");
     render(<AccessManager adminEmail="td@club.com" scope="club" />);
-    expect(column()).toEqual(["wizard", "Who can do what", "League page"]);
+    expect(column()).toEqual(["wizard", "plans", "Who can do what", "League page"]);
     expect(screen.queryByTestId("people")).toBeNull();
     expect(global.fetch).not.toHaveBeenCalled();
   });

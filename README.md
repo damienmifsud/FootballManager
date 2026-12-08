@@ -924,7 +924,7 @@ where there are no accounts.
 | Set the game plan and run the live match | Yes | No | Yes | No | Yes |
 | Settings: parents can see, match format, home shape, lineup rules | Yes | No | Yes | No | Yes |
 | Rate players and write coach notes | Yes | No | Yes | No | Yes |
-| Add session plans to the library and put one on a training | Yes | No | Yes | No | Yes |
+| Put a session plan on a training, choose the week's focus, add a session of their own | Yes | No | Yes | No | Yes |
 | Sync fixtures now | Yes | No | Yes | No | Yes |
 | Add web pages and PDFs to the assistant's knowledge | Yes | No | Yes | No | Yes |
 | League page setup | Yes | No | Yes | No | Yes |
@@ -932,6 +932,7 @@ where there are no accounts.
 | **Club** | | | | | |
 | Open `/admin` | Yes | Yes (wizard and this table) | No | No | Not available |
 | Create and edit teams (the wizard) | Yes | Yes | No | No | Not available |
+| Add, hide and delete the club's session plans | Yes | Yes | No | No | Not available |
 | People: every login and what it is attached to | Yes | No | No | No | Not available |
 | Add or remove club admins | Yes | No | No | No | Not available |
 | Per-person per-team overrides | Yes | No | No | No | Not available |
@@ -1810,68 +1811,109 @@ game already saved holds them.
 
 ## Session plans on a training
 
-The club's weekly session plan, on the coach's phone at training. It is off until
-**Session plans** is switched on for a team: Club admin → the team → **Edit** → **Extras**
-→ **Duties and features**. Only coaches see any of it. A parent's browser is never sent
-a plan, a page of one, or which plan is on a training (`lib/visibility.js` takes
-`plans` off every training for anyone who is not a coach, and every route below answers
+A session plan on the coach's phone at training: the club's weekly plan, or one of the
+coach's own. It is off until **Session plans** is switched on for a team: Club admin →
+the team → **Edit** → **Extras** → **Duties and features**. Only coaches see any of it.
+A parent's browser is never sent a plan, a page of one, which plan is on a training or
+the focus chosen for a week (`lib/visibility.js` takes `plans` off every training and
+`planFocus` off the team for anyone who is not a coach, and every route below answers
 403 to them).
 
-**What a coach does.** On a training, the **Session plan** card sits above "Who's
-training?". With nothing on the training it says "No plan yet" and opens the library,
-where **Add a plan** takes two files: the plan as the club sent it (a PDF) and its data
-file (below). A plan states its week. On a training in that week the card offers the
-session that falls to it when the week's trainings are put in date order (the first
-training gets Session 1, and so on), and one tap puts it on. Nothing goes on a training
-by itself, and a week with more trainings than the plan has sessions is offered nothing:
-the coach picks in the library. Once on, the card opens the plan: the session's blocks
-and minutes, then each block with a **Set up** tab (the plan's own diagram, the area and
-players, how it works) and a **Coach** tab (a countdown for the block, the coaching
-points, the question to ask, easier and harder). The diagram is a crop of the page as it
-was sent, and a tap shows the whole page. Where the plan gives sizes by age ("U9–U10:
-25 × 20m"), the team's age group picks the one shown.
+**Whose plans they are.** The library is one for the whole site and holds two kinds:
 
-**The plan's own words.** Nothing in a plan is rewritten, summarised or generated: every
-line on the screen is a line from the data file, and every diagram is the club's own
-page. Nothing is sent to an AI model.
+- **The club's plans** are looked after by a club admin or super admin, in **Club admin
+  → Session plans** (a club admin sees it under their teams): **Add a club plan** takes
+  the plan as the club sent it (a PDF) and its data file (below); **Hide** takes a plan
+  away from coaches without deleting it, and **Show** brings it back; **Delete** asks
+  first. A coach uses the club's plans and cannot add, change, hide or delete one. A
+  club admin who also coaches gets **Add a club plan** on a training too.
+- **Coaches' own** are added by a coach and shared with every team's coaches. A coach
+  deletes only what they added; a club admin can delete any.
+
+**What a coach does.** On a training, the **Session plan** card sits above "Who's
+training?" and opens the library for that training:
+
+1. **Focus for the week.** The focuses are those of the club's plans (each plan's
+   skill, such as "Passing & receiving"). The one for the club's plan that week is
+   chosen to begin with; the coach can pick another, and it is kept for that week.
+2. **The club's sessions** for that focus, the one for this week first. On a training
+   in a club plan's week the card offers the session that falls to it when the week's
+   trainings are put in date order (the first training gets Session 1, and so on), and
+   one tap puts it on. Nothing goes on a training by itself. A week with more trainings
+   than the plan has sessions is offered nothing, and neither is a week where the coach
+   chose another focus: the coach picks in the library.
+3. **Coaches' own** for that focus, from any team.
+4. **Make my own.** A few questions (the focus, how many players, how long, the space,
+   the kit, the group, anything else) and the assistant drafts a session: three or four
+   blocks with an area, how it works, coaching points, a question, easier and harder.
+   The coach reads it, changes any line, and **Save and use** keeps it and puts it on
+   the training. It has no diagrams, and it is marked as drafted with the assistant and
+   not the club's plan wherever it is shown.
+5. **Add a PDF for reference.** A session the coach already has as a PDF, kept as its
+   pages with a title and a focus. Nothing is read out of it: on the training it is
+   shown as the pages themselves.
+
+Once a plan is on, the card opens it: the session's blocks and minutes, then each block
+with a **Set up** tab (the plan's own diagram, the area and players, how it works) and a
+**Coach** tab (a countdown for the block, the coaching points, the question to ask,
+easier and harder). A club plan's diagram is a crop of the page as it was sent, and a
+tap shows the whole page. Where a plan gives sizes by age ("U9–U10: 25 × 20m"), the
+team's age group picks the one shown.
+
+**The club's own words.** Nothing in a club plan is rewritten, summarised or generated:
+every line on the screen is a line from the data file, and every diagram is the club's
+own page. A club plan is never sent to an AI model.
+
+**What the assistant is sent.** Only for **Make my own**, and only when the coach taps
+**Draft my session**: the coach's answers and the team's age group
+(`buildDraftPrompt` in `lib/sessionPlan.js`), to Anthropic's Claude with the site's
+`ANTHROPIC_API_KEY` (model `ANTHROPIC_PLAN_MODEL`, by default the one Suggest uses). No
+player's name or details, no club plan and no PDF are sent. Without the key the button
+says the assistant isn't configured; everything else works.
 
 **The clock** counts down on that phone only. It is not saved or shared, and it starts
 again from the block's minutes when the coach leaves the block. While it runs the
 screen is kept awake where the browser can do that (Screen Wake Lock: Chrome, Edge, and
 Safari from 16.4); elsewhere the phone's own auto-lock still applies.
 
-**The data file** is JSON in the format `footballmgr-session-plan`, version 1: the
-plan's title, week (`weekOf`, a Monday), ages, kit and focus, then its sessions and
-each session's blocks (name, minutes, set-up facts, rules, coaching points, and `page`
-and `box`, which say where on which page the block's diagram is). The five plans of
-Cycle 1 are in `test/fixtures/` as examples. `scripts/session-plan-reader/` is the reader
-that makes a data file from one of the club's PDFs without retyping a word, and checks
-every string against the page; its README says how to run it for the next plan. The
-site keeps only the keys it knows (`sanitizePlan` in `lib/sessionPlan.js`), and refuses
-a data file that names a page the PDF does not have.
+**The data file** for a club plan is JSON in the format `footballmgr-session-plan`,
+version 1: the plan's title, week (`weekOf`, a Monday), ages, kit and focus, then its
+sessions and each session's blocks (name, minutes, set-up facts, rules, coaching points,
+and `page` and `box`, which say where on which page the block's diagram is). The five
+plans of Cycle 1 are in `test/fixtures/` as examples. `scripts/session-plan-reader/` is
+the reader that makes a data file from one of the club's PDFs without retyping a word,
+and checks every string against the page; its README says how to run it for the next
+plan. The site keeps only the keys it knows (`sanitizePlan`), and refuses a data file
+that names a page the PDF does not have. A coach's own is kept in the same format: a
+drafted session with no pages, a reference PDF with `reference: true` and no blocks.
 
-**Where it is kept.** The library is one for the whole site, like the club logos, so
-every team with the feature on sees the same plans, and a plan deleted is deleted for
-every team. In Redis: `club:plans` (the list), `club:plan:{id}` (one plan's data) and
+**Where it is kept.** In Redis: `club:plans` (the list: each row says whose the plan is,
+who added it, and whether it is hidden), `club:plan:{id}` (one plan's data) and
 `club:plan:{id}:page:{n}` (one page as a JPEG, 1600 pixels wide, under 350 KB); on a
-computer with no Redis, the same under `.data/`. The PDF itself is not kept: the
-coach's browser turns each page into a picture and sends the pictures one at a time. A
-five-page plan takes up to about 2.3 MB, so a 40-week season is 60 to 95 MB: inside
-Upstash's free 256 MB, but by far the largest thing the site stores, so delete plans
-from seasons past. The library holds at most 200 plans. Which plan is on which training
-is in the team's own document, on the training: `plans: { "2027-01-12": { plan, session } }`.
+computer with no Redis, the same under `.data/`. A PDF itself is not kept: the browser
+turns each page into a picture and sends the pictures one at a time. A five-page plan
+takes up to about 2.3 MB, so a 40-week season of club plans is 60 to 95 MB: inside
+Upstash's free 256 MB, but by far the largest thing the site stores, and coaches'
+reference PDFs add to it (20 pages at most each), so delete what is no longer used. The
+library holds at most 200 plans. On the team's own document: which plan is on which
+training, on the training (`plans: { "2027-01-12": { plan, session } }`), and the focus
+chosen for a week (`planFocus: { "2027-01-11": "Dribbling" }`, by the week's Monday).
 
 **Honest limits.** A plan is offered only on trainings inside the team's season, so a
-plan for next January is offered once the team's season covers January. The plan's
-pages need a connection when the plan is opened; after that the session runs without
-one, until the page is reloaded. Deleting a plan takes it off every
-training it was on: the card there goes back to "No plan yet". In team-code mode there are no
-roles, so anyone with the team code can open the plans of a team that has them on, as
-with everything else in that mode.
+plan for next January is offered once the team's season covers January. A plan's pages
+need a connection when the plan is opened; after that the session runs without one,
+until the page is reloaded. Hiding or deleting a plan takes it off every training it
+was on: the card there goes back to "No plan yet". A drafted session is a draft: the
+assistant can get an area or a number wrong, which is why the coach is shown it to
+change before it is kept, and it cannot be edited again afterwards (make another). In
+team-code mode there are no roles, so anyone with the team code can do everything
+here, the club's plans included, as with everything else in that mode.
 
 The routes, each its own narrow write: `/api/session-plan` (the list, one plan, put on
-or take off one training, delete), `/api/session-plan/add` (a new plan's data) and
-`/api/session-plan/page` (one page, in or out).
+or take off one training, the week's focus, hide and show, delete),
+`/api/session-plan/add` (a new plan's data), `/api/session-plan/page` (one page, in or
+out) and `/api/session-plan/draft` (a session drafted from a coach's answers; it saves
+nothing).
 
 ## Saving on a slow connection
 
@@ -1938,6 +1980,8 @@ off unless a coach types the child's own email onto their record, it shows the c
 nothing a parent would not see, and clearing the field removes it. Decide with the
 family before adding one.
 
-A session plan (see "Session plans on a training") holds no child's details: it is the
-club's coaching material. Nothing about a child is stored with a plan or sent anywhere by
-that feature.
+A session plan (see "Session plans on a training") holds no child's details: it is
+coaching material. Nothing about a child is stored with a plan. When a coach asks the
+assistant to draft a session, their answers and the team's age group are sent to
+Anthropic, and nothing about a child is: the form asks for numbers, not names, and
+tells the coach not to name players in the free-text box.

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getPlanIndex, setPlanIndex, getPlanPage, setPlanPage } from "@/lib/store";
-import { planCoach, PLAN_ID } from "@/lib/sessionPlanGuard";
+import { planCoach, planWriter, PLAN_ID } from "@/lib/sessionPlanGuard";
 
 export const dynamic = "force-dynamic";
 
@@ -47,7 +47,10 @@ export async function POST(req) {
       typeof data !== "string" || data.length > DATA_MAX || !data.startsWith("/9j/") || !BASE64.test(data)) {
     return NextResponse.json({ error: "bad request" }, { status: 400 });
   }
-  const g = await planCoach(req, { write: true });
+  // The page's plan says who may send it: the club's by whoever looks after
+  // them, a coach's own by a coach.
+  const before = (await getPlanIndex()).find((p) => p.id === id);
+  const g = await planWriter(req, before?.owner === "coach" ? "coach" : "club");
   if (g.refused) return g.refused;
 
   const row = (await getPlanIndex()).find((p) => p.id === id);

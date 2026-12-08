@@ -94,7 +94,8 @@ describe("Session plan card on a training", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Session plan" }));
     fireEvent.click(await screen.findByText("Change plan"));
     expect(await screen.findByText("Session plans", { selector: "h2" })).toBeTruthy();
-    expect(await screen.findByText("This week", { selector: ".label" })).toBeTruthy();
+    expect(await screen.findByRole("group", { name: "Focus for the week" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Make my own" })).toBeTruthy();
   });
 
   it("no card, and no call for plans, with Session plans switched off", async () => {

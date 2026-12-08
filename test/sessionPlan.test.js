@@ -217,3 +217,115 @@ describe("cropStyle", () => {
     expect(st.image.transform).toBe("translate(calc(-100% * 0.075), calc(-100% * 0.36))");
   });
 });
+
+// ---- the club's and coaches' own, the focus, and a drafted session ----------
+import { focusList, focusFor, focusOf, plansForFocus, weekStartISO, isClubPlan, sanitizeAnswers, buildDraftPrompt, planFromDraft, PLAN_FORMAT } from "@/lib/sessionPlan";
+
+describe("a coach's own in the library's format", () => {
+  it("a PDF for reference is its pages and one session with no blocks", () => {
+    const p = sanitizePlan({ format: PLAN_FORMAT, version: 1, title: " My sheet ", reference: true, source: { file: "a.pdf", pages: 3 }, sessions: [{ junk: 1 }], focus: { skill: "Dribbling" } });
+    expect(p).toEqual({ format: PLAN_FORMAT, version: 1, title: "My sheet", reference: true, ages: "", kit: [], source: { file: "a.pdf", pages: 3 }, focus: { skill: "Dribbling", points: [] },
+      sessions: [{ n: 1, kind: "Reference", title: "My sheet", mins: 0, blocks: [] }] });
+    const row = indexEntryOf("p00000000000a", p, { owner: "coach" });
+    expect(row).toMatchObject({ owner: "coach", reference: true, pages: 3 });
+    expect(isClubPlan(row)).toBe(false);
+    expect(sessionMeta(row, row.sessions[0])).toBe("PDF for reference · 3 pages");
+    // A plan that isn't a reference still needs a session with a block.
+    expect(sanitizePlan({ format: PLAN_FORMAT, version: 1, title: "x", source: { pages: 3 } })).toBeNull();
+  });
+
+  it("a plan with no pages keeps no page or box on a block", () => {
+    const p = copy(PLANS[0]);
+    p.source.pages = 0;
+    const out = sanitizePlan(p);
+    expect(out.source.pages).toBe(0);
+    expect(out.sessions.flatMap((s) => s.blocks).some((b) => "page" in b || "box" in b)).toBe(false);
+  });
+
+  it("rows are the club's unless they say otherwise", () => {
+    expect(INDEX.every(isClubPlan)).toBe(true);
+    expect(INDEX[0].owner).toBe("club");
+    expect(isClubPlan({ title: "an older row" })).toBe(true);
+  });
+});
+
+describe("the focus for a week", () => {
+  const own = { ...indexEntryOf("p0000000000aa", sanitizePlan({ ...copy(PLANS[2]), title: "Mine", weekOf: undefined }), { owner: "coach", addedAt: "2027-01-02" }) };
+  const ALL = [...INDEX, own];
+  const DATA = { team: TEAM, sessions: [{ id: "tue", kind: "training", recur: "weekly", weekday: 2, time: "16:30" }] };
+
+  it("weekStartISO is the Monday", () => {
+    expect(["2027-01-11", "2027-01-14", "2027-01-17", "2027-01-18"].map(weekStartISO)).toEqual(["2027-01-11", "2027-01-11", "2027-01-11", "2027-01-18"]);
+  });
+
+  it("the list is the club's focuses in the order the club comes to them, each once", () => {
+    expect(focusList(ALL)).toEqual(INDEX.map(focusOf).filter((f, i, a) => a.indexOf(f) === i));
+    expect(focusList([own])).toEqual([]);
+    expect(focusOf(INDEX[0])).toBe("Passing & receiving");
+    expect(focusOf({ principle: "Forward passing" })).toBe("Forward passing");
+  });
+
+  it("is the one the coach chose for the week, else the club's plan's for that week", () => {
+    expect(focusFor(DATA, "2027-01-12", ALL)).toBe("Passing & receiving");
+    expect(focusFor({ ...DATA, planFocus: { "2027-01-11": "Dribbling" } }, "2027-01-14", ALL)).toBe("Dribbling");
+    expect(focusFor({ ...DATA, planFocus: { "2027-01-11": "Dribbling" } }, "2027-01-19", ALL)).toBe(focusOf(INDEX[1]));
+    expect(focusFor(DATA, "2027-06-01", ALL)).toBe("");
+  });
+
+  it("a coach who chose another focus is not offered the week's plan; the week's own focus still is", () => {
+    const s = DATA.sessions[0];
+    expect(offerFor(DATA, s, "2027-01-12", ALL).plan).toBe(INDEX[0].id);
+    expect(offerFor({ ...DATA, planFocus: { "2027-01-11": "Dribbling" } }, s, "2027-01-12", ALL)).toBeNull();
+    expect(offerFor({ ...DATA, planFocus: { "2027-01-11": "Passing & receiving" } }, s, "2027-01-12", ALL).plan).toBe(INDEX[0].id);
+  });
+
+  it("a coach's own is never offered by itself, whatever week it names", () => {
+    const dated = { ...own, weekOf: "2027-02-08" };
+    expect(offerFor(DATA, DATA.sessions[0], "2027-02-09", [dated])).toBeNull();
+  });
+
+  it("plansForFocus: the club's for the focus with this week's first, and coaches' own", () => {
+    const got = plansForFocus(ALL, "Dribbling", "2027-01-26");
+    expect(got.club.map((p) => p.id)).toEqual([INDEX[2].id]);
+    expect(got.own.map((p) => p.title)).toEqual(["Mine"]);
+    const all = plansForFocus(ALL, "", "2027-01-26");
+    expect(all.club[0].id).toBe(INDEX[2].id); // this week's first
+    expect(all.club.slice(1).map((p) => p.id)).toEqual([INDEX[0], INDEX[1], INDEX[3], INDEX[4]].map((p) => p.id));
+    expect(plansForFocus(ALL, "Juggling", "2027-01-26")).toEqual({ club: [], own: [] });
+  });
+});
+
+describe("a session drafted from a coach's answers", () => {
+  const A = { focus: "Dribbling", players: 11, mins: 60, space: "Half a pitch", kit: ["Balls", "Cones"], level: "new", notes: "Lots of new players" };
+  const blk = (name, mins) => ({ tag: "Play", name, mins, area: "20 × 15m", players: "3v3", markOut: "", rules: ["Play.", ""], points: [{ word: "Head up", line: "Look." }, { word: "", line: "x" }], ask: "Why?", easier: "", harder: "One touch" });
+
+  it("sanitizeAnswers keeps what is asked and nothing else", () => {
+    expect(sanitizeAnswers({ ...A, hack: 1, level: "elite", kit: ["Balls", 3, ""] }, { ageGroup: "U9" }))
+      .toEqual({ focus: "Dribbling", players: 11, mins: 60, ageGroup: "U9", space: "Half a pitch", kit: ["Balls"], level: "mixed", notes: "Lots of new players" });
+    for (const bad of [{ focus: "" }, { players: 1 }, { players: 41 }, { mins: 10 }, { mins: 121 }, { players: "11" }]) expect(sanitizeAnswers({ ...A, ...bad })).toBeNull();
+    expect(sanitizeAnswers(null)).toBeNull();
+  });
+
+  it("the prompt carries the answers and asks for the time exactly", () => {
+    const prompt = buildDraftPrompt(sanitizeAnswers(A, { ageGroup: "U9" }));
+    for (const line of ["Focus for the week: Dribbling", "Age group: U9", "Players expected: 11 (mostly new to football)", "Time: 60 minutes in total", "Space: Half a pitch", "Kit: Balls, Cones", "The coach adds: Lots of new players"]) expect(prompt).toContain(line);
+    expect(prompt).toContain("add up to exactly the total time");
+    expect(prompt).toContain("Do not name any player");
+  });
+
+  it("planFromDraft is a plan the library keeps: one session, no pages, minutes that add up", () => {
+    const a = sanitizeAnswers(A, { ageGroup: "U9" });
+    const plan = planFromDraft({ title: "Beat your player", blocks: [blk("Arrival", 10), blk("1v1 boxes", 20), blk("Game", 20)] }, a);
+    expect(sanitizePlan(plan)).toEqual(plan);
+    expect(plan).toMatchObject({ title: "Beat your player", ages: "U9", writtenFor: 11, kit: ["Balls", "Cones"], source: { pages: 0 }, focus: { skill: "Dribbling" } });
+    expect(plan.sessions).toHaveLength(1);
+    expect(plan.sessions[0].blocks.map((b) => b.mins)).toEqual([10, 20, 30]);
+    expect(plan.sessions[0].mins).toBe(60);
+    expect(plan.sessions[0].blocks[0]).toEqual({ n: 1, tag: "Play", name: "Arrival", mins: 10, setup: [{ k: "Area", v: "20 × 15m" }, { k: "Players", v: "3v3" }], rules: ["Play."], points: [{ word: "Head up", line: "Look." }], ask: "Why?", harder: "One touch" });
+    // The last block is cut to fit too; with under five minutes left for it, the blocks stand and the total says so.
+    expect(planFromDraft({ title: "x", blocks: [blk("A", 40), blk("B", 30)] }, a).sessions[0].blocks.map((b) => b.mins)).toEqual([40, 20]);
+    expect(planFromDraft({ title: "x", blocks: [blk("A", 58), blk("B", 30)] }, a).sessions[0].mins).toBe(88);
+    expect(planFromDraft({ title: "x", blocks: [] }, a)).toBeNull();
+    expect(planFromDraft(null, a)).toBeNull();
+  });
+});

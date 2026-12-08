@@ -3,17 +3,20 @@
 //
 //   SessionPlanCard    the card on a training's sheet: the plan on it, the one
 //                      its week offers, or "No plan yet"
-//   SessionPlansSheet  the chooser (bottom sheet): the site's plans by week, a
-//                      plan opened, and Add a plan from its PDF and data file
+//   SessionPlansSheet  the chooser (bottom sheet): the focus for the week,
+//                      the club's sessions for it and coaches' own, a plan
+//                      opened, Make my own (drafted from the coach's answers)
+//                      and a PDF kept for reference. Whoever looks after the
+//                      club's plans can add one from its PDF and data file.
 //   SessionPlan        the full-screen takeover: the plan for the training,
 //                      then each block's Set up and Coach with its clock
 //
 // Every write goes through its own narrow route (app/api/session-plan). The
 // words shown are the plan's own; nothing here shortens or rewrites a line.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ClipboardList, ChevronRight, ChevronLeft, ChevronDown, X, Play, Pause, RotateCcw, Check, Upload, Plus, ArrowDown, ArrowUp, ZoomIn, ZoomOut, Trash2 } from "lucide-react";
+import { ClipboardList, ChevronRight, ChevronLeft, ChevronDown, X, Play, Pause, RotateCcw, Check, Upload, Plus, ArrowDown, ArrowUp, ZoomIn, ZoomOut, Trash2, Sparkles, FileText } from "lucide-react";
 import { apiFetch } from "@/lib/pageView";
-import { sanitizePlan, valueForAge, planFor, offerFor, libraryFor, cropStyle, sessionMeta, addDaysISO, nth } from "@/lib/sessionPlan";
+import { sanitizePlan, valueForAge, planFor, offerFor, cropStyle, sessionMeta, addDaysISO, nth, focusList, focusFor, focusOf, plansForFocus, planHoldsWeek, isClubPlan, PLAN_FORMAT } from "@/lib/sessionPlan";
 
 const PAGE_W = 1600;            // a page is drawn this wide
 const PAGE_MAX_BYTES = 350_000; // and kept under this as a JPEG
@@ -39,11 +42,11 @@ async function fetchIndex(named) {
   const res = await apiFetch("/api/session-plan", { cache: "no-store" }, named);
   if (!res.ok) throw new Error("index " + res.status);
   const j = await res.json();
-  return Array.isArray(j?.plans) ? j.plans : [];
+  return { plans: Array.isArray(j?.plans) ? j.plans : [], manage: !!j?.manage };
 }
 // The site's plans: undefined while they are read, null when they could not be.
 function usePlanIndex(named, on = true) {
-  const [index, setIndex] = useState(undefined);
+  const [got, setIndex] = useState(undefined);
   const [n, setN] = useState(0);
   useEffect(() => {
     if (!on) return undefined;
@@ -51,7 +54,27 @@ function usePlanIndex(named, on = true) {
     fetchIndex(named).then((v) => { if (live) setIndex(v); }).catch(() => { if (live) setIndex(null); });
     return () => { live = false; };
   }, [on, n]);
-  return [index, useCallback(() => setN((x) => x + 1), [])];
+  // The plans, a way to read them again, and whether this login may change the club's.
+  return [got ? got.plans : got, useCallback(() => setN((x) => x + 1), []), !!got?.manage];
+}
+
+// A plan's data, then its pages one at a time; resolves to the new plan's id.
+export async function sendPlan({ plan, pages = [], owner = "club", made, named, onPage = () => {} }) {
+  const res = await apiFetch("/api/session-plan/add", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ plan: { ...plan, source: { ...plan.source, pages: pages.length } }, owner, ...(made ? { made } : {}) })
+  }, named);
+  const j = await readJson(res);
+  if (!res.ok || !j?.id) throw new Error(said(j, "Couldn't add the plan. Try again."));
+  for (const p of pages) {
+    const r = await apiFetch("/api/session-plan/page", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: j.id, n: p.n, type: p.type, w: p.w, h: p.h, data: p.data })
+    }, named);
+    if (!r.ok) throw new Error(said(await readJson(r), `Couldn't send page ${p.n}. Try again.`));
+    onPage(p.n);
+  }
+  return j.id;
 }
 
 // Put a plan's session on one training (or take it off), then show it at once.
@@ -183,6 +206,13 @@ export const SESSION_PLAN_CSS = `
 .lib-crops{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
 .lib-crops>div{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
 .lib-crops small{display:block;font-size:11px;color:var(--muted);padding:4px 6px 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lib-foc{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+.lib-foc button{font:inherit;font-size:13px;font-weight:700;min-height:36px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
+.lib-foc button.on{background:var(--pitch);border-color:var(--pitch);color:#fff}
+.own-block{border:1px solid var(--line);border-radius:14px;padding:12px 12px 2px;margin:0 0 12px;min-width:0}
+.own-two{display:grid;grid-template-columns:1fr 84px;gap:10px}
+.sp-ref{display:block;width:100%;padding:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff;margin-bottom:10px;cursor:zoom-in}
+.sp-ref img{display:block;width:100%}
 .lib-del{display:inline-flex;align-items:center;gap:6px;margin-top:14px;background:none;border:none;color:var(--red);font:inherit;font-size:12.5px;font-weight:800;cursor:pointer;padding:8px 0}
 `;
 
@@ -206,7 +236,8 @@ export function SessionPlanCard({ data, s, occ, named, setModal, patchLocal, sho
     } catch (e) { showToast(e.message); setBusy(false); }
   };
   const val = on ? on.of.title : offer ? offer.of.title : "No plan yet";
-  const meta = on ? sessionMeta(on.entry, on.of) : offer ? `From ${offer.entry.title}. Tap to use it.` : "Add the week's plan";
+  const focus = focusFor(data, occ, index);
+  const meta = on ? sessionMeta(on.entry, on.of) : offer ? `From ${offer.entry.title}. Tap to use it.` : focus ? `Focus: ${focus}. Choose a session.` : "Choose the focus for the week";
   return (
     <div className="card dutycard" role="button" tabIndex={0} aria-label="Session plan" aria-busy={busy}
       onClick={tap} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tap(); } }}>
@@ -231,7 +262,7 @@ const LibRow = ({ p, now, onOpen }) => {
       {d && <span className="wk-day"><span className="wk-dow" style={{ display: "block" }}>{MONTHS[d.getMonth()]}</span><span className="wk-num" style={{ display: "block" }}>{d.getDate()}</span></span>}
       <span className="wk-body">
         <span className="wk-title" style={{ display: "block" }}>{p.title}</span>
-        <span className="wk-meta" style={{ display: "block" }}>{[p.skill, p.principle].filter(Boolean).join(" · ")}</span>
+        <span className="wk-meta" style={{ display: "block" }}>{[now ? "This week" : "", isClubPlan(p) ? "" : p.reference ? "PDF for reference" : "Coach's own", p.skill, p.principle].filter(Boolean).join(" · ")}</span>
       </span>
       <ChevronRight size={15} color="#9AA3A6" style={{ flexShrink: 0 }} />
     </button>
@@ -241,7 +272,7 @@ const LibRow = ({ p, now, onOpen }) => {
 // Draw each page of a PDF 1600 px wide and keep it as a JPEG under 350 KB:
 // [{ n, type, w, h, data, url }], data in base64 and url for showing it here.
 // JPEG, not WebP: Safari's canvas does not encode WebP.
-async function pagesOf(file, loadPdf) {
+export async function pagesOf(file, loadPdf) {
   const pdfjs = await loadPdf();
   const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
   const out = [];
@@ -309,30 +340,16 @@ function AddPlan({ named, loadPdf, back, done }) {
   const add = async () => {
     setErr(""); setState("sending"); setSent(0);
     try {
-      const res = await apiFetch("/api/session-plan/add", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan: { ...plan, source: { ...plan.source, pages: pages.length } } })
-      }, named);
-      const j = await readJson(res);
-      if (!res.ok || !j?.id) throw new Error(said(j, "Couldn't add the plan. Try again."));
-      for (const p of pages) {
-        const r = await apiFetch("/api/session-plan/page", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: j.id, n: p.n, type: p.type, w: p.w, h: p.h, data: p.data })
-        }, named);
-        if (!r.ok) throw new Error(said(await readJson(r), `Couldn't send page ${p.n}. Try again.`));
-        setSent(p.n);
-      }
-      done(j.id);
+      done(await sendPlan({ plan, pages, owner: "club", named, onPage: setSent }));
     } catch (x) { setErr(x.message); setState("idle"); }
   };
 
   return (<>
     <div className="lib-head">
       <button className="lib-back" aria-label="Back" onClick={back}><ChevronLeft size={18} /></button>
-      <h2>Add a plan</h2>
+      <h2>Add a club plan</h2>
     </div>
-    <div className="note" style={{ marginBottom: 12 }}>Choose the plan the club sent as a PDF, and the data file that goes with it.</div>
+    <div className="note" style={{ marginBottom: 12 }}>Choose the plan the club sent as a PDF, and the data file that goes with it. Every team with Session plans on will see it.</div>
     <label className="filebtn">
       <Upload size={16} aria-hidden="true" />{pdfFile ? "Plan PDF: " + pdfFile.name : "Plan PDF"}
       <input type="file" accept="application/pdf,.pdf" aria-label="Plan PDF" onChange={onPdf} />
@@ -359,7 +376,7 @@ function AddPlan({ named, loadPdf, back, done }) {
 }
 
 // A plan opened in the sheet: its sessions, and "Use on Tue 12 Jan".
-function PlanOpened({ data, p, s, occ, index, named, patchLocal, showToast, back, onUsed, onDeleted }) {
+function PlanOpened({ data, p, s, occ, index, manage, named, patchLocal, showToast, back, onUsed, onDeleted }) {
   const on = planFor(data, s, occ, index);
   const offer = offerFor(data, s, occ, index);
   const mine = offer && offer.plan === p.id ? offer.session : on && on.plan === p.id ? on.session : null;
@@ -388,19 +405,19 @@ function PlanOpened({ data, p, s, occ, index, named, patchLocal, showToast, back
       <button className="lib-back" aria-label="Back" onClick={back}><ChevronLeft size={18} /></button>
       <h2>{p.title}</h2>
     </div>
-    <div className="sp-kind">{[p.weekOf ? weekLabel(p.weekOf) : "", p.ages, p.writtenFor ? `written for ${p.writtenFor}` : ""].filter(Boolean).join(" · ")}</div>
+    <div className="sp-kind">{[isClubPlan(p) ? "The club's" : p.reference ? "A coach's PDF, for reference" : p.made === "ai" ? "A coach's own, drafted with the assistant" : "A coach's own", p.weekOf ? weekLabel(p.weekOf) : "", p.ages, p.writtenFor ? `written for ${p.writtenFor}` : ""].filter(Boolean).join(" · ")}</div>
     {p.sessions.length > 1 && (
       <div className="wi-seg lib-tabs" role="tablist" aria-label="Sessions">
         {p.sessions.map((x, i) => <button key={x.n} role="tab" aria-selected={x.n === of.n} className={x.n === of.n ? "on" : ""} onClick={() => setPick(x.n)}>{x.kind === "Game day" ? "Game day" : `Session ${i + 1}`}</button>)}
       </div>
     )}
     <div className="wi-head" style={{ marginTop: 14 }}>
-      <span className="label">{mine === of.n ? "This training" : p.weekOf ? `${nth(p.sessions.indexOf(of) + 1)} training that week` : `Session ${p.sessions.indexOf(of) + 1}`}</span>
-      <span className="wi-count">{of.mins} min</span>
+      <span className="label">{mine === of.n ? "This training" : p.weekOf ? `${nth(p.sessions.indexOf(of) + 1)} training that week` : p.reference ? "For reference" : `Session ${p.sessions.indexOf(of) + 1}`}</span>
+      {!p.reference && <span className="wi-count">{of.mins} min</span>}
     </div>
     <div className="sp-title">{of.title}</div>
-    <div className="sp-kind">{of.kind}</div>
-    <div className="sp-mins">{of.blocks.map((b) => <span key={b.n} style={{ flex: b.mins }}>{b.mins}<small>min</small></span>)}</div>
+    {!p.reference && <div className="sp-kind">{of.kind}</div>}
+    {of.blocks.length > 0 && <div className="sp-mins">{of.blocks.map((b) => <span key={b.n} style={{ flex: b.mins }}>{b.mins}<small>min</small></span>)}</div>}
     <div>
       {of.blocks.map((b, i) => (
         <div className="sp-row lib-block" key={b.n}>
@@ -422,10 +439,159 @@ function PlanOpened({ data, p, s, occ, index, named, patchLocal, showToast, back
       <div className="label" style={{ marginTop: 14 }}>Bring</div>
       <div className="sp-kit">{p.kit.map((k) => <span key={k}>{k}</span>)}</div>
     </>)}
-    <div className="lib-note">The plan as sent · {p.pages} {p.pages === 1 ? "page" : "pages"}</div>
-    {sure
+    {p.pages > 0 && <div className="lib-note">The plan as sent · {p.pages} {p.pages === 1 ? "page" : "pages"}</div>}
+    {!(isClubPlan(p) ? manage : manage || p.mine) ? (isClubPlan(p) ? <div className="lib-note">The club's plans are looked after by your club admin.</div> : null) : sure
       ? <div className="row2" style={{ marginTop: 12 }}><button className="btn ghost" onClick={() => setSure(false)}>Keep it</button><button className="btn danger" disabled={busy} onClick={del}>Delete for every team</button></div>
       : <button className="lib-del" onClick={() => setSure(true)}><Trash2 size={14} />Delete this plan from the library</button>}
+  </>);
+}
+
+// ---- a coach's own ----------------------------------------------------------
+const SPACES = ["A quarter of a pitch", "Half a pitch", "A full pitch", "A small court or hall"];
+const KIT = ["Balls", "Bibs", "Cones", "Poles", "Mini goals", "Full-size goals"];
+const LEVELS = [["mixed", "A mix"], ["new", "Mostly new"], ["experienced", "Mostly experienced"]];
+const Chips = ({ label, options, on, tap }) => (
+  <div className="lib-foc" role="group" aria-label={label}>
+    {options.map((o) => { const [v, t] = Array.isArray(o) ? o : [o, o]; return <button key={v} type="button" aria-pressed={on(v)} className={on(v) ? "on" : ""} onClick={() => tap(v)}>{t}</button>; })}
+  </div>
+);
+const pointsText = (pts) => (pts || []).map((p) => `${p.word}: ${p.line}`).join("\n");
+const pointsOf = (t) => t.split("\n").map((l) => { const i = l.indexOf(":"); return i > 0 ? { word: l.slice(0, i).trim(), line: l.slice(i + 1).trim() } : null; }).filter((p) => p && p.word && p.line);
+const setupOf = (b, k) => { const r = (b.setup || []).find((x) => x.k === k); return r && typeof r.v === "string" ? r.v : ""; };
+
+// Make my own: a few questions, a session drafted from the answers, and the
+// draft for the coach to change before it is kept. `done(id)` once kept.
+function OwnPlan({ data, named, focus, focuses, occ, back, done }) {
+  const [a, setA] = useState({ focus: focus || focuses[0] || "", players: Math.min(40, Math.max(2, (data.players || []).length || 12)), mins: 60, space: SPACES[0], kit: ["Balls", "Bibs", "Cones"], level: "mixed", notes: "" });
+  const [plan, setPlan] = useState(null);
+  const [state, setState] = useState("idle"); // idle | drafting | saving
+  const [err, setErr] = useState("");
+  const set = (k, v) => setA((x) => ({ ...x, [k]: v }));
+
+  const draft = async () => {
+    setErr(""); setState("drafting");
+    try {
+      const res = await apiFetch("/api/session-plan/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers: a }) }, named);
+      const j = await readJson(res);
+      if (!res.ok || !j?.plan) throw new Error(said(j, "Couldn't draft a session. Try again."));
+      setPlan(j.plan);
+    } catch (x) { setErr(x.message); }
+    setState("idle");
+  };
+
+  if (!plan) {
+    return (<>
+      <div className="lib-head"><button className="lib-back" aria-label="Back" onClick={back}><ChevronLeft size={18} /></button><h2>Make my own</h2></div>
+      <div className="note" style={{ marginBottom: 12 }}>Answer a few questions and the assistant drafts a session for you to check and change. Don't name any players.</div>
+      <div className="field"><label htmlFor="own-focus">Focus</label>
+        {focuses.length
+          ? <select id="own-focus" className="inp" value={a.focus} onChange={(e) => set("focus", e.target.value)}>{focuses.map((f) => <option key={f}>{f}</option>)}</select>
+          : <input id="own-focus" className="inp" value={a.focus} maxLength={80} placeholder="Passing and receiving" onChange={(e) => set("focus", e.target.value)} />}
+      </div>
+      <div className="row2">
+        <div className="field"><label htmlFor="own-players">Players coming</label><input id="own-players" className="inp" type="number" inputMode="numeric" min={2} max={40} value={a.players} onChange={(e) => set("players", Number(e.target.value))} /></div>
+        <div className="field"><label htmlFor="own-mins">Minutes</label><input id="own-mins" className="inp" type="number" inputMode="numeric" min={20} max={120} step={5} value={a.mins} onChange={(e) => set("mins", Number(e.target.value))} /></div>
+      </div>
+      <div className="field"><label htmlFor="own-space">Space</label><select id="own-space" className="inp" value={a.space} onChange={(e) => set("space", e.target.value)}>{SPACES.map((x) => <option key={x}>{x}</option>)}</select></div>
+      <div className="field"><label>Kit you have</label><Chips label="Kit you have" options={KIT} on={(k) => a.kit.includes(k)} tap={(k) => set("kit", a.kit.includes(k) ? a.kit.filter((x) => x !== k) : [...a.kit, k])} /></div>
+      <div className="field"><label>The group</label><Chips label="The group" options={LEVELS} on={(v) => a.level === v} tap={(v) => set("level", v)} /></div>
+      <div className="field"><label htmlFor="own-notes">Anything else</label><textarea id="own-notes" className="inp" rows={2} maxLength={400} value={a.notes} placeholder="We lose the ball when we're pressed" onChange={(e) => set("notes", e.target.value)} /></div>
+      {err && <div className="lib-err" role="alert">{err}</div>}
+      <button className="btn ds-btn" style={{ width: "100%" }} disabled={state !== "idle" || !a.focus.trim() || !(a.players >= 2) || !(a.mins >= 20)} onClick={draft}>
+        <Sparkles size={16} style={{ verticalAlign: "-3px", marginRight: 6 }} />{state === "drafting" ? "Drafting your session…" : "Draft my session"}
+      </button>
+      <div className="lib-note">Your answers and the team's age group are sent to the assistant. Nothing about a player is.</div>
+    </>);
+  }
+
+  const of = plan.sessions[0];
+  const total = of.blocks.reduce((n, b) => n + (Number(b.mins) || 0), 0);
+  const setBlock = (i, patch) => setPlan((p) => ({ ...p, sessions: [{ ...p.sessions[0], blocks: p.sessions[0].blocks.map((b, j) => (j === i ? { ...b, ...patch } : b)) }] }));
+  const setSetup = (i, k, v) => setBlock(i, { setup: [...(of.blocks[i].setup || []).filter((r) => r.k !== k), ...(v.trim() ? [{ k, v }] : [])] });
+  const drop = (i) => setPlan((p) => ({ ...p, sessions: [{ ...p.sessions[0], blocks: p.sessions[0].blocks.filter((_, j) => j !== i) }] }));
+  const save = async () => {
+    setErr(""); setState("saving");
+    const clean = sanitizePlan({ ...plan, sessions: [{ ...of, title: plan.title, mins: total, blocks: of.blocks.map((b) => ({ ...b, mins: Number(b.mins) })) }] });
+    if (!clean) { setErr("Give the session a title, and every block a name and its minutes."); return setState("idle"); }
+    try { await done(await sendPlan({ plan: clean, owner: "coach", made: "ai", named })); }
+    catch (x) { setErr(x.message); setState("idle"); }
+  };
+  const F = ({ id, label, children }) => <div className="field"><label htmlFor={id}>{label}</label>{children}</div>;
+  return (<>
+    <div className="lib-head"><button className="lib-back" aria-label="Back to the questions" onClick={() => setPlan(null)}><ChevronLeft size={18} /></button><h2>Your session</h2></div>
+    <div className="note" style={{ marginBottom: 12 }}>Drafted by the assistant from your answers. Check it, and change anything, before you use it.</div>
+    {F({ id: "own-title", label: "Title", children: <input id="own-title" className="inp" maxLength={80} value={plan.title} onChange={(e) => setPlan((p) => ({ ...p, title: e.target.value }))} /> })}
+    {of.blocks.map((b, i) => (
+      <fieldset className="own-block" key={b.n} aria-label={`Block ${i + 1}`}>
+        <div className="wi-head"><span className="label">Block {i + 1}{b.tag ? ` · ${b.tag}` : ""}</span>
+          {of.blocks.length > 1 && <button type="button" className="ghostlink" style={{ padding: 0 }} onClick={() => drop(i)}>Remove</button>}</div>
+        <div className="own-two">
+          {F({ id: `own-name-${i}`, label: "Name", children: <input id={`own-name-${i}`} className="inp" maxLength={80} value={b.name} onChange={(e) => setBlock(i, { name: e.target.value })} /> })}
+          {F({ id: `own-min-${i}`, label: "Min", children: <input id={`own-min-${i}`} className="inp" type="number" inputMode="numeric" min={1} max={120} value={b.mins} onChange={(e) => setBlock(i, { mins: e.target.value === "" ? "" : Number(e.target.value) })} /> })}
+        </div>
+        {F({ id: `own-area-${i}`, label: "Area", children: <input id={`own-area-${i}`} className="inp" value={setupOf(b, "Area")} onChange={(e) => setSetup(i, "Area", e.target.value)} /> })}
+        {F({ id: `own-pl-${i}`, label: "Players", children: <input id={`own-pl-${i}`} className="inp" value={setupOf(b, "Players")} onChange={(e) => setSetup(i, "Players", e.target.value)} /> })}
+        {F({ id: `own-mark-${i}`, label: "Mark out", children: <input id={`own-mark-${i}`} className="inp" value={setupOf(b, "Mark out")} onChange={(e) => setSetup(i, "Mark out", e.target.value)} /> })}
+        {F({ id: `own-rules-${i}`, label: "How it works (a line each)", children: <textarea id={`own-rules-${i}`} className="inp" rows={4} value={(b.rules || []).join("\n")} onChange={(e) => setBlock(i, { rules: e.target.value.split("\n") })} /> })}
+        {F({ id: `own-pts-${i}`, label: "Coaching points (cue: what to say)", children: <textarea id={`own-pts-${i}`} className="inp" rows={3} defaultValue={pointsText(b.points)} onChange={(e) => setBlock(i, { points: pointsOf(e.target.value) })} /> })}
+        {F({ id: `own-ask-${i}`, label: "Ask", children: <input id={`own-ask-${i}`} className="inp" value={b.ask || ""} onChange={(e) => setBlock(i, { ask: e.target.value })} /> })}
+        <div className="row2">
+          {F({ id: `own-easy-${i}`, label: "Easier", children: <input id={`own-easy-${i}`} className="inp" value={b.easier || ""} onChange={(e) => setBlock(i, { easier: e.target.value })} /> })}
+          {F({ id: `own-hard-${i}`, label: "Harder", children: <input id={`own-hard-${i}`} className="inp" value={b.harder || ""} onChange={(e) => setBlock(i, { harder: e.target.value })} /> })}
+        </div>
+      </fieldset>
+    ))}
+    <div className="lib-note" role="status">{total} minutes in {of.blocks.length} {of.blocks.length === 1 ? "block" : "blocks"}{total !== a.mins ? ` (you asked for ${a.mins})` : ""}. Kept in the coaches' library, where every team's coaches can use it.</div>
+    {err && <div className="lib-err" role="alert">{err}</div>}
+    <button className="btn lib-use" disabled={state !== "idle"} onClick={save}>{state === "saving" ? "Saving…" : `Save and use on ${dayLabel(occ)}`}</button>
+    <button className="btn ghost lib-use" disabled={state !== "idle"} onClick={() => { setPlan(null); }}>Change my answers</button>
+  </>);
+}
+
+// A PDF of the coach's own kept for reference: its pages, a title and a focus.
+function RefPdf({ named, loadPdf, focus, focuses, occ, back, done }) {
+  const [file, setFile] = useState(null);
+  const [pages, setPages] = useState(null);
+  const [title, setTitle] = useState("");
+  const [foc, setFoc] = useState(focus || "");
+  const [state, setState] = useState("idle"); // idle | reading | sending
+  const [sent, setSent] = useState(0);
+  const [err, setErr] = useState("");
+  const onPdf = async (e) => {
+    const f = e.target.files?.[0];
+    setErr(""); setPages(null); setFile(f || null);
+    if (!f) return;
+    if (!title) setTitle(f.name.replace(/\.pdf$/i, "").replace(/[_-]+/g, " ").slice(0, 80));
+    setState("reading");
+    try {
+      const got = await pagesOf(f, loadPdf);
+      if (got.length > 20) throw new Error("That PDF has more than 20 pages. Keep the pages you coach from.");
+      setPages(got);
+    } catch (x) { setErr(/Page \d+ is too|more than 20/.test(x?.message || "") ? x.message : "Couldn't read that PDF."); }
+    setState("idle");
+  };
+  const add = async () => {
+    setErr(""); setState("sending"); setSent(0);
+    const plan = sanitizePlan({ format: PLAN_FORMAT, version: 1, title, reference: true, source: { file: file?.name || "", pages: pages.length }, focus: foc ? { skill: foc } : {} });
+    try { await done(await sendPlan({ plan, pages, owner: "coach", named, onPage: setSent })); }
+    catch (x) { setErr(x.message); setState("idle"); }
+  };
+  return (<>
+    <div className="lib-head"><button className="lib-back" aria-label="Back" onClick={back}><ChevronLeft size={18} /></button><h2>A PDF for reference</h2></div>
+    <div className="note" style={{ marginBottom: 12 }}>Keep a session you already have as a PDF. It is shown as its pages: nothing is read out of it or rewritten.</div>
+    <label className="filebtn"><Upload size={16} aria-hidden="true" />{file ? "PDF: " + file.name : "Choose a PDF"}
+      <input type="file" accept="application/pdf,.pdf" aria-label="Reference PDF" onChange={onPdf} /></label>
+    {state === "reading" && <div className="note" style={{ marginTop: 10 }}>Reading the PDF…</div>}
+    <div className="field" style={{ marginTop: 12 }}><label htmlFor="ref-title">Title</label><input id="ref-title" className="inp" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
+    {focuses.length > 0 && (
+      <div className="field"><label htmlFor="ref-focus">Focus</label>
+        <select id="ref-focus" className="inp" value={foc} onChange={(e) => setFoc(e.target.value)}><option value="">No focus</option>{focuses.map((f) => <option key={f}>{f}</option>)}</select></div>
+    )}
+    {pages && <div className="lib-note">{pages.length} {pages.length === 1 ? "page" : "pages"}. Kept in the coaches' library, where every team's coaches can use it.</div>}
+    {err && <div className="lib-err" role="alert">{err}</div>}
+    <button className="btn lib-use" disabled={!pages || !title.trim() || state !== "idle"} onClick={add}>
+      {state === "sending" ? `Adding… page ${Math.min(sent + 1, pages.length)} of ${pages.length}` : `Add and use on ${dayLabel(occ)}`}
+    </button>
   </>);
 }
 
@@ -433,35 +599,62 @@ function PlanOpened({ data, p, s, occ, index, named, patchLocal, showToast, back
 export function SessionPlansSheet({ data, payload, named, setModal, patchLocal, showToast, close, loadPdf }) {
   const s = (data.sessions || []).find((x) => x.id === payload.sessionId);
   const occ = payload.occ;
-  const [index, reload] = usePlanIndex(named);
-  const [view, setView] = useState({ at: "list" }); // list | plan (id) | add
+  const [index, reload, manage] = usePlanIndex(named);
+  const [view, setView] = useState({ at: "list" }); // list | plan (id) | add | own | ref
+  const [saving, setSaving] = useState(false);
   if (!s) return null;
   const openPlan = () => setModal({ type: "sessionPlan", payload: { sessionId: s.id, occ } });
+  const list = () => setView({ at: "list" });
+  const focuses = focusList(index || []);
+  const focus = focusFor(data, occ, index || []);
+  // A coach's own, once kept, goes straight onto this training.
+  const useNew = async (id) => { await savePlanOn({ action: "attach", sessionId: s.id, occ, plan: id, session: 1, named, patchLocal }); openPlan(); };
 
-  if (view.at === "add") return <AddPlan {...{ named, loadPdf }} back={() => setView({ at: "list" })} done={(id) => { reload(); setView({ at: "plan", id }); }} />;
+  if (view.at === "add") return <AddPlan {...{ named, loadPdf }} back={list} done={(id) => { reload(); setView({ at: "plan", id }); }} />;
+  if (view.at === "own") return <OwnPlan {...{ data, named, focus, focuses, occ }} back={list} done={useNew} />;
+  if (view.at === "ref") return <RefPdf {...{ named, loadPdf, focus, focuses, occ }} back={list} done={useNew} />;
   const opened = view.at === "plan" ? (index || []).find((p) => p.id === view.id) : null;
   if (view.at === "plan" && index && opened) {
-    return <PlanOpened {...{ data, p: opened, s, occ, index, named, patchLocal, showToast }} back={() => setView({ at: "list" })} onUsed={openPlan}
-      onDeleted={() => { showToast("Plan deleted"); reload(); setView({ at: "list" }); }} />;
+    return <PlanOpened {...{ data, p: opened, s, occ, index, manage, named, patchLocal, showToast }} back={list} onUsed={openPlan}
+      onDeleted={() => { showToast("Plan deleted"); reload(); list(); }} />;
   }
 
-  const lib = libraryFor(index || [], occ);
-  const Section = ({ title, plans, now }) => (plans.length ? (<>
-    <div className="lib-sec"><span className="label">{title}</span>{!now && <span className="wi-count">{plans.length}</span>}</div>
-    {plans.map((p) => <LibRow key={p.id} p={p} now={now} onOpen={() => setView({ at: "plan", id: p.id })} />)}
+  const pickFocus = async (f) => {
+    if (saving || f === focus) return;
+    setSaving(true);
+    try {
+      const res = await apiFetch("/api/session-plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "focus", occ, focus: f }) }, named);
+      const j = await readJson(res);
+      if (!res.ok) throw new Error(said(j, "Couldn't save. Try again."));
+      patchLocal((d) => ({ ...d, planFocus: j?.planFocus || {} }));
+    } catch (e) { showToast(e.message); }
+    setSaving(false);
+  };
+  const { club, own } = plansForFocus(index || [], focus, occ);
+  const Section = ({ title, plans }) => (plans.length ? (<>
+    <div className="lib-sec"><span className="label">{title}</span><span className="wi-count">{plans.length}</span></div>
+    {plans.map((p) => <LibRow key={p.id} p={p} now={isClubPlan(p) && planHoldsWeek(p, occ)} onOpen={() => setView({ at: "plan", id: p.id })} />)}
   </>) : null);
   return (<>
     <div className="sh-head"><h2>Session plans</h2><button className="xbtn" aria-label="Close" onClick={close}><X size={18} /></button></div>
     <div className="lib-for">For training on {dayLabel(occ)}{s.time ? ` · ${s.time}` : ""}</div>
     {index === undefined && <div className="note" style={{ marginTop: 14 }}>Loading the plans…</div>}
     {index === null && <div className="lib-err" role="alert">Couldn't load the plans. <button className="ghostlink" style={{ padding: 0 }} onClick={reload}>Try again</button></div>}
-    {index && index.length === 0 && <div className="note" style={{ marginTop: 14 }}>No plans yet. Add the plan the club sent for this week.</div>}
-    <Section title="This week" plans={lib.now ? [lib.now] : []} now />
-    <Section title="Coming up" plans={lib.next} />
-    <Section title="Earlier" plans={lib.earlier} />
-    <Section title="No week set" plans={lib.undated} />
-    {index && <button className="btn ghost lib-add" onClick={() => setView({ at: "add" })}><Plus size={16} />Add a plan</button>}
-    <div className="lib-note">Each plan is offered on the trainings in its own week, in date order. Nothing goes on a training until you tap.</div>
+    {index && (<>
+      {focuses.length > 0 && (<>
+        <div className="lib-sec"><span className="label">Focus for the week</span></div>
+        <Chips label="Focus for the week" options={focuses} on={(f) => f === focus} tap={pickFocus} />
+      </>)}
+      {focuses.length === 0 && <div className="note" style={{ marginTop: 14 }}>The club hasn't added any plans yet. You can still make your own.</div>}
+      <Section title={focus ? "The club's sessions" : "The club's plans"} plans={club} />
+      {focus && club.length === 0 && focuses.length > 0 && <div className="note" style={{ marginTop: 12 }}>The club has no session for this focus.</div>}
+      <Section title="Coaches' own" plans={own} />
+      <div className="lib-sec"><span className="label">Your own</span></div>
+      <button className="btn ghost lib-add" style={{ marginTop: 8 }} onClick={() => setView({ at: "own" })}><Sparkles size={16} />Make my own</button>
+      <button className="btn ghost lib-add" style={{ marginTop: 8 }} onClick={() => setView({ at: "ref" })}><FileText size={16} />Add a PDF for reference</button>
+      {manage && <button className="btn ghost lib-add" onClick={() => setView({ at: "add" })}><Plus size={16} />Add a club plan</button>}
+    </>)}
+    <div className="lib-note">The club's plan for a week is offered on that week's trainings, in date order. Nothing goes on a training until you tap.</div>
   </>);
 }
 
@@ -667,6 +860,7 @@ export default function SessionPlan({ data, sessionId, occ, named, close, change
   const [plan, setPlan] = useState(undefined);
   const [tries, setTries] = useState(0);
   const [block, setBlock] = useState(null); // the open block's place, or null for the plan
+  const [whole, setWhole] = useState(null); // a reference PDF's page shown whole
   useEffect(() => {
     if (!at?.plan) { setPlan(null); return undefined; }
     let live = true;
@@ -693,6 +887,23 @@ export default function SessionPlan({ data, sessionId, occ, named, close, change
         <button className="softbtn" onClick={() => setTries((n) => n + 1)}>Try again</button>
       </div></div></div>
     );
+  } else if (plan.reference) {
+    body = (
+      <div className="wrap">
+        <div className="card sp-blocks" style={{ paddingBottom: 12 }}>
+          <div className="wk-head">
+            <span className="label">PDF for reference</span>
+            <button className="ghostlink" style={{ padding: "4px 0" }} onClick={change}>Change plan</button>
+          </div>
+          <div className="sp-title">{plan.title}</div>
+          <div className="sp-kind">A coach's own PDF, shown as it was added</div>
+        </div>
+        {Array.from({ length: plan.source.pages }, (_, i) => i + 1).map((n) => (pages[n]
+          ? <button className="sp-ref" key={n} aria-label={`Open page ${n}`} onClick={() => setWhole(n)}><img src={pages[n].url} alt={`Page ${n} of ${plan.title}`} /></button>
+          : <div className="card quiet" key={n}>Loading page {n}…</div>))}
+        {whole && pages[whole] && <PageView page={pages[whole]} n={whole} close={() => setWhole(null)} />}
+      </div>
+    );
   } else if (block != null) {
     return (
       <div className="sp-take" ref={scroller}>
@@ -710,11 +921,11 @@ export default function SessionPlan({ data, sessionId, occ, named, close, change
       <div className="wrap">
         <div className="card sp-blocks">
           <div className="wk-head">
-            <span className="label">Session {idx + 1} · {session.mins} min</span>
+            <span className="label">{plan.owner === "coach" ? "Coach's own" : `Session ${idx + 1}`} · {session.mins} min</span>
             <button className="ghostlink" style={{ padding: "4px 0" }} onClick={change}>Change plan</button>
           </div>
           <div className="sp-title">{session.title}</div>
-          <div className="sp-kind">{session.kind}</div>
+          <div className="sp-kind">{plan.made === "ai" ? "Drafted with the assistant from a coach's answers. Not the club's plan." : session.kind}</div>
           <div className="sp-mins">{session.blocks.map((b) => <span key={b.n} style={{ flex: b.mins }}>{b.mins}<small>min</small></span>)}</div>
           <div>
             {session.blocks.map((b, i) => (

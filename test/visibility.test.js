@@ -631,7 +631,7 @@ describe("redactForViewer — the live game (score and match log)", () => {
 
 describe("redactForViewer — the session plan on a training", () => {
   const data = () => ({
-    team: { name: "A" }, players: [], fixtures: [],
+    team: { name: "A" }, players: [], fixtures: [], planFocus: { "2027-01-11": "Dribbling" },
     sessions: [
       { id: "t1", title: "Training", kind: "training", availability: { "2027-01-12": { p1: { status: "in" } } }, plans: { "2027-01-12": { plan: "pabc", session: 1 } } },
       { id: "t2", title: "Photo day", kind: "event" }
@@ -643,6 +643,7 @@ describe("redactForViewer — the session plan on a training", () => {
       const src = data();
       const out = redactForViewer(src, { role, todayISO: TODAY });
       expect(out.sessions.some((s) => "plans" in s)).toBe(false);
+      expect("planFocus" in out).toBe(false); // nor the focus the coach chose for a week
       expect(out.sessions[0]).toEqual({ id: "t1", title: "Training", kind: "training", availability: { "2027-01-12": { p1: { status: "in" } } } });
       expect(out.sessions[1]).toBe(src.sessions[1]);
       // Nothing is taken out of the document itself.

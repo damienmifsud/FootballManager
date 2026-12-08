@@ -4,7 +4,7 @@ import { render, screen, fireEvent, cleanup, within, act, waitFor } from "@testi
 import fs from "fs";
 import path from "path";
 import SessionPlan, { SessionPlanCard, SessionPlansSheet } from "@/components/SessionPlan";
-import { indexEntryOf } from "@/lib/sessionPlan";
+import { indexEntryOf, sanitizePlan, PLAN_FORMAT } from "@/lib/sessionPlan";
 
 // The session plan screens (components/SessionPlan.jsx), on the club's own
 // week 1 plan: the plan screen, a block's Set up and Coach tabs, the clock,
@@ -14,6 +14,13 @@ const WEEK2 = JSON.parse(fs.readFileSync(path.join(process.cwd(), "test", "fixtu
 const ID = "p0123456789ab", ID2 = "pba9876543210";
 const ENTRY = indexEntryOf(ID, WEEK1, { addedBy: "coach@a.com", addedAt: 1 });
 const ENTRY2 = indexEntryOf(ID2, WEEK2, { addedBy: "coach@a.com", addedAt: 2 });
+// A coach's own, drafted with the assistant, on week 1's focus; and a PDF kept for reference.
+const blockOf = (n, name, mins) => ({ n, tag: "Play", name, mins, setup: [{ k: "Area", v: "20 × 15m" }, { k: "Players", v: "2 pitches of 3v2" }], rules: ["Play."], points: [{ word: "Scan", line: "Look before the ball comes." }], ask: "Where was the space?", easier: "Bigger area", harder: "Two touches" });
+const DRAFT = sanitizePlan({ format: PLAN_FORMAT, version: 1, title: "Find the free player", ages: "U9", writtenFor: 10, kit: ["Balls"], source: { file: "", pages: 0 }, focus: { skill: WEEK1.focus.skill },
+  sessions: [{ n: 1, kind: "Coach's own", title: "Find the free player", mins: 60, blocks: [blockOf(1, "Arrival game", 25), blockOf(2, "Rondo", 35)] }] });
+const OWN = { ...indexEntryOf("p00000000000a", DRAFT, { addedBy: "coach@a.com", addedAt: 3, owner: "coach", made: "ai" }), mine: true };
+const REF = sanitizePlan({ format: PLAN_FORMAT, version: 1, title: "My rondo sheet", reference: true, source: { file: "rondo.pdf", pages: 2 }, focus: { skill: WEEK1.focus.skill } });
+const REF_ENTRY = indexEntryOf("p00000000000b", REF, { addedBy: "other@a.com", addedAt: 4, owner: "coach" });
 
 // A Tuesday, Thursday and Saturday training in the plan's week (11 Jan 2027).
 const makeData = ({ ageGroup = "U9", plans } = {}) => ({
@@ -29,17 +36,22 @@ const makeData = ({ ageGroup = "U9", plans } = {}) => ({
 const ON = (session) => ({ "2027-01-12": { plan: ID, session } });
 
 const json = (body, ok = true, status = ok ? 200 : 500) => Promise.resolve({ ok, status, json: async () => body });
-// fetch under test: the library, one plan, its pages, and the attach route.
-function stubFetch({ index = [ENTRY], pages = false, attach } = {}) {
+// fetch under test: the library, one plan, its pages, and the writes: putting
+// a plan on a training and the week's focus (`attach`), a draft, a new plan.
+function stubFetch({ index = [ENTRY], pages = false, attach, manage = false, draft, add } = {}) {
   fetch.mockImplementation((url, init) => {
     const u = String(url);
+    const body = init?.method === "POST" ? JSON.parse(init.body) : null;
+    if (u.includes("/api/session-plan/draft")) return draft ? draft(body) : json({}, false);
+    if (u.includes("/api/session-plan/add")) return add ? add(body) : json({}, false);
     if (u.includes("/api/session-plan/page")) {
+      if (body) return json({ ok: true });
       if (!pages) return json({}, false, 404);
       return Promise.resolve({ ok: true, headers: { get: (k) => ({ "X-Page-Width": "1600", "X-Page-Height": "900" })[k] }, blob: async () => new Blob(["x"]) });
     }
-    if (init?.method === "POST") return attach ? attach(JSON.parse(init.body)) : json({}, false);
-    if (u.includes("?id=")) return json({ plan: { ...WEEK1, id: ID } });
-    return json({ plans: index });
+    if (body) return attach ? attach(body) : json({}, false);
+    if (u.includes("?id=")) return json({ plan: { ...WEEK1, id: ID, owner: "club" } });
+    return json({ plans: index, manage });
   });
 }
 const posts = () => fetch.mock.calls.filter((c) => c[1]?.method === "POST").map((c) => JSON.parse(c[1].body));
@@ -300,9 +312,27 @@ describe("the card on a training", () => {
   it("no plan for the week: No plan yet, and a tap opens the library", async () => {
     const { setModal } = card({ occ: "2027-02-02" });
     const el = await screen.findByRole("button", { name: "Session plan" });
-    expect(text()).toEqual(["No plan yet", "Add the week's plan"]);
+    expect(text()).toEqual(["No plan yet", "Choose the focus for the week"]);
     fireEvent.click(el);
     expect(setModal).toHaveBeenCalledWith({ type: "sessionPlans", payload: { sessionId: "tue", occ: "2027-02-02" } });
+  });
+
+  it("a focus chosen for the week that isn't the club's plan's: no offer, and the card names the focus", async () => {
+    stubFetch({ index: [ENTRY, ENTRY2] });
+    const data = { ...makeData(), planFocus: { "2027-01-11": ENTRY2.skill } };
+    const { setModal } = card({ data });
+    const el = await screen.findByRole("button", { name: "Session plan" });
+    expect(text()).toEqual(["No plan yet", `Focus: ${ENTRY2.skill}. Choose a session.`]);
+    fireEvent.click(el);
+    expect(setModal).toHaveBeenCalledWith({ type: "sessionPlans", payload: { sessionId: "tue", occ: "2027-01-12" } });
+    expect(posts()).toEqual([]);
+  });
+
+  it("a coach's own on a training says whose it is", async () => {
+    stubFetch({ index: [ENTRY, OWN] });
+    card({ data: makeData({ plans: { "2027-01-12": { plan: OWN.id, session: 1 } } }) });
+    await screen.findByRole("button", { name: "Session plan" });
+    expect(text()).toEqual(["Find the free player", "Coach's own · 60 min · 2 blocks"]);
   });
 
   it("shows nothing when the library can't be read", async () => {
@@ -315,34 +345,67 @@ describe("the card on a training", () => {
 
 describe("the chooser", () => {
   const sheet = (props = {}) => {
-    const fns = { setModal: vi.fn(), patchLocal: vi.fn(), showToast: vi.fn(), close: vi.fn(), loadPdf: vi.fn() };
+    const fns = { setModal: vi.fn(), patchLocal: vi.fn(), showToast: vi.fn(), close: vi.fn(), loadPdf: props.loadPdf || vi.fn() };
     render(<SessionPlansSheet data={props.data || makeData()} payload={{ sessionId: "tue", occ: "2027-01-12" }} named={{}} {...fns} />);
     return fns;
   };
   const sections = () => [...document.querySelectorAll(".lib-sec .label")].map((e) => e.textContent);
+  const rows = () => [...document.querySelectorAll(".lib-row")].map((r) => [r.querySelector(".wk-title").textContent, r.querySelector(".wk-meta").textContent]);
+  const chips = (label) => [...within(screen.getByRole("group", { name: label })).getAllByRole("button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")]);
+  const attached = (body) => json({ ok: true, plans: { [body.occ]: { plan: body.plan, session: body.session } } });
 
-  it("lists this week's plan first, then the ones coming up", async () => {
-    stubFetch({ index: [ENTRY2, ENTRY] });
+  it("starts from the focus: the week's is chosen, with the club's sessions for it and coaches' own", async () => {
+    stubFetch({ index: [ENTRY2, ENTRY, OWN, REF_ENTRY] });
     sheet();
     expect(await screen.findByText("Cycle 1 · Week 1")).toBeTruthy();
     expect(screen.getByText("For training on Tue 12 Jan · 16:30")).toBeTruthy();
-    expect(sections()).toEqual(["This week", "Coming up"]);
-    expect([...document.querySelectorAll(".lib-row .wk-title")].map((e) => e.textContent)).toEqual(["Cycle 1 · Week 1", "Cycle 1 · Week 2"]);
-    expect(document.querySelector(".lib-row.now .wk-meta").textContent).toBe("Passing & receiving · Forward passing");
+    expect(chips("Focus for the week")).toEqual([[ENTRY.skill, "true"], [ENTRY2.skill, "false"]]);
+    expect(sections()).toEqual(["Focus for the week", "The club's sessions", "Coaches' own", "Your own"]);
+    expect(rows()).toEqual([
+      ["Cycle 1 · Week 1", `This week · ${ENTRY.skill} · ${ENTRY.principle}`],
+      ["My rondo sheet", `PDF for reference · ${ENTRY.skill}`],
+      ["Find the free player", `Coach's own · ${ENTRY.skill}`]
+    ]);
+    expect(screen.getByRole("button", { name: "Make my own" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add a PDF for reference" })).toBeTruthy();
+    // A coach does not add the club's plans.
+    expect(screen.queryByRole("button", { name: "Add a club plan" })).toBeNull();
   });
 
-  it("an empty library says so and offers Add a plan", async () => {
+  it("choosing another focus saves it for the week, and the club's sessions for it show", async () => {
+    stubFetch({ index: [ENTRY, ENTRY2, OWN], attach: (body) => json({ ok: true, planFocus: { "2027-01-11": body.focus } }) });
+    const { patchLocal } = sheet();
+    fireEvent.click(await screen.findByRole("button", { name: ENTRY2.skill }));
+    await waitFor(() => expect(patchLocal).toHaveBeenCalledTimes(1));
+    expect(posts()).toEqual([{ action: "focus", occ: "2027-01-12", focus: ENTRY2.skill }]);
+    const next = patchLocal.mock.calls[0][0](makeData());
+    expect(next.planFocus).toEqual({ "2027-01-11": ENTRY2.skill });
+    cleanup();
+    sheet({ data: next });
+    expect(await screen.findByText("Cycle 1 · Week 2")).toBeTruthy();
+    expect(chips("Focus for the week")).toEqual([[ENTRY.skill, "false"], [ENTRY2.skill, "true"]]);
+    expect(rows().map((r) => r[0])).toEqual(["Cycle 1 · Week 2"]);
+  });
+
+  it("with no club plans it says so, and a coach can still make their own", async () => {
     stubFetch({ index: [] });
     sheet();
-    expect(await screen.findByText("No plans yet. Add the plan the club sent for this week.")).toBeTruthy();
-    fireEvent.click(screen.getByText("Add a plan"));
+    expect(await screen.findByText("The club hasn't added any plans yet. You can still make your own.")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Focus for the week" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Make my own" })).toBeTruthy();
+  });
+
+  it("whoever looks after the club's plans can add one here", async () => {
+    stubFetch({ index: [], manage: true });
+    sheet();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a club plan" }));
     expect(screen.getByLabelText("Plan PDF")).toBeTruthy();
     expect(screen.getByLabelText("Plan data file")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add plan" }).disabled).toBe(true);
   });
 
   it("a plan opens on the session this training is offered, and Use puts it on", async () => {
-    stubFetch({ attach: (body) => json({ ok: true, plans: { [body.occ]: { plan: body.plan, session: body.session } } }) });
+    stubFetch({ attach: attached });
     const { setModal } = sheet();
     fireEvent.click((await screen.findByText("Cycle 1 · Week 1")).closest("button"));
     expect(screen.getByRole("tab", { name: "Session 1" }).getAttribute("aria-selected")).toBe("true");
@@ -364,15 +427,126 @@ describe("the chooser", () => {
     expect(patchLocal.mock.calls[0][0](makeData({ plans: ON(1) })).sessions[0].plans).toEqual({});
   });
 
-  it("deleting asks first, and says it is for every team", async () => {
+  it("a coach cannot delete the club's plan, or another coach's; their own they can", async () => {
+    stubFetch({ index: [ENTRY, OWN, REF_ENTRY] });
     const { showToast } = sheet();
     fireEvent.click((await screen.findByText("Cycle 1 · Week 1")).closest("button"));
+    expect(screen.getByText("The club's plans are looked after by your club admin.")).toBeTruthy();
+    expect(screen.queryByText("Delete this plan from the library")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByText("My rondo sheet").closest("button"));
+    expect(screen.getByText("A coach's PDF, for reference")).toBeTruthy();
+    expect(screen.queryByText("Delete this plan from the library")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByText("Find the free player").closest("button"));
+    expect(screen.getByText("A coach's own, drafted with the assistant · U9 · written for 10")).toBeTruthy();
     fireEvent.click(screen.getByText("Delete this plan from the library"));
-    expect(fetch.mock.calls.some((c) => c[1]?.method === "DELETE")).toBe(false);
-    fetch.mockImplementation((url, init) => (init?.method === "DELETE" ? json({ ok: true }) : json({ plans: [] })));
+    expect(fetch.mock.calls.some((c) => c[1]?.method === "DELETE")).toBe(false); // it asks first
+    fetch.mockImplementation((url, init) => (init?.method === "DELETE" ? json({ ok: true }) : json({ plans: [ENTRY] })));
     fireEvent.click(screen.getByRole("button", { name: "Delete for every team" }));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith("Plan deleted"));
-    expect(fetch.mock.calls.find((c) => c[1]?.method === "DELETE")[0]).toBe("/api/session-plan?id=" + ID);
-    expect(await screen.findByText("No plans yet. Add the plan the club sent for this week.")).toBeTruthy();
+    expect(fetch.mock.calls.find((c) => c[1]?.method === "DELETE")[0]).toBe("/api/session-plan?id=" + OWN.id);
+  });
+
+  it("whoever looks after the club's plans can delete one from here", async () => {
+    stubFetch({ manage: true });
+    sheet();
+    fireEvent.click((await screen.findByText("Cycle 1 · Week 1")).closest("button"));
+    expect(screen.getByText("Delete this plan from the library")).toBeTruthy();
+  });
+
+  it("Make my own: the answers are sent, the draft can be changed, and saving puts it on the training", async () => {
+    const draft = vi.fn(() => json({ plan: DRAFT }));
+    const add = vi.fn(() => json({ id: "p00000000000c", pages: 0 }));
+    stubFetch({ index: [ENTRY, ENTRY2], draft, add, attach: attached });
+    const { setModal } = sheet({ data: { ...makeData(), players: Array.from({ length: 9 }, (_, i) => ({ id: "p" + i, name: "Kid " + i })) } });
+    fireEvent.click(await screen.findByRole("button", { name: "Make my own" }));
+    // The focus is the week's, from the club's list; the squad's size is the start.
+    expect(screen.getByLabelText("Focus").value).toBe(ENTRY.skill);
+    expect([...screen.getByLabelText("Focus").options].map((o) => o.value)).toEqual([ENTRY.skill, ENTRY2.skill]);
+    expect(screen.getByLabelText("Players coming").value).toBe("9");
+    fireEvent.change(screen.getByLabelText("Minutes"), { target: { value: "60" } });
+    fireEvent.click(within(screen.getByRole("group", { name: "Kit you have" })).getByRole("button", { name: "Mini goals" }));
+    fireEvent.change(screen.getByLabelText("Anything else"), { target: { value: "We lose it under pressure" } });
+    fireEvent.click(screen.getByRole("button", { name: "Draft my session" }));
+    expect(await screen.findByText("Drafted by the assistant from your answers. Check it, and change anything, before you use it.")).toBeTruthy();
+    expect(draft).toHaveBeenCalledWith({ answers: { focus: ENTRY.skill, players: 9, mins: 60, space: "A quarter of a pitch", kit: ["Balls", "Bibs", "Cones", "Mini goals"], level: "mixed", notes: "We lose it under pressure" } });
+    expect(add).not.toHaveBeenCalled(); // nothing is kept until the coach says
+
+    const one = within(screen.getByRole("group", { name: "Block 1" }));
+    expect(one.getByLabelText("Name").value).toBe("Arrival game");
+    expect(one.getByLabelText("Area").value).toBe("20 × 15m");
+    fireEvent.change(one.getByLabelText("Name"), { target: { value: "Gates game" } });
+    fireEvent.change(one.getByLabelText("Min"), { target: { value: "20" } });
+    fireEvent.change(one.getByLabelText("Coaching points (cue: what to say)"), { target: { value: "Open up: Body side-on to see both ways.\nno colon here" } });
+    expect(screen.getByRole("status").textContent).toContain("55 minutes in 2 blocks (you asked for 60)");
+    fireEvent.click(screen.getByRole("button", { name: "Save and use on Tue 12 Jan" }));
+    await waitFor(() => expect(setModal).toHaveBeenCalledWith({ type: "sessionPlan", payload: { sessionId: "tue", occ: "2027-01-12" } }));
+    const sent = add.mock.calls[0][0];
+    expect(sent.owner).toBe("coach");
+    expect(sent.made).toBe("ai");
+    expect(sent.plan.source.pages).toBe(0);
+    expect(sent.plan.sessions[0].mins).toBe(55);
+    expect(sent.plan.sessions[0].blocks[0]).toMatchObject({ name: "Gates game", mins: 20, points: [{ word: "Open up", line: "Body side-on to see both ways." }] });
+    expect(sent.plan.sessions[0].blocks[1]).toEqual(DRAFT.sessions[0].blocks[1]);
+    expect(posts().at(-1)).toEqual({ action: "attach", sessionId: "tue", occ: "2027-01-12", plan: "p00000000000c", session: 1 });
+  });
+
+  it("Make my own: says so when the assistant can't draft", async () => {
+    stubFetch({ draft: () => json({ error: "The assistant is busy. Try again in a minute." }, false, 502) });
+    sheet();
+    fireEvent.click(await screen.findByRole("button", { name: "Make my own" }));
+    fireEvent.click(screen.getByRole("button", { name: "Draft my session" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("The assistant is busy. Try again in a minute.");
+    expect(screen.getByRole("button", { name: "Draft my session" }).disabled).toBe(false);
+  });
+
+  it("A PDF for reference: its pages are sent as they are, and it goes on the training", async () => {
+    // A two-page PDF, as pdf.js and a canvas would give it.
+    const page = { getViewport: ({ scale }) => ({ width: 800 * scale, height: 450 * scale }), render: () => ({ promise: Promise.resolve() }) };
+    const loadPdf = async () => ({ getDocument: () => ({ promise: Promise.resolve({ numPages: 2, getPage: async () => page }) }) });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ fillRect() {} });
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,/9j/AAAA");
+    const add = vi.fn(() => json({ id: "p00000000000d", pages: 2 }));
+    stubFetch({ add, attach: attached });
+    const { setModal } = sheet({ loadPdf });
+    fireEvent.click(await screen.findByRole("button", { name: "Add a PDF for reference" }));
+    expect(screen.getByRole("button", { name: "Add and use on Tue 12 Jan" }).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Reference PDF"), { target: { files: [{ name: "my_rondo-sheet.pdf", arrayBuffer: async () => new ArrayBuffer(1) }] } });
+    expect(await screen.findByText(/^2 pages\./)).toBeTruthy();
+    expect(screen.getByLabelText("Title").value).toBe("my rondo sheet");
+    expect(screen.getByLabelText("Focus").value).toBe(ENTRY.skill);
+    fireEvent.click(screen.getByRole("button", { name: "Add and use on Tue 12 Jan" }));
+    await waitFor(() => expect(setModal).toHaveBeenCalledWith({ type: "sessionPlan", payload: { sessionId: "tue", occ: "2027-01-12" } }));
+    expect(add.mock.calls[0][0]).toEqual({ owner: "coach", plan: { format: PLAN_FORMAT, version: 1, title: "my rondo sheet", reference: true, ages: "", kit: [],
+      source: { file: "my_rondo-sheet.pdf", pages: 2 }, focus: { skill: ENTRY.skill, points: [] }, sessions: [{ n: 1, kind: "Reference", title: "my rondo sheet", mins: 0, blocks: [] }] } });
+    const pagesSent = fetch.mock.calls.filter((c) => String(c[0]).includes("/api/session-plan/page")).map((c) => JSON.parse(c[1].body));
+    expect(pagesSent).toEqual([1, 2].map((n) => ({ id: "p00000000000d", n, type: "image/jpeg", w: 1600, h: 900, data: "/9j/AAAA" })));
+    expect(posts().at(-1)).toEqual({ action: "attach", sessionId: "tue", occ: "2027-01-12", plan: "p00000000000d", session: 1 });
+    vi.restoreAllMocks();
+  });
+});
+
+describe("a coach's own on the plan screen", () => {
+  it("a drafted session is marked as not the club's", async () => {
+    fetch.mockImplementation((url) => (String(url).includes("?id=") ? json({ plan: { ...DRAFT, id: OWN.id, owner: "coach", made: "ai" } }) : json({}, false, 404)));
+    render(<SessionPlan data={makeData({ plans: { "2027-01-12": { plan: OWN.id, session: 1 } } })} sessionId="tue" occ="2027-01-12" named={{}} close={() => {}} change={() => {}} />);
+    expect(await screen.findByText("Start session")).toBeTruthy();
+    expect(screen.getByText("Coach's own · 60 min")).toBeTruthy();
+    expect(screen.getByText("Drafted with the assistant from a coach's answers. Not the club's plan.")).toBeTruthy();
+  });
+
+  it("a PDF for reference is its pages, each opening whole", async () => {
+    fetch.mockImplementation((url) => {
+      const u = String(url);
+      if (u.includes("/page")) return Promise.resolve({ ok: true, headers: { get: () => null }, blob: async () => new Blob(["x"]) });
+      return json({ plan: { ...REF, id: REF_ENTRY.id, owner: "coach" } });
+    });
+    render(<SessionPlan data={makeData({ plans: { "2027-01-12": { plan: REF_ENTRY.id, session: 1 } } })} sessionId="tue" occ="2027-01-12" named={{}} close={() => {}} change={() => {}} />);
+    expect(await screen.findByAltText("Page 2 of My rondo sheet")).toBeTruthy();
+    expect(screen.getByText("PDF for reference", { selector: ".label" })).toBeTruthy();
+    expect(screen.queryByText("Start session")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Open page 2" }));
+    expect(screen.getByRole("dialog", { name: "Page 2 of the plan as sent" })).toBeTruthy();
   });
 });
