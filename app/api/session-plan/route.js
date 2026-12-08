@@ -45,7 +45,9 @@ export async function GET(req) {
   const plan = PLAN_ID.test(id) && index.some((p) => p.id === id) ? await getPlanDoc(id) : null;
   if (!plan) return NextResponse.json({ error: "No such plan." }, { status: 404 });
   const row = index.find((p) => p.id === id);
-  return NextResponse.json({ plan: { ...plan, id, owner: isClubPlan(row) ? "club" : "coach", ...(row.made ? { made: row.made } : {}) } });
+  // A drafted session can be changed by the coach who added it.
+  const canEdit = !isClubPlan(row) && !row.reference && row.pages === 0 && (g.manage || (!!g.email && row.addedBy === g.email));
+  return NextResponse.json({ plan: { ...plan, id, owner: isClubPlan(row) ? "club" : "coach", ...(row.made ? { made: row.made } : {}), ...(canEdit ? { canEdit: true } : {}) } });
 }
 
 export async function POST(req) {

@@ -1848,7 +1848,10 @@ training?" and opens the library for that training:
    blocks with an area, how it works, coaching points, a question, easier and harder.
    The coach reads it, changes any line, and **Save and use** keeps it and puts it on
    the training. It has no diagrams, and it is marked as drafted with the assistant and
-   not the club's plan wherever it is shown.
+   not the club's plan wherever it is shown. It can be changed again afterwards: **Edit**
+   on the plan screen, or **Edit this session** in the library, opens the same form. Only
+   the coach who added it (or a club admin) can, and the changes show for every coach
+   who uses it, on every training it is on.
 5. **Add a PDF for reference.** A session the coach already has as a PDF, kept as its
    pages with a title and a focus. Nothing is read out of it: on the training it is
    shown as the pages themselves.
@@ -1905,13 +1908,14 @@ need a connection when the plan is opened; after that the session runs without o
 until the page is reloaded. Hiding or deleting a plan takes it off every training it
 was on: the card there goes back to "No plan yet". A drafted session is a draft: the
 assistant can get an area or a number wrong, which is why the coach is shown it to
-change before it is kept, and it cannot be edited again afterwards (make another). In
+change before it is kept and can edit it afterwards. An edit is not drafted again by
+the assistant: to start over from new answers, make another. In
 team-code mode there are no roles, so anyone with the team code can do everything
 here, the club's plans included, as with everything else in that mode.
 
 The routes, each its own narrow write: `/api/session-plan` (the list, one plan, put on
 or take off one training, the week's focus, hide and show, delete),
-`/api/session-plan/add` (a new plan's data), `/api/session-plan/page` (one page, in or
+`/api/session-plan/add` (a new plan's data, or a coach's drafted session saved over), `/api/session-plan/page` (one page, in or
 out) and `/api/session-plan/draft` (a session drafted from a coach's answers; it saves
 nothing).
 

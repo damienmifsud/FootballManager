@@ -481,3 +481,63 @@ describe("a session drafted from a coach's answers", () => {
     expect(claudeMessages).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("a drafted session changed after it was kept", () => {
+  const blockOf = (n, name, mins) => ({ n, tag: "Play", name, mins, setup: [{ k: "Area", v: "20 × 15m" }], rules: ["Play."] });
+  const MINE = { format: "footballmgr-session-plan", version: 1, title: "Find the free player", ages: "U9", kit: [], source: { file: "", pages: 0 }, focus: { skill: "Passing & receiving" },
+    sessions: [{ n: 1, kind: "Coach's own", title: "Find the free player", mins: 60, blocks: [blockOf(1, "Arrival game", 25), blockOf(2, "Rondo", 35)] }] };
+  const edited = { ...MINE, title: "Find the free player 2", sessions: [{ ...MINE.sessions[0], title: "Find the free player 2", mins: 50, blocks: [blockOf(1, "Gates game", 20), blockOf(2, "Rondo", 30)] }] };
+  const make = async (r) => (await (await r.add.POST(post({ plan: MINE, owner: "coach", made: "ai" }))).json()).id;
+
+  it("the coach who added it saves over it: same id, so a training it is on shows the new lines", async () => {
+    session();
+    const r = await load();
+    const id = await make(r);
+    await r.main.POST(post({ action: "attach", sessionId: "tue", occ: "2027-01-12", plan: id, session: 1 }));
+    expect((await (await r.main.GET(get("?id=" + id))).json()).plan.canEdit).toBe(true);
+    const addedAt = db.index[0].addedAt;
+    const res = await r.add.POST(post({ plan: { ...edited, hack: 1 }, owner: "coach", id }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ id, pages: 0 });
+    expect(db.index).toHaveLength(1);
+    expect(db.index[0]).toMatchObject({ id, title: "Find the free player 2", owner: "coach", made: "ai", addedBy: "coach@a.com", addedAt });
+    expect(db.index[0].sessions[0].blocks.map((b) => [b.name, b.mins])).toEqual([["Gates game", 20], ["Rondo", 30]]);
+    expect(db.plans[id].sessions[0].blocks[0].name).toBe("Gates game");
+    expect(db.plans[id].hack).toBeUndefined();
+    expect(db.data.a.sessions[0].plans).toEqual({ "2027-01-12": { plan: id, session: 1 } });
+    expect((await (await r.main.GET(get())).json()).plans).toHaveLength(1);
+  });
+
+  it("another coach cannot, a manager can, and a parent cannot", async () => {
+    session();
+    const r = await load();
+    const id = await make(r);
+    session("coach", {}, "other@a.com");
+    expect((await (await r.main.GET(get("?id=" + id))).json()).plan.canEdit).toBeUndefined();
+    const no = await r.add.POST(post({ plan: edited, owner: "coach", id }));
+    expect(no.status).toBe(403);
+    expect((await no.json()).error).toBe("Only the coach who added this session can change it.");
+    expect(db.plans[id].title).toBe("Find the free player");
+    session("parent");
+    expect((await r.add.POST(post({ plan: edited, owner: "coach", id }))).status).toBe(403);
+    manager();
+    expect((await r.add.POST(post({ plan: edited, owner: "coach", id }))).status).toBe(200);
+    expect(db.index[0].addedBy).toBe("coach@a.com"); // still the coach's
+  });
+
+  it("only a drafted session: never the club's plan, a reference PDF or a plan that isn't there", async () => {
+    session();
+    const r = await load();
+    const club = await addPlan(r);
+    const ref = await addOwn(r);
+    who.manager = true;
+    expect((await r.add.POST(post({ plan: edited, owner: "coach", id: club }))).status).toBe(404);
+    expect((await r.add.POST(post({ plan: edited, owner: "club", id: club }))).status).toBe(400);
+    expect((await r.add.POST(post({ plan: edited, owner: "coach", id: ref }))).status).toBe(400);
+    expect((await r.add.POST(post({ plan: edited, owner: "coach", id: "p000000000000" }))).status).toBe(404);
+    expect((await r.add.POST(post({ plan: edited, owner: "coach", id: 7 }))).status).toBe(400);
+    expect(db.plans[club]).toEqual(WEEK1);
+    expect(db.plans[ref].reference).toBe(true);
+    for (const id of [club, ref]) expect((await (await r.main.GET(get("?id=" + id))).json()).plan.canEdit).toBeUndefined();
+  });
+});

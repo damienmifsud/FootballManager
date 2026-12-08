@@ -59,10 +59,10 @@ function usePlanIndex(named, on = true) {
 }
 
 // A plan's data, then its pages one at a time; resolves to the new plan's id.
-export async function sendPlan({ plan, pages = [], owner = "club", made, named, onPage = () => {} }) {
+export async function sendPlan({ plan, pages = [], owner = "club", made, replace, named, onPage = () => {} }) {
   const res = await apiFetch("/api/session-plan/add", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ plan: { ...plan, source: { ...plan.source, pages: pages.length } }, owner, ...(made ? { made } : {}) })
+    body: JSON.stringify({ plan: { ...plan, source: { ...plan.source, pages: pages.length } }, owner, ...(made ? { made } : {}), ...(replace ? { id: replace } : {}) })
   }, named);
   const j = await readJson(res);
   if (!res.ok || !j?.id) throw new Error(said(j, "Couldn't add the plan. Try again."));
@@ -376,7 +376,7 @@ function AddPlan({ named, loadPdf, back, done }) {
 }
 
 // A plan opened in the sheet: its sessions, and "Use on Tue 12 Jan".
-function PlanOpened({ data, p, s, occ, index, manage, named, patchLocal, showToast, back, onUsed, onDeleted }) {
+function PlanOpened({ data, p, s, occ, index, manage, named, patchLocal, showToast, back, onUsed, onDeleted, onEdit }) {
   const on = planFor(data, s, occ, index);
   const offer = offerFor(data, s, occ, index);
   const mine = offer && offer.plan === p.id ? offer.session : on && on.plan === p.id ? on.session : null;
@@ -439,6 +439,7 @@ function PlanOpened({ data, p, s, occ, index, manage, named, patchLocal, showToa
       <div className="label" style={{ marginTop: 14 }}>Bring</div>
       <div className="sp-kit">{p.kit.map((k) => <span key={k}>{k}</span>)}</div>
     </>)}
+    {!isClubPlan(p) && !p.reference && p.pages === 0 && (manage || p.mine) && <button className="btn ghost lib-use" onClick={onEdit}>Edit this session</button>}
     {p.pages > 0 && <div className="lib-note">The plan as sent · {p.pages} {p.pages === 1 ? "page" : "pages"}</div>}
     {!(isClubPlan(p) ? manage : manage || p.mine) ? (isClubPlan(p) ? <div className="lib-note">The club's plans are looked after by your club admin.</div> : null) : sure
       ? <div className="row2" style={{ marginTop: 12 }}><button className="btn ghost" onClick={() => setSure(false)}>Keep it</button><button className="btn danger" disabled={busy} onClick={del}>Delete for every team</button></div>
@@ -504,22 +505,34 @@ function OwnPlan({ data, named, focus, focuses, occ, back, done }) {
     </>);
   }
 
+  return <PlanEditor start={plan} heading="Your session" asked={a.mins}
+    note="Drafted by the assistant from your answers. Check it, and change anything, before you use it."
+    saveLabel={`Save and use on ${dayLabel(occ)}`} save={async (clean) => done(await sendPlan({ plan: clean, owner: "coach", made: "ai", named }))}
+    back={() => setPlan(null)} backLabel="Back to the questions" second="Change my answers" />;
+}
+
+// A coach's own session as a form: every line can be changed. `save(clean)`
+// keeps it; a refusal is shown and the form stays as it was.
+function PlanEditor({ start, heading, note, asked, saveLabel, save, back, backLabel, second }) {
+  const [plan, setPlan] = useState(start);
+  const [state, setState] = useState("idle"); // idle | saving
+  const [err, setErr] = useState("");
   const of = plan.sessions[0];
   const total = of.blocks.reduce((n, b) => n + (Number(b.mins) || 0), 0);
   const setBlock = (i, patch) => setPlan((p) => ({ ...p, sessions: [{ ...p.sessions[0], blocks: p.sessions[0].blocks.map((b, j) => (j === i ? { ...b, ...patch } : b)) }] }));
   const setSetup = (i, k, v) => setBlock(i, { setup: [...(of.blocks[i].setup || []).filter((r) => r.k !== k), ...(v.trim() ? [{ k, v }] : [])] });
   const drop = (i) => setPlan((p) => ({ ...p, sessions: [{ ...p.sessions[0], blocks: p.sessions[0].blocks.filter((_, j) => j !== i) }] }));
-  const save = async () => {
+  const go = async () => {
     setErr(""); setState("saving");
     const clean = sanitizePlan({ ...plan, sessions: [{ ...of, title: plan.title, mins: total, blocks: of.blocks.map((b) => ({ ...b, mins: Number(b.mins) })) }] });
     if (!clean) { setErr("Give the session a title, and every block a name and its minutes."); return setState("idle"); }
-    try { await done(await sendPlan({ plan: clean, owner: "coach", made: "ai", named })); }
+    try { await save(clean); }
     catch (x) { setErr(x.message); setState("idle"); }
   };
   const F = ({ id, label, children }) => <div className="field"><label htmlFor={id}>{label}</label>{children}</div>;
   return (<>
-    <div className="lib-head"><button className="lib-back" aria-label="Back to the questions" onClick={() => setPlan(null)}><ChevronLeft size={18} /></button><h2>Your session</h2></div>
-    <div className="note" style={{ marginBottom: 12 }}>Drafted by the assistant from your answers. Check it, and change anything, before you use it.</div>
+    <div className="lib-head"><button className="lib-back" aria-label={backLabel} onClick={back}><ChevronLeft size={18} /></button><h2>{heading}</h2></div>
+    <div className="note" style={{ marginBottom: 12 }}>{note}</div>
     {F({ id: "own-title", label: "Title", children: <input id="own-title" className="inp" maxLength={80} value={plan.title} onChange={(e) => setPlan((p) => ({ ...p, title: e.target.value }))} /> })}
     {of.blocks.map((b, i) => (
       <fieldset className="own-block" key={b.n} aria-label={`Block ${i + 1}`}>
@@ -541,11 +554,30 @@ function OwnPlan({ data, named, focus, focuses, occ, back, done }) {
         </div>
       </fieldset>
     ))}
-    <div className="lib-note" role="status">{total} minutes in {of.blocks.length} {of.blocks.length === 1 ? "block" : "blocks"}{total !== a.mins ? ` (you asked for ${a.mins})` : ""}. Kept in the coaches' library, where every team's coaches can use it.</div>
+    <div className="lib-note" role="status">{total} minutes in {of.blocks.length} {of.blocks.length === 1 ? "block" : "blocks"}{asked && total !== asked ? ` (you asked for ${asked})` : ""}. Kept in the coaches' library, where every team's coaches can use it.</div>
     {err && <div className="lib-err" role="alert">{err}</div>}
-    <button className="btn lib-use" disabled={state !== "idle"} onClick={save}>{state === "saving" ? "Saving…" : `Save and use on ${dayLabel(occ)}`}</button>
-    <button className="btn ghost lib-use" disabled={state !== "idle"} onClick={() => { setPlan(null); }}>Change my answers</button>
+    <button className="btn lib-use" disabled={state !== "idle"} onClick={go}>{state === "saving" ? "Saving…" : saveLabel}</button>
+    {second && <button className="btn ghost lib-use" disabled={state !== "idle"} onClick={back}>{second}</button>}
   </>);
+}
+
+// A coach's own drafted session opened again to change. `done()` once kept.
+function EditPlan({ id, named, back, done }) {
+  const [plan, setPlan] = useState(undefined); // undefined while it is read, null when it could not be
+  useEffect(() => {
+    let live = true;
+    apiFetch("/api/session-plan?id=" + encodeURIComponent(id), { cache: "no-store" }, named)
+      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (live) setPlan(j?.plan?.canEdit ? j.plan : null); }).catch(() => { if (live) setPlan(null); });
+    return () => { live = false; };
+  }, [id]);
+  if (!plan) {
+    return (<>
+      <div className="lib-head"><button className="lib-back" aria-label="Back" onClick={back}><ChevronLeft size={18} /></button><h2>Edit session</h2></div>
+      {plan === undefined ? <div className="note">Loading the session…</div> : <div className="lib-err" role="alert">This session can't be edited here.</div>}
+    </>);
+  }
+  return <PlanEditor start={plan} heading="Edit session" note="Change any line. The changes show for every coach who uses this session, on every training it is on."
+    saveLabel="Save changes" save={async (clean) => { await sendPlan({ plan: clean, owner: "coach", replace: id, named }); done(); }} back={back} backLabel="Back" />;
 }
 
 // A PDF of the coach's own kept for reference: its pages, a title and a focus.
@@ -600,7 +632,7 @@ export function SessionPlansSheet({ data, payload, named, setModal, patchLocal, 
   const s = (data.sessions || []).find((x) => x.id === payload.sessionId);
   const occ = payload.occ;
   const [index, reload, manage] = usePlanIndex(named);
-  const [view, setView] = useState({ at: "list" }); // list | plan (id) | add | own | ref
+  const [view, setView] = useState(payload.edit ? { at: "edit", id: payload.edit } : { at: "list" }); // list | plan (id) | edit (id) | add | own | ref
   const [saving, setSaving] = useState(false);
   if (!s) return null;
   const openPlan = () => setModal({ type: "sessionPlan", payload: { sessionId: s.id, occ } });
@@ -611,11 +643,12 @@ export function SessionPlansSheet({ data, payload, named, setModal, patchLocal, 
   const useNew = async (id) => { await savePlanOn({ action: "attach", sessionId: s.id, occ, plan: id, session: 1, named, patchLocal }); openPlan(); };
 
   if (view.at === "add") return <AddPlan {...{ named, loadPdf }} back={list} done={(id) => { reload(); setView({ at: "plan", id }); }} />;
+  if (view.at === "edit") return <EditPlan id={view.id} named={named} back={() => setView({ at: "plan", id: view.id })} done={() => { showToast("Session saved"); reload(); setView({ at: "plan", id: view.id }); }} />;
   if (view.at === "own") return <OwnPlan {...{ data, named, focus, focuses, occ }} back={list} done={useNew} />;
   if (view.at === "ref") return <RefPdf {...{ named, loadPdf, focus, focuses, occ }} back={list} done={useNew} />;
   const opened = view.at === "plan" ? (index || []).find((p) => p.id === view.id) : null;
   if (view.at === "plan" && index && opened) {
-    return <PlanOpened {...{ data, p: opened, s, occ, index, manage, named, patchLocal, showToast }} back={list} onUsed={openPlan}
+    return <PlanOpened {...{ data, p: opened, s, occ, index, manage, named, patchLocal, showToast }} back={list} onUsed={openPlan} onEdit={() => setView({ at: "edit", id: opened.id })}
       onDeleted={() => { showToast("Plan deleted"); reload(); list(); }} />;
   }
 
@@ -893,7 +926,7 @@ export default function SessionPlan({ data, sessionId, occ, named, close, change
         <div className="card sp-blocks" style={{ paddingBottom: 12 }}>
           <div className="wk-head">
             <span className="label">PDF for reference</span>
-            <button className="ghostlink" style={{ padding: "4px 0" }} onClick={change}>Change plan</button>
+            <button className="ghostlink" style={{ padding: "4px 0" }} onClick={() => change()}>Change plan</button>
           </div>
           <div className="sp-title">{plan.title}</div>
           <div className="sp-kind">A coach's own PDF, shown as it was added</div>
@@ -922,7 +955,10 @@ export default function SessionPlan({ data, sessionId, occ, named, close, change
         <div className="card sp-blocks">
           <div className="wk-head">
             <span className="label">{plan.owner === "coach" ? "Coach's own" : `Session ${idx + 1}`} · {session.mins} min</span>
-            <button className="ghostlink" style={{ padding: "4px 0" }} onClick={change}>Change plan</button>
+            <span style={{ display: "flex", gap: 14 }}>
+              {plan.canEdit && <button className="ghostlink" style={{ padding: "4px 0" }} onClick={() => change(plan.id)}>Edit</button>}
+              <button className="ghostlink" style={{ padding: "4px 0" }} onClick={() => change()}>Change plan</button>
+            </span>
           </div>
           <div className="sp-title">{session.title}</div>
           <div className="sp-kind">{plan.made === "ai" ? "Drafted with the assistant from a coach's answers. Not the club's plan." : session.kind}</div>

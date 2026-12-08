@@ -1632,7 +1632,7 @@ export default function App({ view } = {}) {
           const toTraining = () => setModal(training ? { type: "session", payload: training, occ: sp.occ } : null);
           return isCoach && teamFeatures(data.team).sessionPlans
             ? <SessionPlan data={data} sessionId={sp.sessionId} occ={sp.occ} named={pageNamed} close={toTraining}
-                change={() => setModal({ type: "sessionPlans", payload: sp })} />
+                change={(edit) => setModal({ type: "sessionPlans", payload: typeof edit === "string" ? { ...sp, edit } : sp })} />
             : null;
         })()
       ) : modal ? (

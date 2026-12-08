@@ -527,6 +527,84 @@ describe("the chooser", () => {
   });
 });
 
+describe("editing a drafted session after it is kept", () => {
+  const sheet = (payload = {}) => {
+    const fns = { setModal: vi.fn(), patchLocal: vi.fn(), showToast: vi.fn(), close: vi.fn(), loadPdf: vi.fn() };
+    render(<SessionPlansSheet data={makeData()} payload={{ sessionId: "tue", occ: "2027-01-12", ...payload }} named={{}} {...fns} />);
+    return fns;
+  };
+  // The library, the session in full (which says whether it can be edited), and the save.
+  const serve = ({ canEdit = true, add } = {}) => fetch.mockImplementation((url, init) => {
+    const u = String(url);
+    if (u.includes("/api/session-plan/add")) return add(JSON.parse(init.body));
+    if (u.includes("?id=")) return json({ plan: { ...DRAFT, id: OWN.id, owner: "coach", made: "ai", ...(canEdit ? { canEdit: true } : {}) } });
+    return json({ plans: [ENTRY, OWN, REF_ENTRY, { ...OWN, id: "p00000000000e", title: "Someone else's", mine: undefined }] });
+  });
+
+  it("the coach who added it opens it, changes a line and saves over it", async () => {
+    const add = vi.fn(() => json({ id: OWN.id, pages: 0 }));
+    serve({ add });
+    const { showToast } = sheet();
+    fireEvent.click((await screen.findByText("Find the free player")).closest("button"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit this session" }));
+    expect(await screen.findByText("Edit session", { selector: "h2" })).toBeTruthy();
+    expect(screen.getByText(/The changes show for every coach who uses this session/)).toBeTruthy();
+    const two = within(screen.getByRole("group", { name: "Block 2" }));
+    expect(two.getByLabelText("Name").value).toBe("Rondo");
+    fireEvent.change(two.getByLabelText("Name"), { target: { value: "Rondo 4v2" } });
+    fireEvent.change(two.getByLabelText("How it works (a line each)"), { target: { value: "Four keep it from two.\n\nWin it and swap in." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith("Session saved"));
+    const sent = add.mock.calls[0][0];
+    expect(sent.id).toBe(OWN.id);
+    expect(sent.owner).toBe("coach");
+    expect(sent.plan.id).toBeUndefined();
+    expect(sent.plan.sessions[0].blocks[1]).toEqual({ ...DRAFT.sessions[0].blocks[1], name: "Rondo 4v2", rules: ["Four keep it from two.", "Win it and swap in."] });
+    expect(sent.plan.sessions[0].blocks[0]).toEqual(DRAFT.sessions[0].blocks[0]);
+    // Back on the session, not the form.
+    expect(await screen.findByRole("button", { name: "Edit this session" })).toBeTruthy();
+  });
+
+  it("a refusal is shown and the form keeps what was typed", async () => {
+    serve({ add: () => json({ error: "Only the coach who added this session can change it." }, false, 403) });
+    sheet({ edit: OWN.id }); // opened straight from the plan screen's Edit
+    const title = await screen.findByLabelText("Title");
+    fireEvent.change(title, { target: { value: "A better title" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Only the coach who added this session can change it.");
+    expect(screen.getByLabelText("Title").value).toBe("A better title");
+  });
+
+  it("no Edit on another coach's session, a reference PDF or the club's plan", async () => {
+    serve({ canEdit: false });
+    sheet();
+    for (const title of ["Someone else's", "My rondo sheet", "Cycle 1 · Week 1"]) {
+      fireEvent.click((await screen.findByText(title)).closest("button"));
+      expect(screen.queryByRole("button", { name: "Edit this session" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    }
+    cleanup();
+    sheet({ edit: OWN.id });
+    expect((await screen.findByRole("alert")).textContent).toBe("This session can't be edited here.");
+  });
+
+  it("the plan screen offers Edit on a session the coach may change, and only then", async () => {
+    serve();
+    const change = vi.fn();
+    const data = makeData({ plans: { "2027-01-12": { plan: OWN.id, session: 1 } } });
+    render(<SessionPlan data={data} sessionId="tue" occ="2027-01-12" named={{}} close={() => {}} change={change} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(change).toHaveBeenCalledWith(OWN.id);
+    fireEvent.click(screen.getByRole("button", { name: "Change plan" }));
+    expect(change).toHaveBeenLastCalledWith();
+    cleanup();
+    serve({ canEdit: false });
+    render(<SessionPlan data={data} sessionId="tue" occ="2027-01-12" named={{}} close={() => {}} change={change} />);
+    await screen.findByText("Start session");
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+  });
+});
+
 describe("a coach's own on the plan screen", () => {
   it("a drafted session is marked as not the club's", async () => {
     fetch.mockImplementation((url) => (String(url).includes("?id=") ? json({ plan: { ...DRAFT, id: OWN.id, owner: "coach", made: "ai" } }) : json({}, false, 404)));

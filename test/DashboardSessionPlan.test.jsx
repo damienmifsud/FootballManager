@@ -98,6 +98,24 @@ describe("Session plan card on a training", () => {
     expect(screen.getByRole("button", { name: "Make my own" })).toBeTruthy();
   });
 
+  it("Edit on a coach's own session opens it as a form, from the plan screen", async () => {
+    const OWN_ID = "p00000000000a";
+    const mine = { format: "footballmgr-session-plan", version: 1, title: "Find the free player", ages: "U9", kit: [], source: { file: "", pages: 0 }, focus: { skill: "Dribbling", points: [] },
+      sessions: [{ n: 1, kind: "Coach's own", title: "Find the free player", mins: 30, blocks: [{ n: 1, tag: "Play", name: "Arrival game", mins: 30, rules: ["Play."] }] }] };
+    fetch.mockImplementation((url) => {
+      const u = String(url);
+      if (u.includes("?id=")) return Promise.resolve({ ok: true, json: async () => ({ plan: { ...mine, id: OWN_ID, owner: "coach", made: "ai", canEdit: true } }) });
+      if (u.includes("/api/session-plan")) return Promise.resolve({ ok: true, json: async () => ({ plans: [{ ...indexEntryOf(OWN_ID, mine, { owner: "coach", made: "ai" }), mine: true }] }) });
+      return Promise.resolve({ ok: false, json: async () => ({}) });
+    });
+    await asCoach(makeData({ session: training({ plans: { [todayISO]: { plan: OWN_ID, session: 1 } } }) }));
+    await openTraining();
+    fireEvent.click(await screen.findByRole("button", { name: "Session plan" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(await screen.findByText("Edit session", { selector: "h2" })).toBeTruthy();
+    expect((await screen.findByLabelText("Title")).value).toBe("Find the free player");
+  });
+
   it("no card, and no call for plans, with Session plans switched off", async () => {
     await asCoach(makeData({ on: false }));
     await openTraining();
