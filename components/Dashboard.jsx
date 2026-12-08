@@ -3323,10 +3323,29 @@ function KitCard({ team, patchLocal }) {
     }
   };
   const pick = (strip) => { if (strip !== cur) save({ strip }); };
-  // A side's colour: the other side's is sent with it, as the team has it.
+  // A kit's colour: only that kit's is sent, and the server puts it over the
+  // team's as stored, so the other kit keeps a colour another coach has given
+  // it since this page loaded. The answer is both as stored.
+  // Only that kit is shown changed, put back on a failure, or taken from
+  // the answer, so another kit's tap still on its way is left as it is.
   const paint = (side, key) => {
-    const kit = { ...sanitizeKit(team?.kit), [side]: key };
-    save({ kit });
+    const was = sanitizeKit(team?.kit)[side] || "";
+    const setSide = (colour) => patchLocal((d) => {
+      const kit = { ...sanitizeKit(d.team?.kit) };
+      if (colour) kit[side] = colour; else delete kit[side];
+      return { ...d, team: { ...d.team, kit } };
+    });
+    setErr("");
+    setSide(key);
+    (async () => {
+      try {
+        const res = await fetchJson("/api/team-settings", { kit: { [side]: key } }, { named });
+        if (res?.team && "kit" in res.team) setSide(sanitizeKit(res.team.kit)[side] || "");
+      } catch (e) {
+        setSide(was);
+        setErr(saveErrorText(e));
+      }
+    })();
   };
   const k = kits.find((x) => x.strip === cur);
   const same = kits[0].colour === kits[1].colour;

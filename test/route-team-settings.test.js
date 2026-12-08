@@ -658,6 +658,21 @@ describe("POST /api/team-settings — kit (the colours of the two kits)", () => 
     expect(setData.mock.calls[0][1].team).toMatchObject({ strip: "Red", kit: { home: "sky" } });
   });
 
+  it("goes kit by kit, over the colours as stored: a kit not sent keeps the colour another coach gave it", async () => {
+    coachSession();
+    // Another coach made the away kit white after this page loaded it as navy.
+    getData.mockResolvedValue({ ...DATA(), team: { ...DATA().team, kit: { home: "sky", away: "white" } } });
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { kit: { home: "green" } } }));
+    expect(setData.mock.calls[0][1].team.kit).toEqual({ home: "green", away: "white" });
+    // The answer is both kits as stored.
+    expect(await res.json()).toEqual({ ok: true, team: { kit: { home: "green", away: "white" } } });
+    // "" takes one kit's colour away and leaves the other.
+    setData.mockClear();
+    await POST(fakeRequest({ body: { kit: { away: "" } } }));
+    expect(setData.mock.calls[0][1].team.kit).toEqual({ home: "sky" });
+  });
+
   it("is a coach's to set, never a parent's", async () => {
     auth.mockResolvedValue({ user: { email: "mum@a.com" } });
     membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", teamName: "A", role: "parent", playerId: "p1", playerName: "Sam" }] });

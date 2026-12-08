@@ -6,7 +6,7 @@ import { auth } from "@/auth";
 import { isAdminEmail, isClubAdminEmail } from "@/lib/directory";
 import { defaultFormatForAgeGroup } from "@/lib/planner";
 import { sanitizePlayers } from "@/lib/majestri";
-import { sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo, DEFAULT_FEATURES, sanitizeParentsSee, DEFAULT_PARENTS_SEE, sanitizeSeason, sanitizeStrip, sanitizeKit, sanitizeClub, sanitizeSuggestCoaches, teamFeatures, teamParentsSee, getStaff, staffError, friendlyCode } from "@/lib/teamSetup";
+import { sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo, DEFAULT_FEATURES, sanitizeParentsSee, DEFAULT_PARENTS_SEE, sanitizeSeason, sanitizeStrip, sanitizeKit, kitOver, sanitizeClub, sanitizeSuggestCoaches, teamFeatures, teamParentsSee, getStaff, staffError, friendlyCode } from "@/lib/teamSetup";
 import { sanitizeCompetitions, competitionsError, squadiFeeds, websiteLinksError, sanitizeSeasonName } from "@/lib/competitions";
 import { cleanFill, ourLogoFill } from "@/lib/clubs";
 import { siteUrl } from "@/lib/clubSite";
@@ -477,9 +477,10 @@ export async function PATCH(req) {
       // The kit the team wears: "Red" or "Blue"; sent empty, the team has none set.
       if (body.strip != null) { const strip = sanitizeStrip(body.strip); if (strip) teamDoc.strip = strip; else delete teamDoc.strip; }
       // The team's club; sent empty, the team has none again. The colours of
-      // its two kits are replaced whole; sent with none, it has none chosen.
+      // its two kits go kit by kit: each sent over the team's as stored ("" takes
+      // one away), so a kit's colour a coach has changed since stays.
       if (body.club != null) { const club = sanitizeClub(body.club); if (club) teamDoc.club = club; else delete teamDoc.club; }
-      if (body.kit != null) { const kit = sanitizeKit(body.kit); if (Object.keys(kit).length) teamDoc.kit = kit; else delete teamDoc.kit; }
+      if (body.kit != null) { const kit = kitOver(teamDoc.kit, body.kit); if (Object.keys(kit).length) teamDoc.kit = kit; else delete teamDoc.kit; }
       // A new logo when one is sent; "" (removed in the form) goes back to the
       // club's crest. Anything else that isn't a logo leaves the logo alone.
       if (body.logo != null) { const l = sanitizeLogo(body.logo); if (l) teamDoc.logo = l; else if (body.logo === "") { delete teamDoc.logo; teamDoc.logoFill = 1; } }

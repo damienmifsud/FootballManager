@@ -1115,18 +1115,27 @@ describe("club and kit — the team's club and the colours of its two kits", () 
     }
   });
 
-  it("PATCH sent an empty club or no colours takes them off; a PATCH without them leaves them alone", async () => {
+  it("PATCH sent an empty club or a kit's colour as \"\" takes them off; colours go kit by kit; a PATCH without them leaves them alone", async () => {
     getStoredTeams.mockResolvedValue(WIZ);
     getData.mockResolvedValue({ team: { name: "Wiz B", club: "olympic-fc", kit: { home: "red", away: "navy" } }, players: [] });
     const { PATCH } = await asAdmin();
     await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", division: "K2" } }));
     expect(setData.mock.calls[0][1].team).toEqual({ name: "Wiz B", club: "olympic-fc", kit: { home: "red", away: "navy" }, division: "K2" });
     setData.mockClear();
-    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", club: "", kit: {} } }));
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", club: "", kit: { home: "", away: null } } }));
     expect(setData.mock.calls[0][1].team).toEqual({ name: "Wiz B" });
     setData.mockClear();
+    // A kit sent with no colour of the palette keeps its own.
     await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", kit: { home: "teal", away: "white" } } }));
-    expect(setData.mock.calls[0][1].team.kit).toEqual({ away: "white" });
+    expect(setData.mock.calls[0][1].team.kit).toEqual({ home: "red", away: "white" });
+    setData.mockClear();
+    // One kit sent: the other keeps the colour stored (another coach's since the page loaded).
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", kit: { home: "white" } } }));
+    expect(setData.mock.calls[0][1].team.kit).toEqual({ home: "white", away: "navy" });
+    setData.mockClear();
+    // Nothing sent for either kit changes neither.
+    await PATCH(fakeRequest({ body: { changedOnly: true, slug: "wiz-b", kit: {} } }));
+    expect(setData.mock.calls[0][1].team.kit).toEqual({ home: "red", away: "navy" });
   });
 
   it("GET reports each team's club and kit colours, none when not set, to the site's owner and to a club admin", async () => {
