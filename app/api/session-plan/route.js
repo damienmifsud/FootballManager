@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getData, setData, getPlanIndex, setPlanIndex, getPlanDoc, deletePlanDoc } from "@/lib/store";
+import { updateData, getPlanIndex, setPlanIndex, getPlanDoc, deletePlanDoc } from "@/lib/store";
 import { planCoach, planManager, listed, PLAN_ID, CLUB_ONLY_MESSAGE } from "@/lib/sessionPlanGuard";
 import { isISODate, isClubPlan, weekStartISO, focusList } from "@/lib/sessionPlan";
 
@@ -69,13 +69,15 @@ export async function POST(req) {
     const g = await planCoach(req, { write: true });
     if (g.refused) return g.refused;
     if (body.focus && !focusList(listed(await getPlanIndex())).includes(body.focus)) return NextResponse.json({ error: "That isn't one of the club's focuses." }, { status: 404 });
-    const data = await getData(g.v.team.slug);
+    // Made over the document as stored (lib/store.js updateData).
     const week = weekStartISO(occ);
-    const all = { ...(data?.planFocus && typeof data.planFocus === "object" ? data.planFocus : {}) };
-    if (body.focus) all[week] = body.focus; else delete all[week];
-    // The last 60 weeks chosen are plenty.
-    const planFocus = Object.fromEntries(Object.entries(all).sort(([a], [b]) => a.localeCompare(b)).slice(-60));
-    await setData(g.v.team.slug, { ...data, planFocus });
+    const { planFocus } = await updateData(g.v.team.slug, (data) => {
+      const all = { ...(data?.planFocus && typeof data.planFocus === "object" ? data.planFocus : {}) };
+      if (body.focus) all[week] = body.focus; else delete all[week];
+      // The last 60 weeks chosen are plenty.
+      const planFocus = Object.fromEntries(Object.entries(all).sort(([a], [b]) => a.localeCompare(b)).slice(-60));
+      return { write: { ...data, planFocus }, planFocus };
+    });
     return NextResponse.json({ ok: true, planFocus });
   }
   if ((action !== "attach" && action !== "detach") || typeof sessionId !== "string" || !sessionId || !isISODate(occ)) {
@@ -93,21 +95,26 @@ export async function POST(req) {
     entry = { plan: row.id, session: body.session };
   }
 
-  // Read again just before the write, so a reply that landed meanwhile stays.
-  const data = await getData(g.v.team.slug);
-  const s = (data?.sessions || []).find((x) => x && x.id === sessionId);
-  if (!s) return NextResponse.json({ error: "No such training." }, { status: 404 });
-  // The date has to be one of the training's own: its day for a one-off, its
-  // weekday for a weekly one.
-  const [y, m, d] = occ.split("-").map(Number);
-  const onDay = s.recur === "weekly" ? new Date(y, m - 1, d).getDay() === (s.weekday ?? 2) : s.dateISO === occ;
-  if (!onDay) return NextResponse.json({ error: "No such training." }, { status: 404 });
+  // Made over the document as stored when written (lib/store.js
+  // updateData), so a reply that landed meanwhile stays.
+  const { reply } = await updateData(g.v.team.slug, (data) => {
+    const s = (data?.sessions || []).find((x) => x && x.id === sessionId);
+    if (!s) return { reply: NextResponse.json({ error: "No such training." }, { status: 404 }) };
+    // The date has to be one of the training's own: its day for a one-off, its
+    // weekday for a weekly one.
+    const [y, m, d] = occ.split("-").map(Number);
+    const onDay = s.recur === "weekly" ? new Date(y, m - 1, d).getDay() === (s.weekday ?? 2) : s.dateISO === occ;
+    if (!onDay) return { reply: NextResponse.json({ error: "No such training." }, { status: 404 }) };
 
-  const plans = { ...(s.plans && typeof s.plans === "object" ? s.plans : {}) };
-  if (entry) plans[occ] = { ...(plans[occ] || {}), ...entry };
-  else delete plans[occ];
-  await setData(g.v.team.slug, { ...data, sessions: data.sessions.map((x) => (x && x.id === sessionId ? { ...x, plans } : x)) });
-  return NextResponse.json({ ok: true, plans });
+    const plans = { ...(s.plans && typeof s.plans === "object" ? s.plans : {}) };
+    if (entry) plans[occ] = { ...(plans[occ] || {}), ...entry };
+    else delete plans[occ];
+    return {
+      write: { ...data, sessions: data.sessions.map((x) => (x && x.id === sessionId ? { ...x, plans } : x)) },
+      reply: NextResponse.json({ ok: true, plans })
+    };
+  });
+  return reply;
 }
 
 export async function DELETE(req) {

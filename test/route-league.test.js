@@ -20,7 +20,7 @@ const { auth, getData, setData, teamBySlug, teamFromCookieHeader, membershipsFor
   membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/store", async () => ({ getData, setData, legacyOwnerSlug: (await vi.importActual("@/lib/store")).legacyOwnerSlug }));
+vi.mock("@/lib/store", async () => ({ getData, setData, legacyOwnerSlug: (await vi.importActual("@/lib/store")).legacyOwnerSlug, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
 vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getData, setData } from "@/lib/store";
+import { getData, updateData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { redactForViewer, brisbaneTodayISO } from "@/lib/visibility";
 import { preserveNarrowFields } from "@/lib/protect";
@@ -67,9 +67,11 @@ export async function POST(req) {
 
   let body;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "bad json" }, { status: 400 }); }
-  const stored = await getData(v.team.slug);
   // The crests and competition formats a read added are the library's and the
-  // set-up's, not the team document's: never saved.
-  await setData(v.team.slug, preserveNarrowFields(stored, withoutCompetitionFormats(withoutCrests(body))));
+  // set-up's, not the team document's: never saved. The fields kept from the
+  // document are kept from it as stored when written (lib/store.js
+  // updateData): a reply landing meanwhile is kept too.
+  const sent = withoutCompetitionFormats(withoutCrests(body));
+  await updateData(v.team.slug, (stored) => ({ write: preserveNarrowFields(stored, sent) }));
   return NextResponse.json({ ok: true });
 }

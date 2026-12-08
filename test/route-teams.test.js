@@ -12,7 +12,7 @@ const { auth, getStoredTeams, setStoredTeams, getData, setData, deleteData, getC
   auth: vi.fn(), getStoredTeams: vi.fn(), setStoredTeams: vi.fn(), getData: vi.fn(), setData: vi.fn(), deleteData: vi.fn(), getClubAccess: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/store", () => ({ getStoredTeams, setStoredTeams, getData, setData, deleteData, getClubAccess }));
+vi.mock("@/lib/store", async () => ({ getStoredTeams, setStoredTeams, getData, setData, deleteData, getClubAccess, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData), updateStoredTeams: (await import("./storeStandIn.js")).updateVia(getStoredTeams, setStoredTeams), StoreBusyError: (await import("./storeStandIn.js")).StoreBusyError }));
 
 const KEYS = ["AUTH_SECRET", "ADMIN_EMAILS", "CLUB_ADMIN_EMAILS", "TEAMS", "SITE_PASSWORD"];
 let saved;

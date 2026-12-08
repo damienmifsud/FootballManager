@@ -17,7 +17,7 @@ const m = vi.hoisted(() => ({
   teamFromCookieHeader: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth: m.auth }));
-vi.mock("@/lib/store", () => ({ getData: m.getData, setData: m.setData, getMeta: m.getMeta, setMeta: m.setMeta, takeLock: m.takeLock, dropLock: m.dropLock }));
+vi.mock("@/lib/store", async () => ({ getData: m.getData, setData: m.setData, getMeta: m.getMeta, setMeta: m.setMeta, takeLock: m.takeLock, dropLock: m.dropLock, updateData: (await import("./storeStandIn.js")).updateVia(m.getData, m.setData) }));
 vi.mock("@/lib/squadiSync", () => ({ fetchSquadi: m.fetchSquadi, applySync: m.applySync }));
 // The route reads a team's draws (its season's one or two feeds, and its other
 // competitions) through lib/competitions.js, which is the real, pure module.

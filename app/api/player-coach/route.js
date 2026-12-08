@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getData, setData } from "@/lib/store";
+import { updateData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { sanitizeCoachFields } from "@/lib/teamSetup";
 
@@ -31,27 +31,30 @@ export async function POST(req) {
   }
   const team = v.team;
 
-  const data = await getData(team.slug);
-  if (!data) return NextResponse.json({ error: "no data" }, { status: 404 });
-  const player = (data.players || []).find((p) => p.id === playerId);
-  if (!player) return NextResponse.json({ error: "no such player" }, { status: 404 });
+  // Made over the document as stored, and again over a write that lands
+  // meanwhile (lib/store.js updateData), so neither undoes the other.
+  const { reply } = await updateData(team.slug, (data) => {
+    if (!data) return { reply: NextResponse.json({ error: "no data" }, { status: 404 }) };
+    const player = (data.players || []).find((p) => p.id === playerId);
+    if (!player) return { reply: NextResponse.json({ error: "no such player" }, { status: 404 }) };
 
-  // Merge the patch over what's already there, then run the whole block
-  // through the shared guard so stored ratings are always 0-5 or null and the
-  // note is always trimmed and capped.
-  const existing = player.coach || {};
-  const patch = {
-    ...existing,
-    ...(ratings !== undefined ? { ratings } : {}),
-    ...(note !== undefined ? { note } : {})
-  };
-  const coach = sanitizeCoachFields(patch);
+    // Merge the patch over what's already there, then run the whole block
+    // through the shared guard so stored ratings are always 0-5 or null and the
+    // note is always trimmed and capped.
+    const existing = player.coach || {};
+    const patch = {
+      ...existing,
+      ...(ratings !== undefined ? { ratings } : {}),
+      ...(note !== undefined ? { note } : {})
+    };
+    const coach = sanitizeCoachFields(patch);
 
-  // Write just this one player's coach block; every other field is preserved.
-  const next = {
-    ...data,
-    players: data.players.map((p) => (p.id === playerId ? { ...p, coach } : p))
-  };
-  await setData(team.slug, next);
-  return NextResponse.json({ ok: true, playerId, coach });
+    // Write just this one player's coach block; every other field is preserved.
+    const next = {
+      ...data,
+      players: data.players.map((p) => (p.id === playerId ? { ...p, coach } : p))
+    };
+    return { write: next, reply: NextResponse.json({ ok: true, playerId, coach }) };
+  });
+  return reply;
 }

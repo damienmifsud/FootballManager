@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getData, setData, legacyOwnerSlug } from "@/lib/store";
+import { getData, updateData, legacyOwnerSlug } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { sanitizeLeagueSetup, leagueSetupFor, isOriginalTeam } from "@/lib/leagueSetup";
 import { drawLinks } from "@/lib/competitions";
@@ -76,13 +76,14 @@ export async function POST(req) {
   const { squadi, error } = sanitizeLeagueSetup(input);
   if (error) return NextResponse.json({ error }, { status: 400 });
 
-  const data = await getData(team.slug);
-  if (!data || typeof data !== "object" || Array.isArray(data)) {
-    return NextResponse.json({ error: NO_TEAM_DATA }, { status: 404 });
-  }
-
-  // Replace just this one key; everything else is the freshly read document,
-  // so a reply or a score that landed since the page loaded rides along intact.
-  await setData(team.slug, { ...data, squadi });
-  return NextResponse.json({ ok: true, squadi });
+  // Replace just this one key; everything else is the document as stored when
+  // it is written (lib/store.js updateData), so a reply or a score that landed
+  // since the page loaded, or while this was saved, rides along intact.
+  const { reply } = await updateData(team.slug, (data) => {
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      return { reply: NextResponse.json({ error: NO_TEAM_DATA }, { status: 404 }) };
+    }
+    return { write: { ...data, squadi }, reply: NextResponse.json({ ok: true, squadi }) };
+  });
+  return reply;
 }

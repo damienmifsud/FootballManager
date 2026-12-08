@@ -16,6 +16,7 @@ vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/store", () => ({
   getData: async (slug) => copy(db.data[slug]) ?? null,
   setData: async (slug, v) => { db.data[slug] = copy(v); },
+  updateData: async (slug, change) => { const out = await change(copy(db.data[slug]) ?? null); if (out && out.write !== undefined) db.data[slug] = copy(out.write); return out; },
   getPlanIndex: async () => copy(db.index),
   setPlanIndex: async (v) => { db.index = copy(v); },
   getPlanDoc: async (id) => copy(db.plans[id]) ?? null,
