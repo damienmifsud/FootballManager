@@ -5487,7 +5487,7 @@ describe("Carnivals", () => {
     expect(document.querySelector(".cal-carnival")).toBeNull();
   });
 
-  it("sheet: Carnival pill, the window and a Directions link, the Games card sorted by time with crest / initials and pitch, notes, and one Add-to-calendar event across the window", async () => {
+  it("sheet: Carnival pill, the window and a Directions link, the Games card sorted by time with crest / initials and pitch, notes, and no per-event add-to-calendar links", async () => {
     const iso = daysFromNow(10);
     await load(makeData({ players: kids, fixtures: [], sessions: [carnival()] }));
     toCalendar();
@@ -5514,15 +5514,12 @@ describe("Carnivals", () => {
     expect(rows[1].querySelector("img.cv-crest").getAttribute("src")).toBe("/crests/oxley-united.png");
     expect(rows[0].getAttribute("role")).toBeNull(); // an old hand-typed row opens nothing
     expect(sheet.queryByText("The game schedule hasn't been published yet.")).toBeNull();
-    // Who's coming, and one calendar event from 08:00 to 14:00 titled "Carnival: …" with the games in the details.
+    // Who's coming. The sheet offers no one-time copy of the event: the subscribed feed carries it (test/ics.test.js).
     expect(sheet.getByText("Who's coming?", { selector: ".label" })).toBeTruthy();
-    expect(sheet.getByText("Add to your calendar")).toBeTruthy();
-    const g = new URL(sheet.getByText("Google").getAttribute("href"));
-    const ymd = iso.replace(/-/g, "");
-    expect(g.searchParams.get("text")).toBe("Carnival: Winter carnival");
-    expect(g.searchParams.get("dates")).toBe(`${ymd}T080000/${ymd}T140000`);
-    expect(g.searchParams.get("location")).toBe("Perry Park");
-    expect(g.searchParams.get("details")).toBe("08:30 vs Zebras FC (Pitch 2)\n09:30 vs Oxley United (Pitch 4)\n\nBring a chair and sunscreen.");
+    expect(sheet.queryByText("Add to your calendar")).toBeNull();
+    expect(sheet.queryByText("Google")).toBeNull();
+    expect(sheet.queryByText("Outlook")).toBeNull();
+    expect(sheet.queryByText(".ics")).toBeNull();
     expect(sheet.queryByText("Edit")).toBeNull(); // parents don't edit
   });
 
@@ -5845,9 +5842,6 @@ describe("Carnivals", () => {
     expect(rows[3].querySelector(".cv-pitch").textContent).toBe("Pitch 2");
     expect(rows[3].querySelector(".mscore")).toBeNull();
     expect(rows.every((r) => r.getAttribute("role") === "button")).toBe(true);
-    // The Add-to-calendar details list the games with the scores.
-    const g = new URL(within(document.querySelector(".sheet")).getByText("Google").getAttribute("href"));
-    expect(g.searchParams.get("details")).toBe("08:30 vs Zebras FC (Pitch 2) · 3–1\n09:30 vs Oxley United · 1–2\n10:30 vs Bears (Pitch 2)\n11:30 vs Wolves (Pitch 2)\n\nBring a chair and sunscreen.");
     fireEvent.click(rows[0]);
     await waitFor(() => expect(headerTitle()).toBe("Winter carnival"));
     expect(document.querySelector(".sheet")).toBeNull();
@@ -6493,14 +6487,14 @@ describe("Two-team squad — paired rounds (S1) and missing numbers (S0)", () =>
     await waitFor(() => expect([...document.querySelectorAll(".week .wk-row .wk-pill")].map((p) => p.textContent)).toEqual(["No reply", "Sam's out"]));
   });
 
-  it("the WhatsApp share and the calendar event name our side", async () => {
+  it("the WhatsApp share names our side, and Match detail has no per-event add-to-calendar links", async () => {
     await load(paired());
     fireEvent.click(document.querySelectorAll(".nextgame .ng-side")[0]);
     await waitFor(() => expect(headerTitle()).toBe("Round 7"));
     const wa = decodeURIComponent(document.querySelector("a.washare").getAttribute("href"));
     expect(wa).toContain("⚽ U9 Academy McKay — Round 7 vs Oxley United");
-    const cal = [...document.querySelectorAll("a")].map((a) => decodeURIComponent((a.getAttribute("href") || "").replace(/\+/g, " "))).filter((h) => h.includes("calendar"));
-    expect(cal.some((h) => h.includes("U9 Academy McKay v Oxley United"))).toBe(true);
+    expect(screen.queryByText("Add to your calendar")).toBeNull();
+    expect([...document.querySelectorAll("a")].some((a) => /calendar\.google\.com|outlook\.office\.com/.test(a.getAttribute("href") || ""))).toBe(false);
   });
 
   it("a single-feed team shows no tags, no side lines and no both-games line", async () => {
