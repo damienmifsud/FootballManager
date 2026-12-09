@@ -14,7 +14,7 @@ import {
   isoLocal, addDays, computeStats, nextFixture, isPastGame, fmtDate,
   countdown, ytId, videoKind, mapsUrl, placeUrl, mapLink, activeOn, intlPhone, recentChanges,
   initials, secToClock, clockToSec, occurrences, monthItems, upcomingItems,
-  nextBirthdays, isCarnival, carnivalOf, isCarnivalGame, carnivalGameRows, carnivalMeta, carnivalDescription, pitchLabel,
+  nextBirthdays, isCarnival, carnivalOf, isCarnivalGame, carnivalGameRows, carnivalMeta, pitchLabel,
   playerFullName, timeWindow, twinOf, sideOf, teamSides, sideName, inSideOrder
 } from "@/lib/dashboardData";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
@@ -26,8 +26,7 @@ import { ensurePdfjs } from "@/lib/pdfjs";
 import { parsePlayerImport, mergeImportedPlayers, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
 import { parseScheduleImport, onlyGroups, mergeSchedule, scheduleTemplate, stampImport, importBatches, removeImport } from "@/lib/scheduleImport";
 import { planResults, applyResults } from "@/lib/resultsImport";
-import { teamFeatures, teamParentsSee, PARENTS_SEE_LABELS, parentsSeeGroups, parentsSeeUnity, teamRules, ruleLabel, canSuggest, teamSeason, sanitizeSeason, seasonLabel, seasonYears, seasonMonths, sanitizeStrip, sanitizeKit, gameKit, teamKits, kitLabel, getStaff, STAFF_MAX } from "@/lib/teamSetup";
-import { seasonICS } from "@/lib/ics";
+import { teamFeatures, teamParentsSee, PARENTS_SEE_LABELS, parentsSeeGroups, parentsSeeUnity, teamRules, ruleLabel, canSuggest, teamSeason, sanitizeSeason, seasonLabel, seasonMonths, sanitizeStrip, sanitizeKit, gameKit, teamKits, kitLabel, getStaff, STAFF_MAX } from "@/lib/teamSetup";
 // Competitions (a team's draws beyond its season): labels, list order and
 // what counts toward the season. On a line of its own so the long import
 // above is not a meeting point for every change to this file.
@@ -150,72 +149,16 @@ const FULLDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frida
 // lib/dashboardData.js.
 
 /* ============================================================
-   CALENDAR EXPORT (.ics + Google/Outlook add links)
-   No backend: these hand events to the user's calendar app.
-   Times are treated as Brisbane local.
+   SMALL HELPERS (clock arithmetic, file download)
+   Calendars are fed by the subscribed feed alone (lib/ics.js): there are
+   no per-event Google / Outlook / .ics links, since a copy never updates.
 ============================================================ */
-const TZ = "Australia/Brisbane";
 const pad2 = (n) => String(n).padStart(2, "0");
 function addMin(time, mins) {
   const [h, m] = (time || "00:00").split(":").map(Number);
   let total = (h * 60 + m + mins) % 1440; if (total < 0) total += 1440;
   return `${pad2(Math.floor(total / 60))}:${pad2(total % 60)}`;
 }
-const compact = (iso, time) => iso.replace(/-/g, "") + (time ? "T" + time.replace(":", "") + "00" : "");
-const esc = (s) => (s || "").replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
-const stamp = () => new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-const BYDAY = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
-
-// `team` is our name on the event: on a paired round the caller passes
-// sideName() ("U9 Academy McKay"), the same as lib/ics.js.
-function gameEv(f, team) {
-  const title = `${f.homeAway === "H" ? team : f.opponent} v ${f.homeAway === "H" ? f.opponent : team}`;
-  const res = f.status === "played" && f.us != null ? ` (${f.us}-${f.them})` : "";
-  return { uid: f.id, title: "⚽ " + title, dateISO: f.dateISO, time: f.time, endTime: f.time ? addMin(f.time, 105) : null, location: f.venue, desc: `${roundLabel(f)}${res}`.trim(), allDay: !f.time };
-}
-// A carnival is ONE timed event across its whole window (six hours when no end
-// is set), "Carnival: …", with its linked games listed in the description —
-// the same event lib/ics.js puts in the subscribed feed (which carries no
-// event for the games themselves).
-function sessionEv(s, occ, data) {
-  const d = occ || s.dateISO;
-  if (isCarnival(s)) {
-    return { uid: s.id + (occ || ""), title: `Carnival: ${s.title}`, dateISO: d, time: s.time, endTime: s.endTime || (s.time ? addMin(s.time, 360) : null), location: s.location, desc: carnivalDescription(s, data), allDay: !s.time };
-  }
-  return { uid: s.id + (occ || ""), title: s.title, dateISO: d, time: s.time, endTime: s.endTime, location: s.location, desc: s.notes || "", allDay: !s.time };
-}
-function vevent(ev) {
-  const out = ["BEGIN:VEVENT", `UID:${ev.uid}@fqdash`, `DTSTAMP:${stamp()}`, `SUMMARY:${esc(ev.title)}`];
-  if (ev.allDay) {
-    out.push(`DTSTART;VALUE=DATE:${ev.dateISO.replace(/-/g, "")}`);
-    out.push(`DTEND;VALUE=DATE:${isoLocal(addDays(ev.dateISO, 1)).replace(/-/g, "")}`);
-  } else {
-    out.push(`DTSTART:${compact(ev.dateISO, ev.time)}`);
-    out.push(`DTEND:${compact(ev.dateISO, ev.endTime || addMin(ev.time, 90))}`);
-  }
-  if (ev.location) out.push(`LOCATION:${esc(ev.location)}`);
-  if (ev.desc) out.push(`DESCRIPTION:${esc(ev.desc)}`);
-  out.push("END:VEVENT");
-  return out;
-}
-// The weekly series for one session, bounded by the team's season window
-// (the same rule lib/ics applies to the subscribable feed).
-function veventWeekly(s, season) {
-  const occ = seasonYears(season).flatMap(y => occurrences(s, y, season));
-  if (!occ.length) return [];
-  const untilISO = s.untilISO && s.untilISO < season.endISO ? s.untilISO : season.endISO;
-  const until = untilISO.replace(/-/g, "") + "T235959";
-  const out = ["BEGIN:VEVENT", `UID:${s.id}@fqdash`, `DTSTAMP:${stamp()}`, `SUMMARY:${esc(s.title)}`,
-    `DTSTART:${compact(occ[0], s.time)}`, `DTEND:${compact(occ[0], s.endTime || addMin(s.time, 90))}`,
-    `RRULE:FREQ=WEEKLY;BYDAY=${BYDAY[s.weekday]};UNTIL=${until}`];
-  if (s.location) out.push(`LOCATION:${esc(s.location)}`);
-  if (s.notes) out.push(`DESCRIPTION:${esc(s.notes)}`);
-  out.push("END:VEVENT");
-  return out;
-}
-const wrapICS = (name, body) => ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//FQ Team Dashboard//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${esc(name)}`, `X-WR-TIMEZONE:${TZ}`, ...body, "END:VCALENDAR"].join("\r\n");
-const singleICS = (ev) => wrapICS(ev.title, vevent(ev));
-// seasonICS (the whole-season export) is shared with the feed route: lib/ics.js.
 // Hand the browser a small text file to save.
 function downloadText(filename, text, type) {
   try {
@@ -226,20 +169,6 @@ function downloadText(filename, text, type) {
     document.body.appendChild(a); a.click();
     setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 150);
   } catch (e) { console.error(e); }
-}
-const downloadICS = (filename, text) => downloadText(filename, text, "text/calendar;charset=utf-8");
-function googleUrl(ev) {
-  const dates = ev.allDay
-    ? `${ev.dateISO.replace(/-/g, "")}/${isoLocal(addDays(ev.dateISO, 1)).replace(/-/g, "")}`
-    : `${compact(ev.dateISO, ev.time)}/${compact(ev.dateISO, ev.endTime || addMin(ev.time, 90))}`;
-  const p = new URLSearchParams({ action: "TEMPLATE", text: ev.title, dates, location: ev.location || "", details: ev.desc || "", ctz: TZ });
-  return "https://calendar.google.com/calendar/render?" + p.toString();
-}
-function outlookUrl(ev) {
-  const startdt = ev.allDay ? ev.dateISO : `${ev.dateISO}T${ev.time}:00`;
-  const enddt = ev.allDay ? isoLocal(addDays(ev.dateISO, 1)) : `${ev.dateISO}T${ev.endTime || addMin(ev.time, 90)}:00`;
-  const p = new URLSearchParams({ path: "/calendar/action/compose", rru: "addevent", subject: ev.title, startdt, enddt, location: ev.location || "", body: ev.desc || "", allday: ev.allDay ? "true" : "false" });
-  return "https://outlook.office.com/calendar/0/deeplink/compose?" + p.toString();
 }
 
 /* ============================================================
@@ -2564,10 +2493,10 @@ function VolunteerDuties({ data, fixture, player, cur, self, isCoach, patchLocal
 
 /* ---------------- CALENDAR (S4, Direction C) ---------------- */
 // Add to your calendar: one-tap subscription to the website's feed (Google /
-// Apple / Outlook soft buttons, copy link) plus the one-off .ics download. The
-// feed URL comes from /api/feedinfo; without it (e.g. the chat artifact) the
-// card keeps only the one-off download.
-function AddToCalendarCard({ data }) {
+// Apple / Outlook soft buttons, copy link). There is no whole-season .ics
+// download: a copy never updates, and people expect it to. The feed URL comes
+// from /api/feedinfo; without it (e.g. the chat artifact) there is no card.
+function AddToCalendarCard() {
   const named = useContext(PageNamed);
   const [feed, setFeed] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -2579,30 +2508,21 @@ function AddToCalendarCard({ data }) {
   }, []);
   const webcal = feed ? feed.replace(/^https?:/, "webcal:") : null;
   const copy = () => { navigator.clipboard?.writeText(feed); setCopied(true); setTimeout(() => setCopied(false), 2000); };
-  const download = () => downloadICS(`${data.team.name}-${seasonLabel(teamSeason(data.team))}-season.ics`, seasonICS(data));
+  if (!feed) return null;
   return (
     <div className="card subcard">
       <div className="label">Add to your calendar</div>
-      {feed ? (
-        <>
-          <div className="sub-text">Subscribe once and it stays in sync when a game moves — better than importing.</div>
-          <div className="sub-btns">
-            <a className="softbtn" target="_blank" rel="noopener noreferrer" href={"https://calendar.google.com/calendar/render?cid=" + encodeURIComponent(webcal)}>Google</a>
-            <a className="softbtn" href={webcal}>Apple</a>
-            <a className="softbtn" target="_blank" rel="noopener noreferrer"
-              href={"https://outlook.office.com/calendar/0/addfromweb?url=" + encodeURIComponent(feed) + "&name=" + encodeURIComponent("Team Calendar")}>Outlook</a>
-          </div>
-          <div className="sub-fine">Calendars refresh on their own schedule. Treat the link as team-private.</div>
-          <div className="sub-links">
-            <button className="ghostlink" onClick={copy}>{copied ? "Copied" : "Copy link"}</button>
-            <button className="ghostlink" onClick={download}>Download a one-off .ics instead</button>
-          </div>
-        </>
-      ) : (
-        <div className="sub-links">
-          <button className="ghostlink" onClick={download}><Download size={13} />Download a one-off .ics instead</button>
-        </div>
-      )}
+      <div className="sub-text">Subscribe once and it stays in sync when a game moves.</div>
+      <div className="sub-btns">
+        <a className="softbtn" target="_blank" rel="noopener noreferrer" href={"https://calendar.google.com/calendar/render?cid=" + encodeURIComponent(webcal)}>Google</a>
+        <a className="softbtn" href={webcal}>Apple</a>
+        <a className="softbtn" target="_blank" rel="noopener noreferrer"
+          href={"https://outlook.office.com/calendar/0/addfromweb?url=" + encodeURIComponent(feed) + "&name=" + encodeURIComponent("Team Calendar")}>Outlook</a>
+      </div>
+      <div className="sub-fine">Calendars refresh on their own schedule. Treat the link as team-private.</div>
+      <div className="sub-links">
+        <button className="ghostlink" onClick={copy}>{copied ? "Copied" : "Copy link"}</button>
+      </div>
     </div>
   );
 }
@@ -2705,7 +2625,7 @@ function CalendarTab({ data, isCoach, me, setModal, openMatch, openPlayer, seaso
         )}
       </div>
 
-      <AddToCalendarCard data={data} />
+      <AddToCalendarCard />
     </>
   );
 }
@@ -3624,13 +3544,8 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
       <div className="card">
         <div className="label" style={{ marginBottom: 8 }}>Sync with Gmail / Microsoft 365</div>
         <div className="note">
-          Each game and training has <b>Add to Google / Outlook / .ics</b> buttons, and you can export the whole season below. These drop events straight into a parent's calendar — but they're a <b>one-time copy</b>, not a live link, so a later time change won't follow.<br /><br />
-          For a calendar that stays in sync for everyone, keep one <b>shared Google Calendar</b> as the master: Gmail parents add it directly, and Outlook/Microsoft 365 parents use <b>Add calendar → Subscribe from web</b> with its internet (ICS) address. Both then auto-update from the one calendar. Use this dashboard as the front-end and the buttons as the on-ramp.
+          For a calendar that stays in sync, open the <b>Calendar</b> tab and use <b>Add to your calendar</b>: Google, Apple and Outlook each subscribe to the team's live calendar, so a changed time or a new game follows on its own.
         </div>
-        <button className="btn ghost" style={{ marginTop: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
-          onClick={() => downloadICS(`${data.team.name}-${seasonLabel(teamSeason(data.team))}-season.ics`, seasonICS(data))}>
-          <Download size={16} />Export full {seasonLabel(teamSeason(data.team))} season (.ics)
-        </button>
       </div>
     </>
   );
@@ -4723,21 +4638,6 @@ function FocusCard({ f, label = "This week's focus", coach }) {
   );
 }
 
-// Add-to-calendar chips. `icsText` overrides the .ics payload (e.g. a recurring series).
-function CalAdd({ ev, icsText, label = "Add to your calendar", style = { marginTop: 14 } }) {
-  if (!ev || !ev.dateISO) return null;
-  return (
-    <div style={style}>
-      <div className="label" style={{ marginBottom: 8 }}>{label}</div>
-      <div className="chips">
-        <a className="chip lnk" href={googleUrl(ev)} target="_blank" rel="noopener noreferrer"><Calendar size={13} />Google</a>
-        <a className="chip lnk" href={outlookUrl(ev)} target="_blank" rel="noopener noreferrer"><Calendar size={13} />Outlook</a>
-        <button className="chip" onClick={() => downloadICS(`${ev.title}.ics`, icsText || singleICS(ev))}><Download size={13} />.ics</button>
-      </div>
-    </div>
-  );
-}
-
 // Duties (fruit, gk, jersey) are not edited here: they are written through
 // /api/duty from the Duties screen (or the planner's keeper write-back) and
 // lib/protect.js keeps the whole-document save from touching them. The blank
@@ -5142,8 +5042,6 @@ function MatchScreen({ data, f, persist, patchLocal, isCoach, me, setModal, onOp
     {teamFeatures(data.team).focus && <FocusCard f={f} label={past ? "Focus that week" : "This week's focus"} coach={coachFirst} />}
 
     <div className="card">
-      {/* A carnival game has no calendar event of its own: the carnival's block covers the day. */}
-      {f.dateISO && !carnival && <CalAdd ev={gameEv(f, sideName(data, f))} style={{ marginBottom: 12 }} />}
       <a className="washare" target="_blank" rel="noopener noreferrer"
         href={"https://wa.me/?text=" + encodeURIComponent(
           `⚽ ${sideName(data, f)} — ${carnival ? carnival.title : roundLabel(f) || "Match"} vs ${f.opponent}\n` +
@@ -6098,12 +5996,6 @@ function SessionSheet({ data, persist, patchLocal, showToast, payload, occ, isCo
       </div>
     )}
 
-    <CalAdd
-      ev={sessionEv(s, showISO, data)}
-      icsText={s.recur === "weekly" ? wrapICS(s.title, veventWeekly(s, teamSeason(data.team))) : undefined}
-      label={s.recur === "weekly" ? "Add to your calendar (.ics adds every week)" : "Add to your calendar"}
-    />
-    {s.recur === "weekly" && <div className="note" style={{ marginTop: 6 }}>Google/Outlook buttons add this one session; the .ics adds the whole weekly series.</div>}
 
     {isCoach && (
       <div className="row2" style={{ marginTop: 14 }}>
