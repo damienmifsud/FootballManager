@@ -4,7 +4,8 @@ import { countHit, peekCount } from "@/lib/store";
 import { brisbaneTodayISO } from "@/lib/visibility";
 import { addressGroup } from "@/lib/mcp/oauth";
 import { normaliseMobile } from "@/lib/mobile";
-import { whatsappSetting, sendCode } from "@/lib/whatsapp";
+import { whatsappSetting, whatsappProblem, sendCode } from "@/lib/whatsapp";
+import { isDevSite } from "@/lib/siteEnv";
 import { emailForMobile, newCode, mobileKey } from "@/lib/mobileSignIn";
 
 export const dynamic = "force-dynamic";
@@ -41,7 +42,13 @@ export function perDay(env = process.env) {
 }
 
 export async function POST(req) {
-  if (!process.env.AUTH_SECRET || !whatsappSetting()) return json({ error: "off" }, 404);
+  if (!process.env.AUTH_SECRET || !whatsappSetting()) {
+    // Half set up: say which setting is wrong, in the log, and on a
+    // development site in the answer too, so it can be put right.
+    const why = !process.env.AUTH_SECRET ? "AUTH_SECRET is missing" : whatsappProblem();
+    if (why) console.error("WhatsApp sign-in is off: " + why);
+    return json({ error: "off", ...(why && isDevSite() ? { why } : {}) }, 404);
+  }
   let body = null;
   try { body = await req.json(); } catch { /* not JSON */ }
   const mobile = normaliseMobile(body?.mobile);

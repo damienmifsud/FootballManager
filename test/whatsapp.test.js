@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { whatsappSetting, sendCode } from "@/lib/whatsapp";
+import { whatsappSetting, whatsappProblem, sendCode } from "@/lib/whatsapp";
 
 // Sign-in codes on WhatsApp, through Meta's Cloud API. Meta is a stand-in.
 const ENV = { WHATSAPP_TOKEN: "tok", WHATSAPP_PHONE_NUMBER_ID: "123456789012345", WHATSAPP_TEMPLATE: "sign_in_code" };
@@ -16,6 +16,22 @@ describe("the settings", () => {
     expect(whatsappSetting({ ...ENV, WHATSAPP_PHONE_NUMBER_ID: "+61 412 345 678" })).toBe(null);
     expect(whatsappSetting({ ...ENV, WHATSAPP_TEMPLATE: "Sign In Code" })).toBe(null);
     expect(whatsappSetting({})).toBe(null);
+  });
+});
+
+describe("settings pasted from a web page", () => {
+  it("are read without the quotes, spaces and invisible characters that came with them", () => {
+    const pasted = { WHATSAPP_TOKEN: ' "tok" ', WHATSAPP_PHONE_NUMBER_ID: "\u200B123456789012345\uFEFF", WHATSAPP_TEMPLATE: "'sign_in_code'\n", WHATSAPP_TEMPLATE_LANG: " en_AU " };
+    expect(whatsappSetting(pasted)).toEqual({ token: "tok", phoneId: "123456789012345", template: "sign_in_code", lang: "en_AU", version: "v23.0" });
+  });
+
+  it("say which is wrong, by name and never by value, once any is set", () => {
+    expect(whatsappProblem({})).toBe("");
+    expect(whatsappProblem(ENV)).toBe("");
+    expect(whatsappProblem({ WHATSAPP_TEMPLATE_LANG: "en_AU" })).toBe("WHATSAPP_TOKEN is missing; WHATSAPP_PHONE_NUMBER_ID is missing; WHATSAPP_TEMPLATE is missing");
+    const why = whatsappProblem({ ...ENV, WHATSAPP_PHONE_NUMBER_ID: "+1 555 909 1796", WHATSAPP_TEMPLATE: "Sign In Code" });
+    expect(why).toBe("WHATSAPP_PHONE_NUMBER_ID should be digits only (the number's ID, not the phone number); WHATSAPP_TEMPLATE should be the template's name: lower-case letters, digits and underscores");
+    expect(why).not.toContain("555");
   });
 });
 
