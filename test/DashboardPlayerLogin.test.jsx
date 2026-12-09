@@ -250,6 +250,18 @@ describe("Player logins — signed in as the player", () => {
     expect(rows.map((r) => !!r.querySelector(".rr-btn"))).toEqual([true, false, false]);
   });
 
+  it("Squad: a player with a photo shows the headshot with a number badge; the rest keep the big number", async () => {
+    const photo = "data:image/jpeg;base64,AAAA";
+    await load(PLAYER, makeData({ players: SQUAD.map((p) => (p.id === "p2" ? { ...p, photo } : p)) }));
+    nav("Squad");
+    await screen.findByText("Jo Park", { selector: ".pr-name b" });
+    const rows = [...document.querySelectorAll(".prow")];
+    expect(rows.map((r) => r.querySelector(".pr-photo img")?.getAttribute("src") || null)).toEqual([null, photo, null]);
+    expect(rows[1].querySelector(".pr-photo .numbadge").textContent).toBe("8");
+    expect(rows[1].querySelector(".pr-num")).toBeNull();
+    expect(rows.map((r) => r.querySelector(".pr-num")?.textContent || null)).toEqual(["7", null, "9"]);
+  });
+
   it("claims fruit in their own name: You're on fruit, Yours, and a sheet that says You're on fruit this round", async () => {
     await load(PLAYER);
     fireEvent.click(await screen.findByRole("button", { name: "Duties" }));

@@ -387,6 +387,9 @@ const CSS = `
 .prow:last-child{border-bottom:none;}
 .pr-num{width:30px;text-align:center;flex-shrink:0;font-family:'Anton',sans-serif;font-weight:400;font-size:20px;line-height:1;color:var(--pitch);}
 .pr-num.guest{color:var(--blue-strong);}
+.pr-photo{position:relative;width:34px;height:34px;margin:0 -2px;flex-shrink:0;}
+.pr-photo img{width:34px;height:34px;border-radius:50%;object-fit:cover;display:block;background:var(--soft);}
+.pr-photo.guest .numbadge{background:var(--blue-strong);}
 .pr-body{flex:1;min-width:0;}
 .pr-name{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .pr-name b{font-weight:800;font-size:14px;}
@@ -2802,7 +2805,7 @@ function CoachesCard({ team }) {
   );
 }
 
-// Squad tab: Players card (number, name + position tag, goals text, the reply
+// Squad tab: Players card (number, or the headshot with a number badge, name + position tag, goals text, the reply
 // control for the next game, chevron → Player screen) and the Coaches card.
 // Reply control: coach on every row, a parent on their own children only,
 // nobody when there's no upcoming game. Add / import live in the coach footer;
@@ -2831,7 +2834,9 @@ function SquadTab({ data, stats, next, isCoach, me, setModal, openPlayer }) {
           const st = canReply(p) ? (next.availability?.[p.id]?.status || null) : undefined;
           return (
             <div className="prow" key={p.id} role="button" tabIndex={0} onClick={() => openPlayer(p)} onKeyDown={rowKey(p)}>
-              <div className={"pr-num" + (p.guest ? " guest" : "")}>{p.number || ""}</div>
+              {p.photo
+                ? <div className={"pr-photo" + (p.guest ? " guest" : "")}><img src={p.photo} alt="" />{p.number ? <span className="numbadge">{p.number}</span> : null}</div>
+                : <div className={"pr-num" + (p.guest ? " guest" : "")}>{p.number || ""}</div>}
               <div className="pr-body">
                 <div className="pr-name">
                   <b>{playerFullName(p)}</b>
