@@ -5,14 +5,14 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // (POST), and the super admin reads every team's questions (GET). The session,
 // the directory, the store and the team list are stand-ins; lib/askLog and
 // lib/viewer are real. Every name and address is made up.
-const { auth, isAdminEmail, clubPeople, membershipsForEmail, viewingAs, getAskLog, addAskLog, getTeams, teamFromCookieHeader, teamBySlug } = vi.hoisted(() => ({
+const { auth, isAdminEmail, clubPeople, membershipsForEmail, viewingAs, getAskLog, addAskLog, getTeams, teamBySlug } = vi.hoisted(() => ({
   auth: vi.fn(), isAdminEmail: vi.fn(), clubPeople: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn(),
-  getAskLog: vi.fn(), addAskLog: vi.fn(), getTeams: vi.fn(), teamFromCookieHeader: vi.fn(), teamBySlug: vi.fn()
+  getAskLog: vi.fn(), addAskLog: vi.fn(), getTeams: vi.fn(), teamBySlug: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/directory", () => ({ isAdminEmail, clubPeople, membershipsForEmail, viewingAs }));
 vi.mock("@/lib/store", () => ({ getAskLog, addAskLog }));
-vi.mock("@/lib/teams", () => ({ getTeams, teamFromCookieHeader, teamBySlug }));
+vi.mock("@/lib/teams", () => ({ getTeams, teamBySlug }));
 
 const TEAMS = [{ slug: "u10", name: "Under 10s" }, { slug: "u9", name: "Under 9s" }];
 const LOGS = {
@@ -59,13 +59,6 @@ describe("POST /api/ask-log: a quick answer, kept with who asked", () => {
     expect(entry).toEqual({ at: expect.any(String), q: "When and where is our next game?", how: "quick", who: { email: "jane@example.com", label: "Parent of Sam" } });
   });
 
-  it("in team-code mode, keeps it for the code's team with no one to name", async () => {
-    delete process.env.AUTH_SECRET;
-    teamFromCookieHeader.mockReturnValue({ slug: "u9", name: "Under 9s" });
-    await post({ question: "Next game?" });
-    expect(addAskLog.mock.calls[0].slice(0, 2)).toEqual(["u9", expect.objectContaining({ who: { label: "Someone with the team code" } })]);
-  });
-
   // A page names the team it was opened for (lib/viewer.js): the answer is
   // kept for that team, or refused, whatever another tab has chosen since.
   it("keeps it for the asking page's own team, not the cookie's", async () => {
@@ -78,14 +71,6 @@ describe("POST /api/ask-log: a quick answer, kept with who asked", () => {
     const res = await (await route()).POST(fakeRequest({ url: "http://localhost/api/ask-log", body: { question: "Next game?" }, headers: { "X-Page-Team": "u9" }, cookies: { team_slug: "u10" } }));
     expect(res.status).toBe(200);
     expect(addAskLog.mock.calls.map(([slug]) => slug)).toEqual(["u9"]);
-  });
-
-  it("in team-code mode, a page opened with another team's code keeps nothing", async () => {
-    delete process.env.AUTH_SECRET;
-    teamFromCookieHeader.mockReturnValue({ slug: "u9", name: "Under 9s" });
-    const res = await (await route()).POST(fakeRequest({ url: "http://localhost/api/ask-log", body: { question: "Next game?" }, headers: { "X-Page-Team": "u10" } }));
-    expect(res.status).toBe(403);
-    expect(addAskLog).not.toHaveBeenCalled();
   });
 
   it("keeps nothing without a question or a team, and says when it couldn't be kept", async () => {
@@ -128,15 +113,13 @@ describe("GET /api/ask-log: the super admin's Questions section", () => {
     expect(clubPeople).not.toHaveBeenCalled();
   });
 
-  it("is the super admin's alone: not a coach, a parent or a club admin, nor anyone signed out or in team-code mode", async () => {
+  it("is the super admin's alone: not a coach, a parent or a club admin, nor anyone signed out", async () => {
     for (const email of ["jane@example.com", "kim@example.com", "club@example.com"]) {
       auth.mockResolvedValue({ user: { email } });
       expect((await get()).status).toBe(403);
     }
     auth.mockResolvedValue(null);
     expect((await get()).status).toBe(401);
-    delete process.env.AUTH_SECRET;
-    expect((await get()).status).toBe(400);
     expect(getAskLog).not.toHaveBeenCalled();
   });
 });

@@ -14,11 +14,19 @@ vi.mock("@auth/upstash-redis-adapter", () => ({ UpstashRedisAdapter: vi.fn() }))
 vi.mock("@upstash/redis", () => ({ Redis: class {} }));
 
 beforeEach(() => {
+  process.env.AUTH_SECRET = "test-secret";
   nextAuthAuth.mockReset();
   nextAuthAuth.mockResolvedValue({ user: { email: "cookie-owner@example.com" } });
 });
 
 describe("auth() and the tool caller", () => {
+  it("with no AUTH_SECRET nobody is signed in, and Auth.js is never asked", async () => {
+    delete process.env.AUTH_SECRET;
+    const { auth } = await import("@/auth");
+    expect(await auth()).toBeNull();
+    expect(nextAuthAuth).not.toHaveBeenCalled();
+  });
+
   it("outside a tool call is Auth.js's own answer", async () => {
     const { auth } = await import("@/auth");
     expect(await auth()).toEqual({ user: { email: "cookie-owner@example.com" } });
@@ -33,7 +41,7 @@ describe("auth() and the tool caller", () => {
     expect(nextAuthAuth).not.toHaveBeenCalled();
   });
 
-  it("a team-code caller (no email) is nobody signed in, whatever cookies the request carries", async () => {
+  it("a caller with no email is nobody signed in, whatever cookies the request carries", async () => {
     const { auth } = await import("@/auth");
     const { runAsCaller } = await import("@/lib/mcp/caller");
     expect(await runAsCaller({ email: null }, () => auth())).toBeNull();

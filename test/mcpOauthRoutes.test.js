@@ -37,7 +37,6 @@ vi.mock("next-auth/providers/resend", () => ({ default: vi.fn() }));
 vi.mock("@auth/upstash-redis-adapter", () => ({ UpstashRedisAdapter: vi.fn() }));
 vi.mock("@/lib/teams", () => ({
   teamBySlug: async (slug) => (slug === "u8" ? { slug: "u8", name: "U8 White" } : null),
-  teamFromCookieHeader: async () => null,
   getTeams: async () => [{ slug: "u8", name: "U8 White" }]
 }));
 vi.mock("@/lib/directory", () => ({

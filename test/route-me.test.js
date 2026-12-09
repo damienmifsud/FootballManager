@@ -5,11 +5,11 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // UI can show the right controls (the server still enforces every write).
 // The route sits on the REAL lib/viewer and lib/hats; only the session, the
 // team lookup and the directory are mocked.
-const { auth, teamFromCookieHeader, teamBySlug, membershipsForEmail, isAdminEmail, viewingAs } = vi.hoisted(() => ({
-  auth: vi.fn(), teamFromCookieHeader: vi.fn(), teamBySlug: vi.fn(), membershipsForEmail: vi.fn(), isAdminEmail: vi.fn(), viewingAs: vi.fn()
+const { auth, teamBySlug, membershipsForEmail, isAdminEmail, viewingAs } = vi.hoisted(() => ({
+  auth: vi.fn(), teamBySlug: vi.fn(), membershipsForEmail: vi.fn(), isAdminEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/teams", () => ({ teamFromCookieHeader, teamBySlug }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, isAdminEmail, viewingAs }));
 
 const NAMES = { a: "Team A", b: "Team B" };
@@ -32,22 +32,6 @@ async function loadRoute({ authOn }) {
   vi.resetModules();
   return import("@/app/api/me/route");
 }
-
-describe("legacy team-code mode", () => {
-  it("returns mode 'code' with the cookie's team", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a", name: "Team A" });
-    const { GET } = await loadRoute({ authOn: false });
-    const res = await GET(fakeRequest({ headers: { cookie: "site_auth=code" } }));
-    expect(await res.json()).toEqual({ mode: "code", teamSlug: "a", teamName: "Team A" });
-  });
-
-  it("401s without a valid cookie", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
-    const { GET } = await loadRoute({ authOn: false });
-    expect((await GET(fakeRequest())).status).toBe(401);
-    expect(auth).not.toHaveBeenCalled();
-  });
-});
 
 describe("account mode", () => {
   it("returns the hat for the team selected by the validated cookie", async () => {

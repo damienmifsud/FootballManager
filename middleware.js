@@ -1,34 +1,18 @@
 import NextAuth from "next-auth";
 import { NextResponse } from "next/server";
 import { authConfig } from "@/auth.config";
-import { decideAccess, legacyPasswords, hasBearer } from "@/lib/access";
-import { storedPasswords } from "@/lib/edgeTeams";
+import { decideAccess, hasBearer } from "@/lib/access";
 import { isMainSite, hostFrom } from "@/lib/siteIdentity";
 
 const { auth } = NextAuth(authConfig);
-const AUTH_ON = !!process.env.AUTH_SECRET;
 const BACK_AFTER_SIGN_IN = ["/connect", "/assistant"];
 
-export default auth(async (req) => {
+export default auth((req) => {
   const { pathname } = req.nextUrl;
-
-  let cookie = req.cookies.get("site_auth")?.value || "";
-  try { cookie = decodeURIComponent(cookie); } catch {}
-
-  // Valid team codes come from the env AND from wizard-created teams; only
-  // reach for the stored list (a cached Upstash read) when the env list
-  // doesn't already settle it.
-  let passwords = legacyPasswords();
-  if (!AUTH_ON && cookie && !passwords.includes(cookie)) {
-    passwords = [...passwords, ...(await storedPasswords())];
-  }
 
   const action = decideAccess({
     pathname,
-    authOn: AUTH_ON,
     authed: !!req.auth, // signed in via Google / Microsoft / magic-link
-    cookie,
-    passwords,
     // A scheduled job's key goes to the route to be checked (lib/access.js KEYED_PATHS).
     bearer: hasBearer(req.headers.get("authorization")),
     // From the request's own headers: Auth.js has already swapped the address

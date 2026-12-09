@@ -310,8 +310,6 @@ describe("GET /api/register-interest: the super admin's download", () => {
     expect((await get()).status).toBe(401);
     auth.mockResolvedValue({ user: { email: "coach@example.com" } });
     expect((await get()).status).toBe(403);
-    delete process.env.AUTH_SECRET;
-    expect((await get()).status).toBe(400);
     expect(getInterest).not.toHaveBeenCalled();
   });
 });

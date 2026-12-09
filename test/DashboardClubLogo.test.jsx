@@ -4,6 +4,7 @@ import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-li
 import App from "@/components/Dashboard";
 import { isoLocal } from "@/lib/dashboardData";
 import { OUR_CREST } from "@/lib/clubs";
+import { withCoach, signInAsCoach } from "./helpers/coachFetch";
 
 // Team settings' Club logo card: the team's own logo, uploaded or picked from
 // the club's website, sized to fill its circle, and saved on its own through
@@ -44,7 +45,7 @@ let storage;
 beforeEach(() => {
   storage = { get: vi.fn(), set: vi.fn().mockResolvedValue({ ok: true }) };
   window.storage = storage;
-  vi.stubGlobal("fetch", vi.fn());
+  vi.stubGlobal("fetch", withCoach(vi.fn()));
   settings = (body) => Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true, team: { ...body, logoSite: body.logoSite ? SITE : "" } }) });
   stubFetch();
   fitLogo.mockReset().mockResolvedValue(FITTED);
@@ -57,8 +58,8 @@ const openChip = async () => { fireEvent.click(await waitForLoaded()); return sc
 const load = async (data) => {
   storage.get.mockResolvedValue({ value: JSON.stringify(data) });
   render(<App />);
-  await openChip();
-  fireEvent.click(await screen.findByText("Coach mode"));
+  await waitForLoaded();
+  signInAsCoach();
   await waitFor(() => expect(screen.getByRole("button", { name: "Viewing as" }).textContent).toBe("Coach"));
   await openChip();
   fireEvent.click(await screen.findByText("Team settings"));
@@ -76,12 +77,6 @@ describe("Team settings: the Club logo card", () => {
     expect(details.textContent).not.toMatch(/logo/i);
     expect(card.querySelector(".lp-crest.lp-lg").getAttribute("src")).toBe(OUR_CREST);
     expect(saveButton(card).disabled).toBe(true);
-  });
-
-  it("in team-code mode, where nobody is signed in to read a site, offers only an upload", async () => {
-    const card = await load(makeData());
-    expect(within(card).queryByRole("button", { name: "Find logos" })).toBeNull();
-    expect(within(card).getByText("Upload a picture")).toBeTruthy();
   });
 
   it("an uploaded picture is saved with its size, on its own, and every circle shows it enlarged with the ring kept", async () => {

@@ -4,14 +4,14 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // /api/suggest: the AI lineup fill. Coach-only, for the coaches an admin
 // ticked on a team with Suggest on; the model call is stubbed (global fetch)
 // so nothing is billed. The lineup engine finishes and checks the reply.
-const { auth, getData, setData, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+const { auth, getData, setData, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(),
-  teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(),
+  teamBySlug: vi.fn(),
   membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/store", () => ({ getData, setData }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/store", async () => ({ getData, setData, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
 const R = (GK, DEF, MID, FWD) => ({ ratings: { GK, DEF, MID, FWD }, note: "" });
@@ -80,7 +80,7 @@ describe("who may use Suggest", () => {
     expect(setData).not.toHaveBeenCalled(); // nothing is saved here
   });
 
-  it("refuses a coach who isn't ticked, a team with it off, a parent, team-code mode and view-as", async () => {
+  it("refuses a coach who isn't ticked, a team with it off, a parent and view-as", async () => {
     session("other@a.com");
     let { POST } = await loadRoute();
     expect((await POST(fakeRequest(body()))).status).toBe(403);
@@ -91,9 +91,6 @@ describe("who may use Suggest", () => {
     getData.mockResolvedValue(DATA());
     session("coach@a.com", "parent");
     ({ POST } = await loadRoute());
-    expect((await POST(fakeRequest(body()))).status).toBe(403);
-    teamFromCookieHeader.mockReturnValue({ slug: "a" });
-    ({ POST } = await loadRoute({ authOn: false }));
     expect((await POST(fakeRequest(body()))).status).toBe(403);
     session("coach@a.com");
     viewingAs.mockReturnValue("coach@a.com");

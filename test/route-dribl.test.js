@@ -9,15 +9,15 @@ import { READ_ONLY_MESSAGE, PICK_TEAM_MESSAGE } from "@/lib/viewer";
 // exactly as a Squadi draw is applied. The route sits on the REAL lib/viewer,
 // lib/hats, lib/competitions, lib/dribl and lib/applyDraws, over a mocked
 // store; applySync is the real one too, so what is saved is what a sync saves.
-const { auth, getData, setData, getMeta, setMeta, takeLock, dropLock, teamBySlug, teamFromCookieHeader, getTeams, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+const { auth, getData, setData, getMeta, setMeta, takeLock, dropLock, teamBySlug, getTeams, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(), getMeta: vi.fn(), setMeta: vi.fn(),
   takeLock: vi.fn(async () => true), dropLock: vi.fn(async () => {}),
-  teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(), getTeams: vi.fn(),
+  teamBySlug: vi.fn(), getTeams: vi.fn(),
   membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/store", () => ({ getData, setData, getMeta, setMeta, takeLock, dropLock }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader, getTeams }));
+vi.mock("@/lib/store", async () => ({ getData, setData, getMeta, setMeta, takeLock, dropLock, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
+vi.mock("@/lib/teams", () => ({ teamBySlug, getTeams }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
 const REQUEST = "https://mc-api.dribl.com/api/fixtures?date_range=all&season=S1&competition=C1&league=L1&club=CL1&tenant=T1&timezone=Australia%2FBrisbane";
@@ -56,7 +56,6 @@ beforeEach(() => {
   setMeta.mockResolvedValue();
   viewingAs.mockReturnValue(null);
   teamBySlug.mockImplementation((slug) => TEAM(slug));
-  teamFromCookieHeader.mockReturnValue(null);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -164,15 +163,6 @@ describe("GET /api/dribl — what this browser should fetch", () => {
     expect(getMeta).toHaveBeenLastCalledWith("b");
   });
 
-  it("legacy team-code mode: anyone holding the code may sync, as with the other writes", async () => {
-    teamFromCookieHeader.mockReturnValue(TEAM("a"));
-    const { GET } = await loadRoute({ authOn: false });
-    const res = await GET(fakeRequest({ headers: { cookie: "site_auth=code" } }));
-    expect(await res.json()).toEqual({ sources: SOURCES, due: true });
-    expect(auth).not.toHaveBeenCalled();
-    teamFromCookieHeader.mockReturnValue(null);
-    expect((await GET(fakeRequest())).status).toBe(401);
-  });
 });
 
 describe("POST /api/dribl — validation", () => {
@@ -294,15 +284,6 @@ describe("POST /api/dribl — who may post", () => {
     const res = await post(POST, draws([game(1)], "not-a-competition"));
     expect(res.status).toBe(403);
     expect(setData).not.toHaveBeenCalled();
-  });
-
-  it("legacy team-code mode: anyone holding the code may post; nobody without it", async () => {
-    teamFromCookieHeader.mockReturnValue(TEAM("a"));
-    const { POST } = await loadRoute({ authOn: false });
-    expect((await post(POST, draws(), { headers: { cookie: "site_auth=code" } })).status).toBe(200);
-    expect(setData.mock.calls[0][0]).toBe("a");
-    teamFromCookieHeader.mockReturnValue(null);
-    expect((await post(POST, draws())).status).toBe(401);
   });
 
   it("honours the team_slug cookie: one team's competition cannot be posted to another", async () => {
@@ -643,7 +624,7 @@ describe("/api/dribl — the scheduled reader", () => {
     expect(teamBySlug).not.toHaveBeenCalled();
   });
 
-  it("works the same in legacy team-code mode: the key, not the code, decides", async () => {
+  it("works the same on a site with no AUTH_SECRET: the key decides", async () => {
     const { GET, POST } = await loadRoute({ authOn: false });
     expect((await (await GET(fakeRequest({ headers: KEY }))).json()).teams).toHaveLength(2);
     expect((await post(POST, { team: "a", ...draws() }, { headers: KEY })).status).toBe(200);

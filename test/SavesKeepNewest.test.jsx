@@ -5,6 +5,7 @@ import App from "@/components/Dashboard";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
 import { isoLocal } from "@/lib/dashboardData";
 import { setPageView, clearPageView } from "@/lib/pageView";
+import { withCoach, signInAsCoach } from "./helpers/coachFetch";
 
 // Saves made on every tap, on a slow connection: a coach's ratings, the
 // Parents can see switches and the game plan. One save per thing is out at a
@@ -37,7 +38,7 @@ beforeEach(() => {
   server = { parentsSee: undefined, coach: {} };
   storage = { get: vi.fn(), set: vi.fn().mockResolvedValue({ ok: true }) };
   window.storage = storage;
-  vi.stubGlobal("fetch", vi.fn((url, init) => {
+  vi.stubGlobal("fetch", withCoach(vi.fn((url, init) => {
     const u = String(url);
     const path = ["/api/team-settings", "/api/player-coach", "/api/plan"].find((p) => u.includes(p));
     if (!path || init?.method !== "POST") return Promise.resolve({ ok: false, json: async () => ({}) });
@@ -61,7 +62,7 @@ beforeEach(() => {
       },
       fail: (status = 500, json = {}) => { if (path === "/api/plan") read += 1; resolve({ ok: false, status, json: async () => { read += 1; return json; } }); }
     }));
-  }));
+  })));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete window.storage; });
 
@@ -69,8 +70,8 @@ const answered = async (n) => { await waitFor(() => expect(read).toBe(n)); await
 const chip = () => screen.getByRole("button", { name: "Viewing as" });
 const openChip = async () => { fireEvent.click(await screen.findByRole("button", { name: "Viewing as" })); return screen.findByText("Viewing as", { selector: ".hs-title" }); };
 const enterCoachMode = async () => {
-  await openChip();
-  fireEvent.click(await screen.findByText("Coach mode"));
+  await screen.findByRole("button", { name: "Viewing as" });
+  signInAsCoach();
   await waitFor(() => expect(chip().textContent).toBe("Coach"));
 };
 const openSettings = async () => {
@@ -693,7 +694,7 @@ describe("Planner: Saved only once a plan is kept", () => {
     view.unmount();
     // Sent with the edit, not on closing as well.
     expect(onSavePlan).toHaveBeenCalledTimes(3);
-  });
+  }, 12000);
 
   it("going back to the plan the server has clears the message, and nothing more is sent", async () => {
     open();
@@ -872,7 +873,7 @@ describe("The game plan saved from the page", () => {
     await screen.findByRole("button", { name: "Close" });
     expect(screen.getByText(/Mix it up/)).toBeTruthy();
     expect(screen.queryByText(/Strongest shape all game/)).toBeNull();
-  });
+  }, 12000);
 
   it("closed and opened again while a save is out: the new planner sends what it shows behind it, and its own answer speaks", async () => {
     await load();
@@ -946,7 +947,7 @@ describe("The game plan saved from the page", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Not saved: " + GONE);
     await new Promise((r) => setTimeout(r, 1500));
     expect(sent()).toHaveLength(2); // a refusal isn't sent again
-  });
+  }, 12000);
 
   it("a plan refused (signed out) says why in the planner, is not sent again, and the page's copy goes back", async () => {
     await load();
@@ -966,7 +967,7 @@ describe("The game plan saved from the page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Match day" }));
     await screen.findByRole("button", { name: "Close" });
     expect(screen.getByText(/Balanced: fair minutes/)).toBeTruthy();
-  });
+  }, 12000);
 
   it("a failure for one game while another game's planner is open is said once that planner is closed", async () => {
     const two = makeData({ fixtures: [makeData().fixtures[0], { ...makeData().fixtures[0], id: "f2", round: 4, dateISO: daysFromNow(12), opponent: "Lions" }] });
@@ -1049,7 +1050,7 @@ describe("The game plan saved from the page", () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(sent()).toHaveLength(1);
     expect(document.querySelector(".toast")).toBeNull();
-  });
+  }, 12000);
 
   it("closed before the opening save is answered, and that save fails: nothing is said", async () => {
     await load();

@@ -6,9 +6,9 @@ import path from "path";
 // can assert exactly what gets read/written — including the one-time migration
 // from the pre-multi-team keys, which is the path that carries an existing
 // team's data over the first time TEAMS is configured.
-const { redisStore, redisTtls, fsFiles, fsTimes, redisSets, afterSet, lostAnswer } = vi.hoisted(() => ({
+const { redisStore, redisTtls, fsFiles, fsTimes, redisSets, afterSet, lostAnswer, evalCalls, afterGet } = vi.hoisted(() => ({
   redisStore: new Map(), redisTtls: new Map(), fsFiles: new Map(), fsTimes: new Map(), redisSets: [], afterSet: { run: null },
-  lostAnswer: { set: false }
+  lostAnswer: { set: false, eval: false }, evalCalls: [], afterGet: { run: null }
 }));
 
 vi.mock("@upstash/redis", () => ({
@@ -21,7 +21,12 @@ vi.mock("@upstash/redis", () => ({
   // the real client does: the SET is done, its answer lost, and the client
   // sends it again, so what comes back is the answer to the SET sent again.
   Redis: class {
-    async get(k) { return redisStore.has(k) ? redisStore.get(k) : null; }
+    // afterGet.run, when a test sets it, runs once after the next GET has read.
+    async get(k) {
+      const v = redisStore.has(k) ? redisStore.get(k) : null;
+      if (afterGet.run) { const run = afterGet.run; afterGet.run = null; await run(k); }
+      return v;
+    }
     async set(k, v, opts) {
       if (opts) redisSets.push({ k, opts });
       const answer = (opts?.nx && redisStore.has(k)) || (opts?.xx && !redisStore.has(k)) ? null : "OK";
@@ -37,7 +42,32 @@ vi.mock("@upstash/redis", () => ({
     async del(...keys) { keys.forEach((k) => { redisStore.delete(k); redisTtls.delete(k); }); }
     // The one script store.js runs (giveBackTurn): delete the key only while
     // it holds the number given. Upstash keeps the number as its digits.
+    async mget(...keys) { return keys.map((k) => (redisStore.has(k) ? redisStore.get(k) : null)); }
     async eval(script, keys, args) {
+      // store.js's writes (lib/store.js update()): what Upstash keeps from a
+      // script's string is read back parsed, as from a SET of the value.
+      const parsed = (v) => { try { return JSON.parse(v); } catch { return v; } };
+      const put = (k, v) => { redisStore.set(k, v); redisTtls.delete(k); };
+      if (script.startsWith("if redis.call('EXISTS', KEYS[3]) == 1 then return 1 end")) {
+        evalCalls.push({ keys, args });
+        if (redisStore.has(keys[2])) return 1;
+        const v = redisStore.has(keys[1]) ? String(redisStore.get(keys[1])) : "";
+        if (v !== args[0]) return 0;
+        put(keys[0], parsed(args[1])); put(keys[1], args[2]); put(keys[2], 1); redisTtls.set(keys[2], Number(args[3]));
+        // The answer lost: the client sends it again, perhaps after another write.
+        if (lostAnswer.eval) { const between = lostAnswer.eval; lostAnswer.eval = false; if (typeof between === "function") await between(); return this.eval(script, keys, args); }
+        return 1;
+      }
+      if (script.startsWith("if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end")) {
+        if (redisStore.has(keys[0])) return 0;
+        put(keys[0], parsed(args[0])); put(keys[1], args[1]); return 1;
+      }
+      if (script.startsWith("redis.call('SET', KEYS[1], ARGV[1]) redis.call('SET', KEYS[2], ARGV[2])")) {
+        put(keys[0], parsed(args[0])); put(keys[1], args[1]); return 1;
+      }
+      if (script.startsWith("redis.call('DEL', KEYS[1], KEYS[2], KEYS[3])")) {
+        keys.slice(0, 3).forEach((k) => { redisStore.delete(k); redisTtls.delete(k); }); put(keys[3], args[0]); return 1;
+      }
       if (!/^if redis\.call\('GET', KEYS\[1\]\) == ARGV\[1\] then return redis\.call\('DEL', KEYS\[1\]\) end return 0$/.test(script)) throw new Error("unknown script");
       const [k] = keys;
       if (!redisStore.has(k) || String(redisStore.get(k)) !== args[0]) return 0;
@@ -112,6 +142,9 @@ beforeEach(() => {
   redisSets.length = 0;
   afterSet.run = null;
   lostAnswer.set = false;
+  lostAnswer.eval = false;
+  evalCalls.length = 0;
+  afterGet.run = null;
 });
 afterEach(() => {
   for (const k of KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; }
@@ -189,6 +222,126 @@ describe("store — Redis backend", () => {
     envFirstTeam("a");
     const owner = await loadStore();
     expect(await owner.getMeta("a")).toEqual({ lastSyncAt: 123 });
+  });
+
+  it("updateData makes a change over the document as stored and gives back what the change gave", async () => {
+    const { setData, getData, updateData } = await loadStore();
+    await setData("a", { n: 1, keep: true });
+    const out = await updateData("a", (doc) => ({ write: { ...doc, n: doc.n + 1 }, said: "ok" }));
+    expect(out).toEqual({ write: { n: 2, keep: true }, said: "ok" });
+    expect(await getData("a")).toEqual({ n: 2, keep: true });
+  });
+
+  it("updateData with no write stores nothing", async () => {
+    const { setData, getData, updateData } = await loadStore();
+    await setData("a", { n: 1 });
+    expect(await updateData("a", () => ({ refused: true }))).toEqual({ refused: true });
+    expect(await getData("a")).toEqual({ n: 1 });
+  });
+
+  it("updateData gives a team with no document null", async () => {
+    const { getData, updateData } = await loadStore();
+    await updateData("a", (doc) => ({ write: { was: doc } }));
+    expect(await getData("a")).toEqual({ was: null });
+  });
+
+  it("two changes at the same moment are both kept: the one written over makes its change again over the other's", async () => {
+    const { setData, getData, updateData } = await loadStore();
+    await setData("a", { replies: {} });
+    // Both read before either writes.
+    let readA, readB;
+    const bothRead = new Promise((r) => { let n = 0; readA = readB = () => { if (++n === 2) r(); }; });
+    const a = updateData("a", async (doc) => { readA(); await bothRead; return { write: { ...doc, replies: { ...doc.replies, sam: "yes" } } }; });
+    const b = updateData("a", async (doc) => { readB(); await bothRead; return { write: { ...doc, replies: { ...doc.replies, alex: "no" } } }; });
+    await Promise.all([a, b]);
+    expect(await getData("a")).toEqual({ replies: { sam: "yes", alex: "no" } });
+  });
+
+  it("a plain write between a change's read and its write makes the change again over it", async () => {
+    const { setData, getData, updateData } = await loadStore();
+    await setData("a", { n: 1, x: 0 });
+    let runs = 0;
+    await updateData("a", async (doc) => {
+      runs += 1;
+      if (runs === 1) await setData("a", { n: 1, x: 5 }); // lands after this read
+      return { write: { ...doc, n: doc.n + 1 } };
+    });
+    expect(runs).toBe(2);
+    expect(await getData("a")).toEqual({ n: 2, x: 5 });
+  });
+
+  it("a write whose answer is lost and is sent again is taken as written, not made a second time", async () => {
+    const { setData, getData, updateData } = await loadStore();
+    await setData("a", { rules: ["r1"] });
+    let runs = 0;
+    lostAnswer.eval = true;
+    await updateData("a", (doc) => { runs += 1; return { write: { rules: [...doc.rules, "r2"] } }; });
+    expect(runs).toBe(1);
+    expect(await getData("a")).toEqual({ rules: ["r1", "r2"] });
+  });
+
+  it("a write whose answer is lost, sent again after another write has landed, is still taken as written", async () => {
+    const { setData, getData, updateData } = await loadStore();
+    await setData("a", { rules: ["r1"], x: 0 });
+    let runs = 0;
+    lostAnswer.eval = () => setData("a", { ...redisStore.get("team:a:data"), x: 1 });
+    const out = await updateData("a", (doc) => { runs += 1; return { write: { ...doc, rules: [...doc.rules, "r2"] }, added: true }; });
+    expect(runs).toBe(1);
+    expect(out.added).toBe(true);
+    expect(await getData("a")).toEqual({ rules: ["r1", "r2"], x: 1 });
+  });
+
+  it("the legacy document is carried over only while the team has none: never over a change made to it", async () => {
+    envFirstTeam("kangaroos-white");
+    redisStore.set("team:data", { legacy: true });
+    const { getData, updateData } = await loadStore();
+    // A plain read finds no document; before it carries the legacy one over,
+    // a change carries it over and is written.
+    afterGet.run = async () => { await updateData("kangaroos-white", (doc) => ({ write: { ...doc, changed: true } })); };
+    expect(await getData("kangaroos-white")).toEqual({ legacy: true, changed: true });
+    expect(redisStore.get("team:kangaroos-white:data")).toEqual({ legacy: true, changed: true });
+  });
+
+  it("a change read before a team is wiped is not written back afterwards", async () => {
+    const { setData, getData, updateData, deleteData } = await loadStore();
+    await setData("a", { n: 1 });
+    let runs = 0;
+    await updateData("a", async (doc) => {
+      runs += 1;
+      if (runs === 1) await deleteData("a");
+      return doc ? { write: { ...doc, n: 2 } } : { gone: true };
+    });
+    expect(runs).toBe(2);
+    expect(await getData("a")).toBeNull();
+  });
+
+  it("a document that never stops changing: updateData gives up rather than write over it", async () => {
+    const { setData, getData, updateData, UPDATE_TRIES } = await loadStore();
+    await setData("a", { n: 0 });
+    let runs = 0;
+    await expect(updateData("a", async (doc) => {
+      runs += 1;
+      await setData("a", { n: 100 + runs });
+      return { write: { n: -1 } };
+    })).rejects.toThrow(/store busy/);
+    expect(runs).toBe(UPDATE_TRIES);
+    expect(await getData("a")).toEqual({ n: 100 + UPDATE_TRIES });
+  });
+
+  it("updateData carries the pre-multi-team document over for the legacy owner before changing it", async () => {
+    envFirstTeam("kangaroos-white");
+    redisStore.set("team:data", { legacy: true });
+    const { getData, updateData } = await loadStore();
+    await updateData("kangaroos-white", (doc) => ({ write: { ...doc, more: 1 } }));
+    expect(await getData("kangaroos-white")).toEqual({ legacy: true, more: 1 });
+  });
+
+  it("updateStoredTeams adds to the list as stored: two teams made at once are both kept", async () => {
+    const { getStoredTeams, updateStoredTeams } = await loadStore();
+    let go;
+    const both = new Promise((r) => { let n = 0; go = () => { if (++n === 2) r(); }; });
+    await Promise.all(["t1", "t2"].map((slug) => updateStoredTeams(async (list) => { go(); await both; return { write: [...list, { slug }] }; })));
+    expect((await getStoredTeams()).map((t) => t.slug).sort()).toEqual(["t1", "t2"]);
   });
 
   it("deleteData wipes one team's data and meta and nothing else", async () => {
@@ -299,6 +452,16 @@ describe("store — file backend (dev, no Upstash)", () => {
     await setData("a", { x: 1 });
     expect(JSON.parse(fsFiles.get(dataFile("a")))).toEqual({ x: 1 });
     expect(await getData("a")).toEqual({ x: 1 });
+  });
+
+  it("updateData: changes to one file go one at a time, each over the last", async () => {
+    const { setData, getData, updateData } = await loadStore();
+    await setData("a", { replies: {} });
+    await Promise.all(["sam", "alex", "milo"].map((kid) => updateData("a", async (doc) => {
+      await new Promise((r) => setTimeout(r, 1));
+      return { write: { ...doc, replies: { ...doc.replies, [kid]: "yes" } } };
+    })));
+    expect(Object.keys((await getData("a")).replies).sort()).toEqual(["alex", "milo", "sam"]);
   });
 
   it("falls back to the legacy .data/team.json only for the legacy owner", async () => {
@@ -681,5 +844,51 @@ describe("what AI assistants did", () => {
     expect(JSON.parse(fsFiles.get(p)).map((e) => e.event)).toEqual(["tool_3", "tool_2"]);
     await store.deleteData("u10");
     expect(fsFiles.has(p)).toBe(true);
+  });
+});
+
+describe("store — the session plan library", () => {
+  const plan = { format: "footballmgr-session-plan", version: 1, title: "Cycle 1 · Week 1" };
+  const page = { type: "image/jpeg", w: 1600, h: 900, data: "/9j/AAAA" };
+  const planFile = (id) => path.join(process.cwd(), ".data", `club.plan.${id}.json`);
+  const pageFile = (id, n) => path.join(process.cwd(), ".data", `club.plan.${id}.page.${n}.json`);
+
+  it("redis: the list, a plan and each page have a key of their own", async () => {
+    useRedis();
+    const s = await loadStore();
+    expect(await s.getPlanIndex()).toEqual([]);
+    expect(await s.getPlanDoc("p1")).toBeNull();
+    expect(await s.getPlanPage("p1", 1)).toBeNull();
+    await s.setPlanIndex([{ id: "p1" }]);
+    await s.setPlanDoc("p1", plan);
+    await s.setPlanPage("p1", 1, page);
+    await s.setPlanPage("p1", 2, { ...page, data: "/9j/BBBB" });
+    expect(redisStore.get("club:plans")).toEqual([{ id: "p1" }]);
+    expect(redisStore.get("club:plan:p1")).toEqual(plan);
+    expect(redisStore.get("club:plan:p1:page:2").data).toBe("/9j/BBBB");
+    expect(await s.getPlanIndex()).toEqual([{ id: "p1" }]);
+    expect(await s.getPlanDoc("p1")).toEqual(plan);
+    expect(await s.getPlanPage("p1", 1)).toEqual(page);
+    await s.deletePlanDoc("p1", 2);
+    expect([...redisStore.keys()]).toEqual(["club:plans"]);
+  });
+
+  it("file backend: the same three, as files under .data", async () => {
+    const s = await loadStore();
+    expect(await s.getPlanIndex()).toEqual([]);
+    await s.setPlanIndex([{ id: "p1" }]);
+    await s.setPlanDoc("p1", plan);
+    await s.setPlanPage("p1", 1, page);
+    expect(fsFiles.has(path.join(process.cwd(), ".data", "club.plans.json"))).toBe(true);
+    expect(fsFiles.has(planFile("p1"))).toBe(true);
+    expect(fsFiles.has(pageFile("p1", 1))).toBe(true);
+    expect(await s.getPlanIndex()).toEqual([{ id: "p1" }]);
+    expect(await s.getPlanDoc("p1")).toEqual(plan);
+    expect(await s.getPlanPage("p1", 1)).toEqual(page);
+    // Deleting takes the plan and its pages, and copes with a page that never arrived.
+    await s.deletePlanDoc("p1", 3);
+    expect(fsFiles.has(planFile("p1"))).toBe(false);
+    expect(fsFiles.has(pageFile("p1", 1))).toBe(false);
+    expect(await s.getPlanDoc("p1")).toBeNull();
   });
 });

@@ -18,6 +18,7 @@ import { ChevronRight, Eye, Trophy } from "lucide-react";
 import TeamWizard from "@/components/TeamWizard";
 import PeopleDirectory from "@/components/PeopleDirectory";
 import ClubLogos from "@/components/ClubLogos";
+import ClubPlans from "@/components/ClubPlans";
 import AskLog from "@/components/AskLog";
 import RoleMatrix from "@/components/RoleMatrix";
 import { AdminPage } from "@/components/AdminShell";
@@ -28,7 +29,7 @@ const ROLE_TONES = { coach: " ok", parent: " info", viewer: " warn", blocked: " 
 
 // The super admin's sections. The one showing is kept in the address
 // (?section=people) so a reload, or coming back from a team, lands on it again.
-const SECTIONS = [["teams", "Teams"], ["people", "People"], ["logos", "Logos"], ["questions", "Questions"], ["access", "Access"]];
+const SECTIONS = [["teams", "Teams"], ["people", "People"], ["logos", "Logos"], ["plans", "Session plans"], ["questions", "Questions"], ["access", "Access"]];
 const sectionInAddress = () => {
   try {
     const wanted = new URLSearchParams(window.location.search).get("section");
@@ -120,6 +121,9 @@ export default function AccessManager({ adminEmail, scope = "super" }) {
       {showing("people") && <PeopleDirectory onChanged={load} />}
 
       {showing("logos") && <ClubLogos />}
+
+      {/* Session plans: a club admin has no sections, so theirs sit under the teams. */}
+      {(superAdmin ? section === "plans" : true) && <ClubPlans />}
 
       {showing("questions") && <AskLog />}
 

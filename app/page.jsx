@@ -8,8 +8,6 @@ import { viewOn } from "@/lib/openedView";
 import { isMainSite, hostFrom } from "@/lib/siteIdentity";
 import { OVERVIEW, metadataForPage } from "@/lib/publicSite";
 
-const AUTH_ON = !!process.env.AUTH_SECRET;
-
 // On FootballMGR's own address "/" is the public site's overview, with its own
 // title, description and share card. A team's "/" keeps the site's (app/layout.jsx).
 export async function generateMetadata() {
@@ -24,15 +22,7 @@ export default async function Page() {
   const host = hostFrom(await headers());
   if (isMainSite(host)) return <SitePage page={OVERVIEW} host={host} />;
 
-  // Legacy team-code mode: middleware already gated entry; just show the
-  // dashboard, for the team whose code was entered (its view, below).
-  if (!AUTH_ON) {
-    const { teamFromCookieHeader } = await import("@/lib/teams");
-    const team = await teamFromCookieHeader((await headers()).get("cookie"));
-    return <DashboardHost {...(team ? { view: { team: team.slug } } : {})} />;
-  }
-
-  // Auth mode: resolve the signed-in email to their team(s).
+  // Resolve the signed-in email to their team(s).
   const { auth } = await import("@/auth");
   const { membershipsForEmail, isAdminEmail, isClubAdminEmail } = await import("@/lib/directory");
 

@@ -628,3 +628,58 @@ describe("redactForViewer — the live game (score and match log)", () => {
     expect(byId(out, "f-today").plan.matchLog).toHaveLength(4);
   });
 });
+
+describe("redactForViewer — the session plan on a training", () => {
+  const data = () => ({
+    team: { name: "A" }, players: [], fixtures: [], planFocus: { "2027-01-11": "Dribbling" },
+    sessions: [
+      { id: "t1", title: "Training", kind: "training", availability: { "2027-01-12": { p1: { status: "in" } } }, plans: { "2027-01-12": { plan: "pabc", session: 1 } } },
+      { id: "t2", title: "Photo day", kind: "event" }
+    ]
+  });
+
+  it("a parent's or viewer's copy has no plans on any session, and keeps the rest", () => {
+    for (const role of NON_COACH) {
+      const src = data();
+      const out = redactForViewer(src, { role, todayISO: TODAY });
+      expect(out.sessions.some((s) => "plans" in s)).toBe(false);
+      expect("planFocus" in out).toBe(false); // nor the focus the coach chose for a week
+      expect(out.sessions[0]).toEqual({ id: "t1", title: "Training", kind: "training", availability: { "2027-01-12": { p1: { status: "in" } } } });
+      expect(out.sessions[1]).toBe(src.sessions[1]);
+      // Nothing is taken out of the document itself.
+      expect(src.sessions[0].plans).toEqual({ "2027-01-12": { plan: "pabc", session: 1 } });
+    }
+  });
+
+  it("a coach's copy has them", () => {
+    const src = data();
+    expect(redactForViewer(src, { role: "coach", todayISO: TODAY }).sessions[0].plans).toEqual({ "2027-01-12": { plan: "pabc", session: 1 } });
+  });
+});
+
+describe("redactForViewer — the Unity Cup", () => {
+  const UNITY = { days: [{ id: "u20270112-abcde", dateISO: "2027-01-12", rounds: [{ games: [{ a: ["p1"], b: ["p2"] }] }], results: { "0_0": "A" } }] };
+  const data = () => ({ team: { name: "A" }, players: [{ id: "p1", name: "Sam" }, { id: "p2", name: "Ali" }], fixtures: [], sessions: [], unity: UNITY });
+
+  it("a parent's or viewer's copy has no games, results or leaderboard; a coach's has them", () => {
+    for (const role of NON_COACH) {
+      const src = data();
+      expect("unity" in redactForViewer(src, { role, playerIds: ["p1"], todayISO: TODAY })).toBe(false);
+      expect(src.unity).toEqual(UNITY);
+    }
+    expect(redactForViewer(data(), { role: "coach", todayISO: TODAY }).unity).toEqual(UNITY);
+  });
+
+  it("with the coach's switch on (and the trophy on for the team) they get the games, without the set pairings", () => {
+    const wishes = [{ who: "p1", with: ["p2"], not: [] }];
+    const seen = (team) => ({ ...data(), team: { name: "A", ...team }, unity: { days: [{ ...UNITY.days[0], wishes }] } });
+    for (const role of NON_COACH) {
+      const src = seen({ features: { unityTrophy: true }, parentsSee: { unityTrophy: true } });
+      expect(redactForViewer(src, { role, playerIds: ["p1"], todayISO: TODAY }).unity).toEqual(UNITY);
+      expect(src.unity.days[0].wishes).toEqual(wishes);
+      // The parents' switch alone is not enough: the team has to use the trophy.
+      expect("unity" in redactForViewer(seen({ parentsSee: { unityTrophy: true } }), { role, todayISO: TODAY })).toBe(false);
+      expect("unity" in redactForViewer(seen({ features: { unityTrophy: true } }), { role, todayISO: TODAY })).toBe(false);
+    }
+  });
+});

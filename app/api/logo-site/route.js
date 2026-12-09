@@ -6,8 +6,6 @@ import { readClubSite, readLogoImage } from "@/lib/clubSite";
 
 export const dynamic = "force-dynamic";
 
-const AUTH_ON = !!process.env.AUTH_SECRET;
-
 // The team's own logo from its club's website, for the coach's Club logo card
 // in Team settings and the team form in Club admin:
 //
@@ -23,7 +21,7 @@ const AUTH_ON = !!process.env.AUTH_SECRET;
 //
 // Who may: a signed-in super admin or club admin, or a coach of the team the
 // request is made from (its team_slug cookie). Not while viewing as someone
-// else, and not in team-code mode, where nobody is signed in. Each sign-in
+// else. Each sign-in
 // gets READS_PER_WINDOW reads in WINDOW_MS, so the server can't be made to
 // read site after site.
 export const READS_PER_WINDOW = 30;
@@ -40,7 +38,6 @@ function spend(email, now = Date.now()) {
 }
 
 async function gate(req) {
-  if (!AUTH_ON) return { error: "Reading a club's website needs account login.", status: 400 };
   const session = await auth();
   const email = session?.user?.email;
   if (!email) return { error: "unauthorized", status: 401 };

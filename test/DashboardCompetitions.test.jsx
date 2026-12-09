@@ -27,7 +27,7 @@ let storage;
 beforeEach(() => {
   storage = { get: vi.fn(), set: vi.fn().mockResolvedValue({ ok: true }) };
   window.storage = storage;
-  // /api/me and the other endpoints do not exist under test: legacy (team-code) view.
+  // /api/me and the other endpoints do not exist under test: nobody is signed in.
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) }));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete window.storage; });

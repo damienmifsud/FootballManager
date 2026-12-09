@@ -12,8 +12,8 @@ services:
     buildCommand: npm install && npm run build
     startCommand: npm start
     envVars:
-      - key: SITE_PASSWORD
-        sync: false
+      - key: AUTH_SECRET
+        generateValue: true
       - key: CALENDAR_KEY
         sync: false
       - key: CRON_SECRET

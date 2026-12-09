@@ -5,6 +5,7 @@ import App from "@/components/Dashboard";
 import { isoLocal, fmtDate } from "@/lib/dashboardData";
 import { teamRules, sanitizeRules, applyRuleChanges, DEFAULT_RULES, sanitizeMatchFormat, formationFits } from "@/lib/teamSetup";
 import { signOut } from "next-auth/react";
+import { withCoach, signInAs, signInAsCoach, parentOf } from "./helpers/coachFetch";
 
 // The Viewing-as sheet's Sign out calls Auth.js's signOut; under test it just records the call.
 vi.mock("next-auth/react", () => ({ signOut: vi.fn().mockResolvedValue(undefined) }));
@@ -19,7 +20,7 @@ vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new 
 afterAll(() => { vi.useRealTimers(); });
 
 // Component-level tests for the Dashboard App: data loading via window.storage,
-// the sample-data fallback, tab navigation, and the coach-mode PIN gate. These
+// the sample-data fallback, tab navigation, and who gets coach mode. These
 // render the real component in jsdom, so they exercise the wiring the pure-helper
 // unit tests can't.
 
@@ -43,7 +44,7 @@ beforeEach(() => {
   storage = { get: vi.fn(), set: vi.fn().mockResolvedValue({ ok: true }) };
   window.storage = storage;
   // AddToCalendarCard / AskTab fetch endpoints that don't exist under test.
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) }));
+  vi.stubGlobal("fetch", withCoach(vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) })));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete window.storage; });
 
@@ -55,10 +56,11 @@ const expectChip = (label) => waitFor(() => expect(chip().textContent).toBe(labe
 // Tap the chip; resolves once the Viewing-as sheet is up.
 const openChip = async () => { fireEvent.click(await waitForLoaded()); return screen.findByText("Viewing as", { selector: ".hs-title" }); };
 const closeSheet = () => fireEvent.click(document.querySelector(".ov"));
-// Legacy (team-code) mode: coach mode is entered from the Viewing-as sheet.
+// A signed-in coach (test/helpers/coachFetch.js): the chip says so once
+// /api/me has answered.
 const enterCoachMode = async () => {
-  await openChip();
-  fireEvent.click(await screen.findByText("Coach mode"));
+  await waitForLoaded();
+  signInAsCoach();
   await expectChip("Coach");
 };
 // Settings is a pushed sub-screen, reached only from the sheet (coach only).
@@ -144,40 +146,33 @@ describe("App — tab navigation", () => {
   });
 });
 
-describe("App — coach-mode PIN gate", () => {
-  it("enters coach mode from the sheet when no PIN is set; the sheet then offers Team settings and Leave coach mode", async () => {
+describe("App — coach mode comes from the sign-in alone", () => {
+  it("a signed-in coach gets the chip and Team settings; there is no coach mode to switch on or leave", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team: { name: "Test FC", division: "Div 1", ageGroup: "U8", coachPin: "1234" } })) });
+    render(<App />);
+    await enterCoachMode();
+    await openChip();
+    expect(screen.getByText("Team settings")).toBeTruthy();
+    expect(screen.queryByText("Coach mode")).toBeNull();
+    expect(screen.queryByText("Leave coach mode")).toBeNull();
+    expect(screen.queryByText("Sign in to respond")).toBeNull();
+    // A PIN an older team still holds is asked of nobody.
+    expect(screen.queryByText("Coach PIN")).toBeNull();
+  });
+
+  it("when /api/me can't be read nobody is a coach: no coach mode, no way to say who is replying, and Sign out still works", async () => {
+    fetch.mockImplementation((url) => (String(url).includes("/api/me") ? Promise.reject(new Error("down")) : Promise.resolve({ ok: false, json: async () => ({}) })));
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team: { name: "Test FC", division: "Div 1", ageGroup: "U8", coachPin: "" } })) });
     render(<App />);
     await expectChip("Parent");
     await openChip();
-    // The sheet's rows wait for /api/me's answer.
-    await screen.findByText("Sign in to respond");
-    expect(screen.getByText("Coach mode, and who replies from this device.")).toBeTruthy();
-    expect(screen.queryByText("Team settings")).toBeNull(); // coach-only row hidden in the parent view
-    expect(document.querySelectorAll(".hs-label").length).toBe(0); // no "This team" / "You" sections without their rows
-    expect(screen.getByText("Sign in to respond")).toBeTruthy();
-    fireEvent.click(screen.getByText("Coach mode"));
-    // Now in coach mode: the chip reads Coach and the sheet has closed.
-    await expectChip("Coach");
-    expect(document.querySelector(".ov")).toBeNull();
-    await openChip();
-    expect(screen.getByText("Team settings")).toBeTruthy();
-    expect(screen.getByText("Leave coach mode")).toBeTruthy();
+    expect(screen.queryByText("Coach mode")).toBeNull();
     expect(screen.queryByText("Sign in to respond")).toBeNull();
-    fireEvent.click(screen.getByText("Leave coach mode"));
-    await expectChip("Parent");
-  });
-
-  it("does NOT enter coach mode when a PIN is set: Coach mode opens the PIN sheet and a wrong PIN is refused", async () => {
-    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team: { name: "Test FC", division: "Div 1", ageGroup: "U8", coachPin: "1234" } })) });
-    render(<App />);
-    await openChip();
-    fireEvent.click(await screen.findByText("Coach mode"));
-    expect(await screen.findByText("Coach PIN")).toBeTruthy();
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "0000" } });
-    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
-    expect(await screen.findByText("Incorrect PIN.")).toBeTruthy();
-    expect(chip().textContent).toBe("Parent");
+    expect(screen.queryByText("Team settings")).toBeNull();
+    expect(document.querySelector(".disc")).toBeNull(); // no hat rows without an account
+    expect(document.querySelectorAll(".hs-label").length).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: /Sign out/ }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/logout", { method: "POST" }));
   });
 });
 
@@ -457,34 +452,6 @@ describe("App — account-mode roles (/api/me)", () => {
     clearCookies();
   });
 
-  it("legacy mode (no account): the sheet offers Coach mode, 'Sign in to respond' and Sign out; no hats, no selects", async () => {
-    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
-    render(<App />);
-    await expectChip("Parent");
-    await openChip();
-    const signin = await screen.findByText("Sign in to respond");
-    expect(signin.closest(".hs-row")).toBeTruthy();
-    expect(screen.getByText("Coach mode")).toBeTruthy();
-    expect(document.querySelector(".disc")).toBeNull(); // no hat rows without an account
-    expect(document.querySelector(".whoami")).toBeNull();
-    expect(screen.queryByRole("combobox")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Sign out/ }));
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/logout", { method: "POST" }));
-    expect(document.querySelector(".head").textContent).not.toContain("Club admin");
-  });
-
-  it("legacy mode: 'Sign in to respond' opens the who's-responding sheet, and the row then names the child", async () => {
-    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
-    render(<App />);
-    await openChip();
-    fireEvent.click(await screen.findByText("Sign in to respond"));
-    expect(await screen.findByText("Who's responding?")).toBeTruthy();
-    fireEvent.click(screen.getByText("Sam Smith"));
-    await waitFor(() => expect(document.querySelector(".ov")).toBeNull());
-    await openChip();
-    expect(screen.getByText("Responding as Sam Smith")).toBeTruthy();
-  });
-
   it("a coach-parent wearing the parent hat gets the parent experience: no coach mode, In/Out for both of their kids only", async () => {
     meFetch(account({ email: "both@a.com", role: "parent", hats: [coachHat, parentHat(["p1", "p2"], ["Sam Smith", "Alex Smith"])], canSwitch: true }));
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ players: threeKids })) });
@@ -583,7 +550,7 @@ describe("App — account-mode roles (/api/me)", () => {
     expect(screen.queryByText(/Read only while viewing as/)).toBeNull();
   });
 
-  it("hides the Coach PIN field and the PIN advice in Settings in account mode", async () => {
+  it("has no Coach PIN field or PIN advice in Settings", async () => {
     meFetch(account({ email: "coach@a.com" }));
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
@@ -592,6 +559,48 @@ describe("App — account-mode roles (/api/me)", () => {
     expect(screen.queryByText("Coach PIN (guards editing)")).toBeNull();
     expect(screen.getByText(/Sign-in decides who can edit/)).toBeTruthy();
     expect(screen.queryByText(/set a PIN above/)).toBeNull();
+  });
+
+  // AI assistants (/connect): a row under "You" while they're on for this
+  // site, and a notice when an assistant has asked for a change only the
+  // person can approve. /api/mcp-approvals answers 404 while they're off.
+  const aiFetch = (me, waiting) => {
+    fetch.mockImplementation((url) => {
+      if (String(url).includes("/api/me")) return Promise.resolve({ ok: true, json: async () => me });
+      if (String(url).includes("/api/mcp-approvals")) return Promise.resolve(waiting === null ? { ok: false, json: async () => ({}) } : { ok: true, json: async () => ({ waiting }) });
+      return Promise.resolve({ ok: false, json: async () => ({}) });
+    });
+  };
+  it("AI assistants on, nothing waiting: a row to /connect, no notice", async () => {
+    aiFetch(account({ email: "coach@a.com" }), 0);
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await expectChip("Coach");
+    await openChip();
+    await waitFor(() => expect(sheetRows()).toEqual(["Coach", "Team settings", "AI assistant"]));
+    expect(sheetLabels()).toEqual(["This team", "You"]);
+    expect(hatRow("AI assistant").getAttribute("href")).toBe("/connect");
+    expect(rowSub("AI assistant")).toBe("Connect Claude, ChatGPT or another assistant");
+    expect(screen.queryByText(/Your AI assistant asked/)).toBeNull();
+  });
+  it("a change waiting: a notice with Review, and the row says so", async () => {
+    aiFetch(account({ email: "mum@a.com", role: "parent", hats: [parentHat(["p1"], ["Sam Smith"])] }), 2);
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    const notice = await screen.findByText("Your AI assistant asked to make 2 changes. Nothing happens unless you approve.");
+    expect(notice.closest(".banner").querySelector("a").getAttribute("href")).toBe("/connect#approve");
+    await openChip();
+    expect(hatRow("AI assistant").getAttribute("href")).toBe("/connect#approve");
+    expect(rowSub("AI assistant")).toBe("2 changes are waiting for your approval");
+  });
+  it("AI assistants off: neither", async () => {
+    aiFetch(account({ email: "coach@a.com" }), null);
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await expectChip("Coach");
+    await openChip();
+    expect(sheetRows()).toEqual(["Coach", "Team settings"]);
+    expect(screen.queryByText(/Your AI assistant asked/)).toBeNull();
   });
 });
 
@@ -610,6 +619,27 @@ describe("App — failed saves are undone", () => {
     expect(toast.className).toBe("toast");
     expect(toast.textContent).toMatch(/Couldn't save — your change was undone\. quota/);
     await waitFor(() => expect(container.querySelectorAll(".mrow")).toHaveLength(1));
+  });
+
+  // lib/saveGuard.js: another page (or an AI assistant) saved the team since
+  // this one loaded, so its save was refused. The page loads the team again,
+  // showing what was saved meanwhile, and says to make the change again.
+  it("a save refused as out of date loads the team again and says so", async () => {
+    const loaded = makeData();
+    const meanwhile = makeData();
+    meanwhile.fixtures = [...meanwhile.fixtures, { ...meanwhile.fixtures[0], id: "added-elsewhere", round: 99, opponent: "Added Elsewhere FC" }];
+    storage.get.mockResolvedValueOnce({ value: JSON.stringify(loaded) }).mockResolvedValue({ value: JSON.stringify(meanwhile) });
+    storage.set.mockRejectedValue(Object.assign(new Error("Someone else changed this team since this page was opened."), { stale: true }));
+    const { container } = render(<App />);
+    await enterCoachMode();
+    fireEvent.click(screen.getByText("Results"));
+    await screen.findByText("Add fixture");
+    fireEvent.click(screen.getByText("Add fixture"));
+    fireEvent.click(await screen.findByRole("button", { name: "Save fixture" }));
+    const toast = await screen.findByRole("status");
+    expect(toast.textContent).toBe("Someone else changed this team since this page was opened.");
+    await waitFor(() => expect(container.querySelectorAll(".mrow")).toHaveLength(2));
+    expect(container.textContent).toContain("Added Elsewhere FC");
   });
 });
 
@@ -969,6 +999,7 @@ describe("Match day card (D2)", () => {
       storage.get.mockResolvedValue({ value: JSON.stringify(doc), ...(team ? { team } : {}) });
       const { container } = render(<App />);
       await waitForLoaded();
+      signInAs(parentOf([], [])); // a parent: only a signed-in one follows the game
       fireEvent.click(screen.getByText("Results"));
       fireEvent.click(container.querySelector(".mrow"));
       fireEvent.click(await screen.findByText("Live lineup"));
@@ -1063,6 +1094,7 @@ describe("Match day card (D2)", () => {
       serve(doc, { us: 2, them: 1 });
       const { container } = render(<App />);
       await waitForLoaded();
+      signInAs(parentOf([], []));
       fireEvent.click(screen.getByText("Results"));
       fireEvent.click(container.querySelector(".mrow"));
       expect(dataCalls()).toBe(0); // nothing while the live lineup is closed
@@ -2778,18 +2810,13 @@ describe("S1 shell — header, nav, back stack, toast", () => {
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });
 
-  it("Team settings from the sheet pushes Settings titled with the team name; leaving coach mode drops it", async () => {
+  it("Team settings from the sheet pushes Settings titled with the team name", async () => {
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
     await enterCoachMode();
     await openSettings();
     expect(headerTitle()).toBe("Team settings");
     expect(headerKicker()).toBe("Test FC");
-    await openChip();
-    fireEvent.click(screen.getByText("Leave coach mode"));
-    await expectChip("Parent");
-    expect(headerTitle()).toBe("Test FC");
-    expect(screen.queryByText("Team details")).toBeNull();
   });
 
   it("the nav slides away while the Ask input has focus and returns on blur", async () => {
@@ -2968,7 +2995,7 @@ describe("S2 Home — Direction C cards", () => {
   it("a coach sees the counts pills and Who's in ›; the week row carries the tally", async () => {
     await load(makeData({ players: kids, fixtures: [game({ dateISO: daysFromNow(5), availability: { p1: { status: "in" }, p2: { status: "out" } } })] }));
     await enterCoachMode();
-    expect(screen.getByText("1 in")).toBeTruthy();
+    expect(await screen.findByText("1 in")).toBeTruthy();
     expect(screen.getByText("1 out")).toBeTruthy();
     expect(screen.getByText("1 no reply")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reply" })).toBeNull();
@@ -3304,14 +3331,6 @@ describe("S3 Results + Match detail", () => {
     expect(screen.getByText("Milo Park").closest(".av-row").querySelector(".st-pill").textContent).toBe("Sick");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await waitFor(() => expect(headerTitle()).toBe("Round 7"));
-  });
-
-  it("a legacy guest gets 'Sign in to respond' on Match detail, which opens the who's-responding sheet", async () => {
-    await load(makeData({ players: kids, fixtures: [game()] }));
-    toResults();
-    fireEvent.click(rows()[0]);
-    fireEvent.click(await screen.findByText("Sign in to respond"));
-    expect(await screen.findByText("Who's responding?")).toBeTruthy();
   });
 
   it("coach: Edit opens the fixture editor; Delete fixture removes it and pops back to Results", async () => {
@@ -3682,6 +3701,13 @@ describe("S5 Squad + Player — Direction C", () => {
   });
 
   it("empty squad: 'No players yet.' and, for the coach, the Add player / Import player list footer that opens the editor and the import sheet", async () => {
+    // Parents get no footer.
+    await load(makeData({ team: team(), players: kids }));
+    nav("Squad");
+    await screen.findByText("Players", { selector: ".label" });
+    expect(document.querySelector(".pr-foot")).toBeNull();
+    expect(screen.queryByText("Add player")).toBeNull();
+    cleanup();
     await load(makeData({ team: team(), players: [] }));
     await enterCoachMode();
     nav("Squad");
@@ -3694,13 +3720,6 @@ describe("S5 Squad + Player — Direction C", () => {
     fireEvent.click(within(foot).getByText("Import player list"));
     expect(await screen.findByText("Import player list", { selector: ".sheet h2" })).toBeTruthy();
     closeSheet();
-    // Parents get no footer.
-    cleanup();
-    await load(makeData({ team: team(), players: kids }));
-    nav("Squad");
-    await screen.findByText("Players", { selector: ".label" });
-    expect(document.querySelector(".pr-foot")).toBeNull();
-    expect(screen.queryByText("Add player")).toBeNull();
   });
 
   it("coach: a reply pill on every row and the '{Weekday} replies' meta; tapping the pill opens the reply sheet without leaving Squad, and In lands on the pill", async () => {
@@ -4100,7 +4119,7 @@ describe("Players' last names and the import sheet", () => {
     expect(document.querySelector(".ph-name").textContent).toBe("Ana van Dyk");
   });
 
-  it("and so does a team-code device outside coach mode, and a view-only account", async () => {
+  it("and so does a page before its sign-in is known, and a view-only account", async () => {
     await load(makeData({ team: team(), players: kids }));
     await expectChip("Parent");
     await openSquad();
@@ -4415,24 +4434,6 @@ describe("S6 Availability — Direction C", () => {
     expect(screen.queryByText("Sign in to respond")).toBeNull();
   });
 
-  it("a legacy guest gets 'Sign in to respond' instead of a footnote; once signed in as a family the child's row becomes theirs", async () => {
-    await load(makeData({ players: kids, fixtures: [game()] }));
-    await openWhosIn();
-    expect(document.querySelector(".wi-foot")).toBeNull();
-    expect(document.querySelectorAll(".st-pill")).toHaveLength(3);
-    const signin = screen.getByText("Sign in to respond");
-    expect(signin.className).toBe("btn");
-    fireEvent.click(signin);
-    expect(await screen.findByText("Who's responding?")).toBeTruthy();
-    fireEvent.click(within(document.querySelector(".sheet")).getByText("Sam Smith"));
-    await waitFor(() => expect(document.querySelector(".sheet")).toBeNull());
-    expect(rowOf("Sam Smith").className).toBe("av-row mine");
-    expect(within(rowOf("Sam Smith")).getByRole("button", { name: "Reply" })).toBeTruthy();
-    expect(document.querySelectorAll(".st-pill")).toHaveLength(2);
-    expect(screen.queryByText("Sign in to respond")).toBeNull();
-    expect(screen.getByText("You can reply for Sam. Coaches can reply for anyone.")).toBeTruthy();
-  });
-
   it("the Game / Training control appears when a training occurrence pairs with the game; switching swaps the kicker, tiles and list, and a training reply POSTs kind session with the occurrence", async () => {
     meFetch(hatOf("parent", ["p1"], ["Sam Smith"]));
     await load(makeData({
@@ -4480,7 +4481,7 @@ describe("S6 Availability — Direction C", () => {
     await load(makeData({ players: kids, fixtures: [game({ availability: { p2: { status: "in", by: "Coach" } } })] }));
     await expectChip("Coach");
     await openWhosIn();
-    const text = `Round 7 vs Wests, ${nd(gameISO)} 09:00. Still need In or Out from Sam and Milo. Reply on the team page please.`;
+    const text = `Round 7 vs Wests, ${nd(gameISO)} 09:00. Still need In or Out from Sam and Milo. Reply in the app please: ${window.location.origin + window.location.pathname}`;
     const btn = screen.getByRole("button", { name: "Nudge the 2 who haven't replied" });
     expect(btn.className).toBe("nudge");
     fireEvent.click(btn);
@@ -4500,7 +4501,7 @@ describe("S6 Availability — Direction C", () => {
     const link = fam[1].querySelector("a.fd-link");
     expect(link.textContent).toBe("Remind");
     expect(link.getAttribute("target")).toBe("_blank");
-    expect(link.getAttribute("href")).toBe("https://wa.me/61400000000?text=" + encodeURIComponent(`Hi Jo, could you mark Milo In or Out for Round 7 vs Wests (${nd(gameISO)}) on the team page? Thanks.`));
+    expect(link.getAttribute("href")).toBe("https://wa.me/61400000000?text=" + encodeURIComponent(`Hi Jo, could you mark Milo In or Out for Round 7 vs Wests (${nd(gameISO)}) in the app? ${window.location.origin + window.location.pathname} Thanks.`));
     // One left: the singular label. None left: no nudge at all.
     fireEvent.click(within(rowOf("Milo Park")).getByRole("button", { name: "In" }));
     expect(screen.getByRole("button", { name: "Nudge the 1 who hasn't replied" })).toBeTruthy();
@@ -4545,15 +4546,6 @@ describe("S6 Availability — Direction C", () => {
     // The training pairs with the next game, Game tab first.
     expect(segTabs().map((b) => b.textContent)).toEqual([`${wd(gameISO)} · Game`, `${wd(trainISO)} · Training`]);
     expect(segTabs().map((b) => b.className)).toEqual(["", "on"]);
-  });
-
-  it("a legacy guest gets 'Sign in to respond' on the session sheet", async () => {
-    await load(makeData({ players: kids, fixtures: [game()], sessions: [training()] }));
-    fireEvent.click((await screen.findAllByText("Training", { selector: ".wk-title" }))[0].closest(".wk-row"));
-    const card = (await screen.findByText("Who's training?", { selector: ".label" })).closest(".card");
-    expect(card.querySelector(".replyrows")).toBeNull();
-    fireEvent.click(within(card).getByText("Sign in to respond"));
-    expect(await screen.findByText("Who's responding?")).toBeTruthy();
   });
 
   it("a past training occurrence and its past game are read-only: pills only, no nudge, the 'has passed' footnote", async () => {
@@ -5104,7 +5096,7 @@ describe("S9 Ask — Direction C", () => {
     await toAsk();
     expect(screen.getByText("Ask about fixtures, training, duties or the team's documents.").className).toBe("ask-intro-title");
     const sub = document.querySelector(".ask-intro-sub");
-    expect(sub.textContent).toBe("It answers from our documents and schedule. It won't make up rules.The club can see the questions asked here.No documents loaded yet. Add club and Football Queensland PDFs in Team settings.");
+    expect(sub.textContent).toBe("It answers from our documents and schedule. It won't make up rules.The club can see the questions asked here and who asked them.No documents loaded yet. Add club and Football Queensland PDFs in Team settings.");
     expect(document.querySelector(".ask-intro .lc-ic svg")).toBeTruthy();
     expect(Array.from(document.querySelectorAll(".ask-chip")).map((b) => b.textContent)).toEqual([
       "When and where is our next game?",
@@ -5114,19 +5106,19 @@ describe("S9 Ask — Direction C", () => {
     ]);
   });
 
-  it("the documents line counts loaded documents for the coach and is absent for a parent", async () => {
+  it("the documents line counts loaded documents for the coach", async () => {
     await load(makeData({ fixtures, knowledge: [{ name: "a.pdf", text: "x" }, { name: "b.pdf", text: "y" }] }));
     await enterCoachMode();
     await toAsk();
     expect(document.querySelector(".ask-intro-sub").textContent).toMatch(/2 documents loaded\.$/);
-    fireEvent.click(await openChip().then(() => screen.getByText("Leave coach mode")));
-    await expectChip("Parent");
-    await openChip();
-    fireEvent.click(screen.getByText("Sign in to respond"));
-    fireEvent.click(await screen.findByText("Sam Smith"));
-    await waitFor(() => expect(document.querySelector(".ov")).toBeNull());
+  });
+
+  it("the documents line is absent for a parent", async () => {
+    await load(makeData({ fixtures, knowledge: [{ name: "a.pdf", text: "x" }, { name: "b.pdf", text: "y" }] }));
+    signInAs(parentOf(["p1"], ["Sam Smith"]));
+    await expectChip("Parent of Sam");
     await toAsk();
-    expect(document.querySelector(".ask-intro-sub").textContent).toBe("It answers from our documents and schedule. It won't make up rules.The club can see the questions asked here.");
+    expect(document.querySelector(".ask-intro-sub").textContent).toBe("It answers from our documents and schedule. It won't make up rules.The club can see the questions asked here and who asked them.");
   });
 
   it("a chip tap shows the user bubble, then the typing bubble, then the canned answer with its source — no API call", async () => {
@@ -5948,7 +5940,7 @@ describe("Bulk import of training and games", () => {
     expect(screen.queryByText("Import games")).toBeNull();
     expect(screen.queryByText("Import results")).toBeNull();
     await enterCoachMode();
-    expect(screen.getByText("Import games")).toBeTruthy();
+    expect(await screen.findByText("Import games")).toBeTruthy();
     expect(screen.getByText("Import results")).toBeTruthy();
     nav("Calendar");
     expect(await screen.findByText("Import training")).toBeTruthy();
@@ -6732,5 +6724,148 @@ describe("Ask — the club sees the questions asked, and who asked them", () => 
     await waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url) === "/api/ask-log")).toBe(true));
     const [, init] = fetch.mock.calls.find(([url]) => String(url) === "/api/ask-log");
     expect([init.method, JSON.parse(init.body)]).toEqual(["POST", { question: "When and where is our next game?" }]);
+  });
+});
+
+describe("App — duty auto-assign and duties handed on after an Out reply", () => {
+  const flagged = () => makeData({
+    players: [{ id: "p1", name: "Sam Smith", number: 7 }, { id: "p2", name: "Ava Jones", number: 3 }],
+    fixtures: [{ id: "f1", status: "upcoming", dateISO: daysFromNow(7), time: "09:00", opponent: "Wests", homeAway: "H", venue: "Perry Park",
+      fruit: "p2", dutyMoved: { fruit: { from: "p1", to: "p2", at: 1 } }, availability: { p1: { status: "out", reason: "Sick" } } }]
+  });
+
+  it("a coach gets a Home banner and an Auto-assign card; the slot says who replied Out", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(flagged()) });
+    render(<App />);
+    await waitForLoaded();
+    await enterCoachMode();
+    expect(await screen.findByText(/Moved from Sam S\.'s family, who replied Out \(fruit duty/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Review" }));
+    expect(await screen.findByText("How each duty is filled")).toBeTruthy();
+    expect(screen.getAllByText("Moved from Sam S.'s family, who replied Out").length).toBe(1);
+  });
+
+  it("a family sees the flag but no banner and no Auto-assign", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(flagged()) });
+    render(<App />);
+    await waitForLoaded();
+    expect(screen.queryByText(/who replied Out \(fruit duty/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Duties" }));
+    expect(await screen.findByText("Moved from Sam S.'s family, who replied Out")).toBeTruthy();
+    expect(screen.queryByText("How each duty is filled")).toBeNull();
+  });
+});
+
+describe("App — duties asked of volunteers, on the In / Out sheet", () => {
+  const posted = [];
+  const meFetch = (me) => {
+    fetch.mockImplementation((url, init) => {
+      if (init?.body) posted.push([String(url), JSON.parse(init.body)]);
+      if (String(url).includes("/api/me")) return Promise.resolve({ ok: true, json: async () => me });
+      if (String(url).includes("/api/rsvp") || String(url).includes("/api/duty")) return Promise.resolve({ ok: true, json: async () => ({ ok: true }) });
+      if (String(url).includes("/api/team-settings")) return Promise.resolve({ ok: true, json: async () => ({ ok: true, team: { dutyModes: init && JSON.parse(init.body).dutyModes } }) });
+      return Promise.resolve({ ok: false, json: async () => ({}) });
+    });
+  };
+  const parent = () => {
+    const hat = { role: "parent", playerIds: ["p1"], playerNames: ["Sam Smith"] };
+    return { mode: "account", email: "x@a.com", admin: false, clubAdmin: false, teamSlug: "a", teamName: "Test FC", role: "parent", playerIds: ["p1"], playerNames: ["Sam Smith"],
+      hats: [hat], teams: [{ teamSlug: "a", teamName: "Test FC", hats: [hat] }], canSwitch: false, memberships: [] };
+  };
+  const data = (f = {}) => makeData({
+    team: { name: "Test FC", division: "Div 1", ageGroup: "U8", headCoach: "Byron", dutyModes: { fruit: "volunteer", gk: "volunteer" } },
+    players: [{ id: "p1", name: "Sam Smith", number: 7 }, { id: "p2", name: "Ava Jones", number: 3 }],
+    fixtures: [{ id: "f1", round: 7, status: "upcoming", dateISO: daysFromNow(7), time: "09:00", opponent: "Wests", homeAway: "H", venue: "Perry Park", availability: {}, ...f }]
+  });
+  const openSheet = async (d, pill = "Reply") => {
+    meFetch(parent());
+    storage.get.mockResolvedValue({ value: JSON.stringify(d) });
+    render(<App />);
+    await waitForLoaded();
+    await waitFor(() => expect(screen.getAllByRole("button", { name: pill }).length).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: pill }));
+    await screen.findByText("Reply for Sam", { selector: ".rs-title" });
+    return within(document.querySelector(".sheet"));
+  };
+  beforeEach(() => { posted.length = 0; });
+
+  it("offers each open duty; volunteering claims it and says In too", async () => {
+    const sh = await openSheet(data());
+    expect(sh.getByText("Volunteers needed")).toBeTruthy();
+    fireEvent.click(sh.getByRole("button", { name: "We'll do it" }));
+    await waitFor(() => expect(posted.find(([u]) => u.includes("/api/duty"))?.[1]).toEqual({ fixtureId: "f1", duty: "fruit", playerId: "p1" }));
+    await waitFor(() => expect(posted.find(([u]) => u.includes("/api/rsvp"))?.[1]).toMatchObject({ id: "f1", playerId: "p1", status: "in" }));
+    expect(await sh.findByText("Sam's family is on fruit. Thanks!")).toBeTruthy();
+    expect(sh.getByRole("button", { name: "Hand back" })).toBeTruthy();
+    expect(sh.getByRole("button", { name: "Sam will" })).toBeTruthy(); // in goal still open
+  });
+
+  it("once another family has volunteered, it shows who and offers nothing", async () => {
+    const sh = await openSheet(data({ fruit: "p2", gk: "p2" }));
+    expect(sh.getByText("Ava J.'s family has volunteered.")).toBeTruthy();
+    expect(sh.getByText("Ava J. has volunteered.")).toBeTruthy();
+    expect(sh.queryByRole("button", { name: "We'll do it" })).toBeNull();
+  });
+
+  it("after an Out reply the offer waits for an In", async () => {
+    const sh = await openSheet(data({ availability: { p1: { status: "out", reason: "Away" } } }), "Out");
+    expect(sh.getAllByText("Nobody yet. Reply In to volunteer.").length).toBe(2);
+    expect(sh.queryByRole("button", { name: "We'll do it" })).toBeNull();
+  });
+
+  it("an auto-assigned duty isn't on the sheet", async () => {
+    const d = data();
+    d.team.dutyModes = {};
+    await openSheet(d);
+    expect(screen.queryByText("Volunteers needed")).toBeNull();
+  });
+
+  it("a coach switches a duty between Auto-assign and Volunteers", async () => {
+    meFetch(null);
+    const d = data();
+    d.team.dutyModes = {};
+    storage.get.mockResolvedValue({ value: JSON.stringify(d) });
+    render(<App />);
+    await waitForLoaded();
+    await enterCoachMode();
+    fireEvent.click(screen.getByRole("button", { name: "Duties" }));
+    const group = await screen.findByRole("radiogroup", { name: "Fruit duty: how it's filled" });
+    expect(within(group).getByRole("radio", { name: "Auto-assign" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("button", { name: "Auto-assign Fruit duty" })).toBeTruthy();
+    fireEvent.click(within(group).getByRole("radio", { name: "Volunteers" }));
+    await waitFor(() => expect(posted.find(([u]) => u.includes("/api/team-settings"))?.[1]).toEqual({ dutyModes: { fruit: "volunteer" } }));
+    await waitFor(() => expect(within(group).getByRole("radio", { name: "Volunteers" }).getAttribute("aria-checked")).toBe("true"));
+    expect(screen.queryByRole("button", { name: "Auto-assign Fruit duty" })).toBeNull();
+    expect(screen.getAllByText("Waiting for a volunteer · tap to assign").length).toBe(1);
+  });
+});
+
+describe("App — duties shared to the WhatsApp group", () => {
+  it("a coach shares one game's duties, with a link back to the app; families get no share button", async () => {
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+    const d = makeData({
+      team: { name: "Test FC", division: "Div 1", ageGroup: "U8", headCoach: "Byron", dutyModes: { gk: "volunteer" } },
+      players: [{ id: "p1", name: "Sam Smith", number: 7 }],
+      fixtures: [{ id: "f1", round: 7, status: "upcoming", dateISO: daysFromNow(7), time: "09:00", opponent: "Wests", homeAway: "H", venue: "Perry Park", fruit: "p1", availability: {} }]
+    });
+    storage.get.mockResolvedValue({ value: JSON.stringify(d) });
+    render(<App />);
+    await waitForLoaded();
+    fireEvent.click(screen.getByRole("button", { name: "Duties" }));
+    await screen.findByText(/Two jobs each week/);
+    expect(screen.queryByText("Share to WhatsApp")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    await enterCoachMode();
+    fireEvent.click(screen.getByRole("button", { name: "Duties" }));
+    fireEvent.click(await screen.findByRole("button", { name: /duties to WhatsApp$/ }));
+    const text = decodeURIComponent(open.mock.calls[0][0].replace("https://wa.me/?text=", ""));
+    expect(text).toContain("vs Wests");
+    expect(text).toContain("🍊 Fruit: Sam S.'s family");
+    expect(text).toContain("🧤 In goal: volunteer needed, put your hand up in the app");
+    expect(text).toContain(`Reply In or Out and volunteer in the app: ${window.location.origin + window.location.pathname}`);
+    expect(await screen.findByText("Message copied — paste it in the group")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Share the roster to WhatsApp" }));
+    expect(decodeURIComponent(open.mock.calls[1][0])).toContain("Test FC duties");
   });
 });

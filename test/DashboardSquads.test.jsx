@@ -5,6 +5,7 @@ import App from "@/components/Dashboard";
 import { isoLocal, SQUAD_OUT_OF_DATE } from "@/lib/dashboardData";
 import { applySquadChanges } from "@/lib/competitions";
 import { joinNames } from "@/lib/hats";
+import { withCoach, signInAsCoach } from "./helpers/coachFetch";
 
 // Competition squads in the dashboard: a game in a competition with a picked
 // squad (data.competitionSquads) is for those players only, and the coach
@@ -80,8 +81,8 @@ const counting = (save) => {
 };
 const answered = async (c, n) => { await waitFor(() => expect(c.read).toBe(n)); await act(async () => {}); };
 
-// fetch under test: /api/me answers with `me` (absent: the legacy team-code
-// view); /api/competition-squad lists `comps` and hands a save to `save`.
+// fetch under test: /api/me answers with `me` (absent: nobody signed
+// in); /api/competition-squad lists `comps` and hands a save to `save`.
 // Everything else is "not found", as in the other dashboard test files.
 function stubFetch({ me = null, comps = null, save = null } = {}) {
   fetch.mockImplementation((url, init) => {
@@ -100,7 +101,7 @@ let storage;
 beforeEach(() => {
   storage = { get: vi.fn(), set: vi.fn().mockResolvedValue({ ok: true }) };
   window.storage = storage;
-  vi.stubGlobal("fetch", vi.fn());
+  vi.stubGlobal("fetch", withCoach(vi.fn()));
   stubFetch();
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete window.storage; });
@@ -111,10 +112,10 @@ const chip = () => screen.getByRole("button", { name: "Viewing as" });
 const expectChip = (label) => waitFor(() => expect(chip().textContent).toBe(label));
 const headerTitle = () => document.querySelector(".head .hname")?.textContent;
 const load = (data) => { storage.get.mockResolvedValue({ value: JSON.stringify(data) }); render(<App />); return waitForLoaded(); };
-// Legacy (team-code) mode: coach mode is entered from the Viewing-as sheet.
+// A signed-in coach (test/helpers/coachFetch.js).
 const enterCoachMode = async () => {
-  fireEvent.click(await waitForLoaded());
-  fireEvent.click(await screen.findByText("Coach mode"));
+  await waitForLoaded();
+  signInAsCoach();
   await expectChip("Coach");
 };
 const asCoach = async (data) => { await load(data); await enterCoachMode(); };

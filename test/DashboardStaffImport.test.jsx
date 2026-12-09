@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
 import App from "@/components/Dashboard";
+import { withCoach, signInAsCoach } from "./helpers/coachFetch";
 
 // Import player list, when the file has coach and manager rows: they are read
 // back as the team's staff and come across with the players in one save,
@@ -28,8 +29,8 @@ let storage;
 beforeEach(() => {
   storage = { get: vi.fn(), set: vi.fn().mockResolvedValue({ ok: true }) };
   window.storage = storage;
-  // /api/me and the other endpoints do not exist under test: the team-code view.
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) }));
+  // The other endpoints do not exist under test; /api/me answers as a coach (openImport).
+  vi.stubGlobal("fetch", withCoach(vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) })));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete window.storage; });
 
@@ -39,8 +40,8 @@ const chip = () => screen.getByRole("button", { name: "Viewing as" });
 const openImport = async (data) => {
   storage.get.mockResolvedValue({ value: JSON.stringify(data) });
   render(<App />);
-  fireEvent.click(await waitForLoaded());
-  fireEvent.click(await screen.findByText("Coach mode"));
+  await waitForLoaded();
+  signInAsCoach();
   await waitFor(() => expect(chip().textContent).toBe("Coach"));
   fireEvent.click(within(screen.getByRole("navigation")).getByText("Squad"));
   await screen.findByText("Players", { selector: ".label" });

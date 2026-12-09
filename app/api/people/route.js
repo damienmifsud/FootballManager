@@ -5,8 +5,6 @@ import { teamsFor } from "@/lib/hats";
 
 export const dynamic = "force-dynamic";
 
-const AUTH_ON = !!process.env.AUTH_SECRET;
-
 // The people page in club admin: everyone with a login and what each is
 // attached to. Super admin only, checked against the REAL session (viewing as
 // someone never lends them this list), and only in account mode, since a
@@ -17,7 +15,6 @@ const AUTH_ON = !!process.env.AUTH_SECRET;
 // clubAdmin: "env" | "stored" | null, teams: lib/hats teamsFor(...),
 // overrides: { slug: role } }] }. Changes go through /api/access.
 export async function GET() {
-  if (!AUTH_ON) return NextResponse.json({ error: "The people page needs account login (set AUTH_SECRET)." }, { status: 400 });
   const session = await auth();
   const email = session?.user?.email;
   if (!email) return NextResponse.json({ error: "unauthorized" }, { status: 401 });

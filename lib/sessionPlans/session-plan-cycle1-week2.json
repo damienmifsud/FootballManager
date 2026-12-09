@@ -1,0 +1,504 @@
+{
+  "format": "footballmgr-session-plan",
+  "version": 1,
+  "title": "Cycle 1 · Week 2",
+  "cycle": 1,
+  "week": 2,
+  "weekOf": "2027-01-18",
+  "ages": "U9–U12",
+  "writtenFor": 12,
+  "kit": [
+    "Balls",
+    "Bibs",
+    "Cones",
+    "Poles",
+    "Mini goals",
+    "2 goals"
+  ],
+  "source": {
+    "file": "cycle_1_week_2_session_plans.pdf",
+    "pages": 5,
+    "from": "Olympic FC Technical Director"
+  },
+  "focus": {
+    "moment": "Out of possession · opposition half",
+    "momentLine": "When we lose the ball high up the pitch, we react straight away to win it back before the opposition can build. The nearest player presses; teammates close the space.",
+    "skill": "1v1 defending",
+    "secondary": "Finishing",
+    "principle": "Intensity to win the ball back",
+    "principleLine": "React the moment the ball is lost. Press with purpose, win it cleanly and go forward quickly while the opposition is disorganised.",
+    "points": [
+      {
+        "word": "Defend",
+        "title": "Body shape · approach · footwork and timing",
+        "line": "Close down fast, then brake. Side-on, low, on your toes; show them one way and tackle when the ball leaves their feet."
+      },
+      {
+        "word": "Duel",
+        "title": "Tackle cleanly · protect · first action",
+        "line": "Win it without fouling, get your body between ball and opponent, and make your first touch away from pressure."
+      },
+      {
+        "word": "Finish",
+        "title": "Composure · technique · finish quickly",
+        "line": "After winning it high, look at goal straight away. Pick a corner and strike through the ball — no extra touch."
+      }
+    ]
+  },
+  "sessions": [
+    {
+      "n": 1,
+      "kind": "Play – Practice – Play",
+      "title": "1v1 defending · Win it back high",
+      "mins": 75,
+      "blocks": [
+        {
+          "n": 1,
+          "tag": "Play",
+          "name": "Open 2v2 Duels",
+          "mins": 15,
+          "page": 1,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "3 pitches · 2v2 · a mini goal at each end",
+          "setup": [
+            {
+              "k": "Area",
+              "v": {
+                "U9–U10": "20 × 15m",
+                "U11–U12": "25 × 20m"
+              }
+            },
+            {
+              "k": "Players",
+              "v": "3 pitches of 2v2"
+            },
+            {
+              "k": "Mark out",
+              "v": "a mini goal at each end"
+            }
+          ],
+          "rules": [
+            "Start as soon as players arrive.",
+            "Normal 2v2 into mini goals.",
+            "When a team loses the ball, they try to win it back straight away — a goal scored within 5 seconds of winning it back counts double.",
+            "Early arrivals play 1v1 and build to 2v2.",
+            "Swap opponents every 3 minutes."
+          ],
+          "points": [
+            {
+              "word": "React",
+              "line": "The moment the ball is lost, the nearest player goes — no stopping to complain."
+            },
+            {
+              "word": "Approach",
+              "line": "Close the space fast, then slow down in the last few steps so you can't be beaten easily."
+            },
+            {
+              "word": "First action",
+              "line": "Win it, then attack the goal straight away."
+            }
+          ],
+          "link": "Losing the ball in the opposition half is a chance: react first and we win it back close to their goal.",
+          "ask": "What did you do the moment you lost the ball?",
+          "easier": "Bigger goals · start 2v1",
+          "harder": "Smaller area · one goal per team"
+        },
+        {
+          "n": 2,
+          "tag": "Practice",
+          "name": "Press & Finish",
+          "mins": 30,
+          "page": 2,
+          "box": [
+            0.075,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "Navy build out · red press · win it and finish",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "25 × 20m"
+            },
+            {
+              "k": "Players",
+              "v": "2 grids of 6 · navy GK + 3 v red 2"
+            },
+            {
+              "k": "Mark out",
+              "v": "full-size goal at one end, end zone at the other"
+            }
+          ],
+          "rules": [
+            "Navy (the opposition) build out from their goalkeeper and score by dribbling into the end zone.",
+            "Red press high in the opposition half.",
+            "When red win the ball, they have 5 seconds to finish past the goalkeeper.",
+            "Reset from the GK each time.",
+            "Rotate roles every 3 minutes."
+          ],
+          "points": [
+            {
+              "word": "Defend · body shape & approach",
+              "line": "Curve your run to cut off one pass, then arrive side-on and low."
+            },
+            {
+              "word": "Duel · tackle cleanly",
+              "line": "Stay on your feet; tackle when the ball is away from their feet, then protect it."
+            },
+            {
+              "word": "Finish · finish quickly",
+              "line": "First look is goal: strike early, low and across the keeper."
+            }
+          ],
+          "link": "We press high to win the ball near their goal — then a short, quick attack is all we need.",
+          "ask": "How quickly can you win it back and shoot?",
+          "easier": "Navy 2 + GK v red 2",
+          "harder": "Navy 3 + GK v red 1 · finish in 3 seconds"
+        },
+        {
+          "n": 3,
+          "tag": "Play again",
+          "name": "Win It High · 2 × 3v3",
+          "mins": 25,
+          "page": 2,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "2 pitches · 3v3 · halfway line · mini goals",
+          "setup": [
+            {
+              "k": "Area",
+              "v": {
+                "U9–U10": "25 × 20m",
+                "U11–U12": "30 × 25m"
+              }
+            },
+            {
+              "k": "Players",
+              "v": "2 pitches of 3v3"
+            },
+            {
+              "k": "Mark out",
+              "v": "halfway line marked · mini goals"
+            }
+          ],
+          "rules": [
+            "Normal 3v3.",
+            "A goal scored within 5 seconds of winning the ball in the opposition half counts double.",
+            "4-minute games, then rotate opponents.",
+            "Players' Lounge at halfway — one key message.",
+            "The coach steps back and watches for transfer."
+          ],
+          "points": [
+            {
+              "word": "Press",
+              "line": "React the moment the ball is lost — nearest player goes first."
+            },
+            {
+              "word": "Defend",
+              "line": "Side-on and balanced, then tackle — don't dive in."
+            },
+            {
+              "word": "Finish",
+              "line": "Shoot early once you've won it, before they recover."
+            }
+          ],
+          "link": "Small-sided games mean more duels, more ball wins and more shots for every player.",
+          "ask": "Where on the pitch did we win the ball back?",
+          "easier": "4v2 for the attacking team",
+          "harder": "Goals only count after a ball win"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "kind": "Individual skills & ball mastery",
+      "title": "Olympic Five, evasion & duels",
+      "mins": 75,
+      "blocks": [
+        {
+          "n": 1,
+          "tag": "Ball mastery",
+          "name": "Olympic Five · Pole Lines",
+          "mins": 10,
+          "page": 3,
+          "box": [
+            0.075,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "4 lines of 3 · pole = defender · cones = chop back",
+          "setup": [
+            {
+              "k": "Players",
+              "v": "4 lines of 3 · a ball each"
+            },
+            {
+              "k": "Mark out",
+              "v": "a pole halfway (the defender) · 2 cones at the end"
+            }
+          ],
+          "rules": [
+            "Dribble at the pole and beat it with a Slow & Go, then dribble to the cones, Chop back and return to your line.",
+            "The next player goes as soon as the ball is chopped.",
+            "1-minute rounds: left foot, right foot, then free choice.",
+            "Focus moves: Slow & Go and Chop."
+          ],
+          "points": [
+            {
+              "word": "Slow & Go",
+              "line": "Slow down as you approach to draw the defender in — then explode past."
+            },
+            {
+              "word": "Chop",
+              "line": "Plant the standing foot beside the ball and cut it back with the inside or outside of the foot."
+            },
+            {
+              "word": "Both feet",
+              "line": "Alternate feet every rep."
+            }
+          ],
+          "link": "Changes of pace and direction help players escape a press — and show defenders what they're up against.",
+          "ask": "When did you speed up?",
+          "easier": "Walk it through",
+          "harder": "Passive defender instead of the pole"
+        },
+        {
+          "n": 2,
+          "tag": "Athletic dev.",
+          "name": "Team Evasion · Bulldog",
+          "mins": 15,
+          "page": 3,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "25 × 20m · 9 dribblers v 3 defenders",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "25 × 20m with a 4m end zone at each end"
+            },
+            {
+              "k": "Players",
+              "v": "9 dribblers with a ball · 3 defenders in the middle"
+            }
+          ],
+          "rules": [
+            "Dribblers try to get from one end zone to the other without losing their ball.",
+            "Defenders win balls and kick them out with intensity.",
+            "Caught dribblers join the defenders.",
+            "The last three standing become the new defenders.",
+            "Athletic focus: acceleration, deceleration and changing direction."
+          ],
+          "points": [
+            {
+              "word": "Defenders",
+              "line": "Sprint to close down, then slow down and stay on your feet to win it."
+            },
+            {
+              "word": "Dribblers",
+              "line": "Accelerate into gaps and change direction when a defender commits."
+            },
+            {
+              "word": "Work together",
+              "line": "Defenders cut off space together so dribblers run into a partner."
+            }
+          ],
+          "link": "The defenders practise our key principle: intensity to win the ball back.",
+          "ask": "How did the defenders trap a dribbler?",
+          "easier": "Defenders hold hands in pairs",
+          "harder": "4 defenders to start"
+        },
+        {
+          "n": 3,
+          "tag": "Duel boxes",
+          "name": "1v1 → 2v2 → 3v3 · Defending",
+          "mins": 25,
+          "page": 4,
+          "box": [
+            0.075,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "Red defender passes in · win it and score in the mini goal",
+          "setup": [
+            {
+              "k": "Players",
+              "v": "1v1: 6 boxes of 15 × 10m · 2v2: 3 boxes · 3v3: 2 boxes"
+            },
+            {
+              "k": "Mark out",
+              "v": "a line at one end, a mini goal at the other"
+            }
+          ],
+          "rules": [
+            "The red defender passes to the navy attacker, then defends.",
+            "Navy score by dribbling over the line.",
+            "If red wins the ball, they score in the mini goal.",
+            "1v1 for 10 minutes, then 2v2 and 3v3.",
+            "30–45 seconds per duel, then swap roles."
+          ],
+          "points": [
+            {
+              "word": "Approach",
+              "line": "Sprint after your pass, then brake — arrive balanced, not flying in."
+            },
+            {
+              "word": "Body shape",
+              "line": "Side-on, low, knees bent, eyes on the ball; show them away from the line."
+            },
+            {
+              "word": "Tackle",
+              "line": "Time it — tackle when the ball is away from their feet, then go and score."
+            },
+            {
+              "word": "2v2 / 3v3 · cover",
+              "line": "One presses the ball, the nearest teammate covers behind."
+            }
+          ],
+          "link": "Winning 1v1s high up the pitch stops the opposition building — then we finish.",
+          "ask": "When was the right moment to tackle?",
+          "easier": "Narrower box — less space for the attacker",
+          "harder": "Wider box · defender starts 2m further back"
+        },
+        {
+          "n": 4,
+          "tag": "Game",
+          "name": "Win It High · 2 × 3v3",
+          "mins": 20,
+          "page": 4,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "2 pitches · 3v3 · mini goals",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "25 × 20m"
+            },
+            {
+              "k": "Players",
+              "v": "2 pitches of 3v3"
+            },
+            {
+              "k": "Mark out",
+              "v": "halfway line · mini goals"
+            }
+          ],
+          "rules": [
+            "Goals count double if the ball is won in the opposition half and scored within 5 seconds.",
+            "4-minute games, then rotate opponents.",
+            "Players' Lounge at halfway."
+          ],
+          "points": [
+            {
+              "word": "Press",
+              "line": "Win it back fast — nearest player goes."
+            },
+            {
+              "word": "Duel",
+              "line": "Use what you learned in the duel boxes."
+            },
+            {
+              "word": "Finish",
+              "line": "Shoot early."
+            }
+          ],
+          "link": "Sessions 1 and 2 come together: press high, win the duel, finish quickly.",
+          "ask": "Who won the ball back the most?",
+          "easier": "4v2 for the attacking team",
+          "harder": "Goals only count after a ball win"
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "kind": "Game day",
+      "title": "Game day · Use it",
+      "mins": 75,
+      "blocks": [
+        {
+          "n": 1,
+          "tag": "",
+          "name": "Skill carousel",
+          "mins": 15,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "Three stations: pole lines (Slow & Go, Chop) · 1v1 duels to a mini goal · finishing on a full goal"
+          ]
+        },
+        {
+          "n": 2,
+          "tag": "",
+          "name": "Fun competition",
+          "mins": 10,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "Team Bulldog: last dribblers standing win · swap defenders each round"
+          ]
+        },
+        {
+          "n": 3,
+          "tag": "",
+          "name": "Internal games",
+          "mins": 35,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "Two games of 3v3 (or 6v6 with another squad).",
+            "Win it high and score in 5 seconds = double goal"
+          ]
+        },
+        {
+          "n": 4,
+          "tag": "",
+          "name": "Tournament finish",
+          "mins": 15,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "3v3 round robin · every player plays · players make their own decisions"
+          ]
+        }
+      ],
+      "lookFor": [
+        "Players react the moment the ball is lost",
+        "Side-on body shape and a controlled approach",
+        "Clean tackles and a quick first action after winning it",
+        "Shots taken early after winning the ball high"
+      ],
+      "conditions": [
+        "Win it in the opposition half and score within 5 seconds = double goal",
+        "Two games of 3v3 for more duels and more shots",
+        "Pop-up goals, or full-size goals with keepers for U11–U12",
+        "Give the attacking team an overload if they can't build out"
+      ],
+      "style": [
+        "Minimal intervention — let players solve problems",
+        "Praise the behaviour we're looking for, not only goals",
+        "One message at each Players' Lounge break",
+        "Note examples for player reviews and focus cards"
+      ],
+      "note": "Not a game for a game's sake. Every game is set up so players replicate this week's work: intensity to win the ball back high, then finish quickly."
+    }
+  ]
+}

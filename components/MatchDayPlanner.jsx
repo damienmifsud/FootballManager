@@ -532,8 +532,8 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, pl
   const clearLog = () => setMatchLog([]);
   const toggleSound = () => { const next = !soundOn; setSoundOn(next); if (next) unlockAudio(); };
   // What a parent may see of the score: it arrives only with the "Live score
-  // and clock" switch on (lib/visibility.js); team-code mode has no server
-  // redaction, so the switch is honoured here too.
+  // and clock" switch on (lib/visibility.js), and the switch is honoured
+  // here too.
   const parentScore = !isCoach && teamParentsSee(data.team).liveScore && Number.isInteger(plan0?.score?.us) && Number.isInteger(plan0?.score?.them)
     ? plan0.score : null;
 

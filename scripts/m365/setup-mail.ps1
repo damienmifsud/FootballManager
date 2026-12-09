@@ -25,6 +25,10 @@
       over a management scope that holds the mailbox with that address. Then
       checks with Exchange that this is all the app may do, and that it can't
       reach -Owner's mailbox.
+      With -PlansAddress (session plans by email) the app may also read and
+      file mail in one mailbox ("Application Mail.ReadWrite"): -Mailbox itself
+      when -PlansAddress is the same address, or else a shared mailbox of its
+      own made for that address, and then not -Mailbox. Never any other.
    4. Prints the settings for Render.
 
   Nothing changes until both sign-ins are done and what's there already is
@@ -56,7 +60,14 @@ param(
   # The app registration's name: the website server's identity.
   [ValidateLength(1, 40)][string]$AppName = "FootballMGR server",
   # The address is new: make it, and leave -Owner's other addresses on its domain where they are.
-  [switch]$NewAddress
+  [switch]$NewAddress,
+  # Session plans by email (README, "Session plans by email"): the address
+  # plans are sent to. The same as -Mailbox: the app may also read and file
+  # mail in that mailbox. Another address: it gets a shared mailbox of its own,
+  # and the app reads that one and not -Mailbox. Without it, the app may only
+  # send. (Never an alias of -Mailbox: Exchange shows mail sent to an alias from
+  # inside the organisation as sent to the main address.)
+  [ValidatePattern('^[^@\s]+@[^@\s]+\.[^@\s]+$')][string]$PlansAddress
 )
 $ErrorActionPreference = "Stop"
 # Exchange Online's cmdlets are functions in a module that Connect-ExchangeOnline
@@ -81,6 +92,18 @@ $MailboxName = "$named mailbox"
 $ScopeName = "$named mailbox only"
 $AssignmentName = "$AppName sends from its mailbox"
 $Role = "Application Mail.Send"
+# Only with -PlansAddress: to read mail sent to that address, mark it read and
+# file it. The least Exchange has for that; over a scope of its own that holds
+# the plans mailbox alone.
+$ReadRole = "Application Mail.ReadWrite"
+$ReadAssignmentName = "$AppName reads its mailbox"
+$PlansMailboxName = "$named plans"
+$PlansScopeName = "$named plans only"
+$plansFilter = if ($PlansAddress) { "EmailAddresses -eq $(Quote "smtp:$PlansAddress")" } else { "" }
+# Whether the management scope called $scopeCalled holds the plans mailbox alone.
+function Test-PlansScope([string]$scopeCalled) {
+  [bool]($PlansAddress -and $scopeCalled -and "$((Find { Get-ManagementScope -Identity $scopeCalled }).RecipientFilter)" -eq $plansFilter)
+}
 $Login = "https://login.microsoftonline.com/organizations/oauth2/v2.0"
 
 function Say([string]$text) { Write-Host "-> $text" -ForegroundColor Cyan }
@@ -316,6 +339,10 @@ $moving = $false    # whether -Mailbox may be off -Owner's mailbox and not on th
 $narrowed = $false  # whether what the app may do changed, which Exchange takes time to apply
 $assignedNow = $false  # whether this run made the app's role assignment
 try {
+  # In Azure Cloud Shell (which sets ACC_CLOUD) the Exchange module signs in
+  # its own way and takes no -UserPrincipalName. This script has its own
+  # sign-in, so for this run the module is not told it is in Cloud Shell.
+  Remove-Item Env:ACC_CLOUD -ErrorAction SilentlyContinue
   Connect-ExchangeOnline -AccessToken $exchangeToken -UserPrincipalName $admin -ShowBanner:$false
   Say "Connected to Exchange Online"
 
@@ -386,7 +413,7 @@ try {
   # it can go once this script's own is in place, and not before, as the site
   # sends with it until then.
   if ($assignee) {
-    $extraAssignments = @(Get-AppAssignments | Where-Object { "$($_.Name)" -ne $AssignmentName -and "$($_.Enabled)" -eq "True" -and -not ("$($_.Role)" -eq $Role -and (Test-SameScope "$($_.CustomResourceScope)")) })
+    $extraAssignments = @(Get-AppAssignments | Where-Object { "$($_.Name)" -ne $AssignmentName -and "$($_.Enabled)" -eq "True" -and -not ("$($_.Role)" -eq $Role -and (Test-SameScope "$($_.CustomResourceScope)")) -and -not ($PlansAddress -and "$($_.Role)" -eq $ReadRole -and ((Test-PlansScope "$($_.CustomResourceScope)") -or ("$($_.Name)" -eq $ReadAssignmentName -and (Test-SameScope "$($_.CustomResourceScope)")))) })
     if ($extraAssignments.Count) {
       $what = ($extraAssignments | ForEach-Object { "'$($_.Name)' ($($_.Role) over '$(if ("$($_.CustomResourceScope)") { $_.CustomResourceScope } else { $_.RecipientWriteScope })')" }) -join ', '
       throw "Exchange lets '$AppName' do more than send from its mailbox, with the role assignment$(if ($extraAssignments.Count -gt 1) { 's' }) $what. Remove $(if ($extraAssignments.Count -gt 1) { 'them' } else { 'it' }) (Remove-ManagementRoleAssignment), not '$AssignmentName', which is the one it needs. Nothing has changed. Then run this again."
@@ -556,6 +583,60 @@ try {
     New-ManagementRoleAssignment -Name $AssignmentName -Role $Role -App $app.appId -CustomResourceScope $ScopeName | Out-Null
     $assignedNow = $true
   }
+  # Session plans by email: a shared mailbox of its own for the plans address,
+  # and the app let read that one mailbox. (An earlier version of this script
+  # made the address an alias of -Mailbox and let the app read -Mailbox: both
+  # are undone here.)
+  $plansOwn = $PlansAddress -and $PlansAddress -ne $Mailbox
+  $readScope = if ($plansOwn) { $PlansScopeName } else { $ScopeName }
+  if ($plansOwn) {
+    $plansHolders = @(Find-Recipients "EmailAddresses -eq $(Quote $PlansAddress)" 2)
+    if ($plansHolders.Count -gt 1) { throw "$PlansAddress is on more than one recipient. Sort that out, then run this again." }
+    $plansHolder = $plansHolders | Select-Object -First 1
+    $isPlansMailbox = $plansHolder -and "$($plansHolder.RecipientTypeDetails)" -eq "SharedMailbox" -and "$($plansHolder.PrimarySmtpAddress)" -eq $PlansAddress
+    if ($plansHolder -and -not $isPlansMailbox) {
+      if ("$($plansHolder.PrimarySmtpAddress)" -ne $Mailbox) { throw "$PlansAddress belongs to $($plansHolder.DisplayName) ($($plansHolder.RecipientTypeDetails)). Pick another address for -PlansAddress, or take it off there first. Then run this again." }
+      Say "Taking $PlansAddress off $Mailbox, where it was an alias, to give it a mailbox of its own"
+      Set-Mailbox -Identity $Mailbox -EmailAddresses @{ remove = "smtp:$PlansAddress" }
+    }
+    if (-not $isPlansMailbox) {
+      Say "Making the shared mailbox $PlansAddress"
+      # An address just taken off another mailbox can take a while to be free.
+      Retry "The address $PlansAddress" { New-Mailbox -Shared -Name $PlansMailboxName -DisplayName "$DisplayName session plans" -PrimarySmtpAddress $PlansAddress | Out-Null } "already|in use|proxy address|being used"
+    }
+    $plansNow = Retry "The plans mailbox" { Get-Mailbox -Identity $PlansAddress } "couldn't be found"
+    if ("$($plansNow.AccountDisabled)" -ne "True") {
+      Say "Blocking sign-in to $PlansAddress's own account"
+      Retry "The plans mailbox's account" { Set-Mailbox -Identity $PlansAddress -AccountDisabled $true }
+    }
+    $plansFull = @(Find { Get-MailboxPermission -Identity $PlansAddress -User $Owner } | Where-Object { "$($_.Deny)" -ne "True" -and "$($_.AccessRights)" -match "FullAccess" })
+    if (-not $plansFull.Count) {
+      Say "Giving $Owner full access to $PlansAddress (it appears in their Outlook)"
+      Add-MailboxPermission -Identity $PlansAddress -User $Owner -AccessRights FullAccess -InheritanceType All -AutoMapping $true | Out-Null
+    }
+    $plansScope = Find { Get-ManagementScope -Identity $PlansScopeName }
+    if (-not $plansScope) {
+      Say "Making the management scope '$PlansScopeName'"
+      New-ManagementScope -Name $PlansScopeName -RecipientRestrictionFilter $plansFilter | Out-Null
+    } elseif ("$($plansScope.RecipientFilter)" -ne $plansFilter) {
+      Say "Pointing the management scope '$PlansScopeName' at $PlansAddress (it held: $($plansScope.RecipientFilter))"
+      Set-ManagementScope -Identity $PlansScopeName -RecipientRestrictionFilter $plansFilter
+      $narrowed = $true
+    }
+  }
+  if ($PlansAddress) {
+    $reads = Find { Get-ManagementRoleAssignment -Identity $ReadAssignmentName }
+    if ($reads -and ("$($reads.Role)" -ne $ReadRole -or "$($reads.CustomResourceScope)" -ne $readScope -or "$($reads.Enabled)" -ne "True")) {
+      Say "Making the role assignment '$ReadAssignmentName' again, over '$readScope'$(if ($plansOwn -and "$($reads.CustomResourceScope)" -eq $ScopeName) { ": the app no longer reads $Mailbox" })"
+      Remove-ManagementRoleAssignment -Identity $ReadAssignmentName -Confirm:$false
+      $reads = $null
+      $narrowed = $true
+    }
+    if (-not $reads) {
+      Say "Letting '$AppName' read mail in $PlansAddress"
+      New-ManagementRoleAssignment -Name $ReadAssignmentName -Role $ReadRole -App $app.appId -CustomResourceScope $readScope | Out-Null
+    }
+  }
 
   # Check with Exchange (which answers at once, while the running app sees a
   # change only after a while) that the app may send from $Mailbox, and that
@@ -566,6 +647,8 @@ try {
   # role assignment doing what '$AssignmentName' does) lets it do no more.
   $alike = @($extra | Where-Object { "$($_.RoleName)" -eq $Role -and (Test-SameScope "$($_.AllowedResourceScope)") })
   $extra = @($extra | Where-Object { -not ("$($_.RoleName)" -eq $Role -and (Test-SameScope "$($_.AllowedResourceScope)")) })
+  # With -PlansAddress, reading the plans mailbox is meant.
+  if ($PlansAddress) { $extra = @($extra | Where-Object { -not ("$($_.RoleName)" -eq $ReadRole -and (Test-PlansScope "$($_.AllowedResourceScope)")) }) }
   if ($extra.Count) {
     $names = @(Get-AppAssignments | Where-Object { "$($_.Name)" -ne $AssignmentName } | ForEach-Object { "'$($_.Name)'" })
     throw "Exchange lets '$AppName' do more than send from ${Mailbox}: $(Describe $extra). Remove $(if ($names.Count) { "the role assignment$(if ($names.Count -gt 1) { 's' }) $($names -join ', ')" } else { 'those role assignments' }) (Remove-ManagementRoleAssignment), not '$AssignmentName', which is the one it needs. Then run this again."
@@ -577,7 +660,13 @@ try {
   # And nothing granted to it in Entra since step 1, which Exchange can't see.
   $granted = Get-EntraGrants
   if ($granted.Count) { Stop-ForEntraGrants $granted }
-  Say "Checked: '$AppName' may send from $Mailbox and do nothing else, and can't reach $Owner's mailbox"
+  if ($PlansAddress) {
+    $plansReach = @(Get-Reach $PlansAddress | Where-Object { "$($_.RoleName)" -eq $ReadRole })
+    if (-not $plansReach.Count) { throw "Exchange doesn't let '$AppName' read $PlansAddress, though it has '$ReadAssignmentName' ($(Describe $all)). Run this again; if it says so again, look at what the scope '$readScope' finds: Get-Recipient -RecipientPreviewFilter $(Quote $plansFilter)" }
+    $readsSite = @($here | Where-Object { "$($_.RoleName)" -eq $ReadRole })
+    if ($plansOwn -and $readsSite.Count) { throw "'$AppName' can still read $Mailbox ($(Describe $readsSite)). It should read $PlansAddress only. Run this again." }
+  }
+  Say "Checked: '$AppName' may send from $Mailbox$(if ($PlansAddress) { ", read mail in $PlansAddress," }) and do nothing else, and can't reach $Owner's mailbox"
   if ($alike.Count) {
     # The running site may be sending with those until Exchange applies
     # '$AssignmentName' to it, so they're named, not removed. A scope is named
@@ -626,6 +715,7 @@ Write-Host "Done. In Render, under Environment, $sites, add:" -ForegroundColor G
 Write-Host "  M365_TENANT_ID = $tenantId"
 Write-Host "  M365_CLIENT_ID = $($app.appId)"
 Write-Host "  M365_MAILBOX   = $Mailbox"
+if ($PlansAddress) { Write-Host "  PLANS_INBOX_ADDRESS = $PlansAddress" }
 Write-Host "  M365_CLIENT_SECRET: make one now in https://entra.microsoft.com, at Applications >"
 Write-Host "    App registrations > $AppName > Certificates & secrets > New client secret."
 Write-Host "    Copy its Value (it's shown once) straight into Render."

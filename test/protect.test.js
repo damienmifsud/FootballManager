@@ -331,6 +331,7 @@ describe("preserveNarrowFields — the team", () => {
     rules: [{ id: "bi-period", builtin: true }],
     season: { startISO: "2027-02-01", endISO: "2027-11-30" },
     strip: "away",
+    kit: { home: "sky", away: "white" },
     logo: "data:image/png;base64,AAAA",
     logoFill: 1.2,
     logoSite: "https://club.example",
@@ -355,7 +356,8 @@ describe("preserveNarrowFields — the team", () => {
     parentsSee: { planBeforeKickoff: false, liveScore: true },
     matchFormat: { playersOnField: 7, hasGK: true, periods: 2, gameLength: 40 },
     rules: [],
-    strip: "home"
+    strip: "home",
+    kit: { home: "sky", away: "navy" }
   });
   const storedDoc = () => ({ ...stored(), team: storedTeam() });
   // The page's save: the score it typed in (stale()), its team, and the list
@@ -398,7 +400,7 @@ describe("preserveNarrowFields — the team", () => {
     const out = preserveNarrowFields(storedDoc(), save(pageTeam()));
     expect(out.team).toEqual({ ...pageTeam(), ...SETTINGS });
     // A stored team without the settings stays without them.
-    const { parentsSee, matchFormat, rules, strip, ...details } = pageTeam();
+    const { parentsSee, matchFormat, rules, strip, kit, ...details } = pageTeam();
     const bare = preserveNarrowFields({ ...stored(), team: { name: "A" } }, save(pageTeam()));
     expect(bare.team).toEqual(details);
     for (const key of Object.keys(SETTINGS)) expect(key in bare.team).toBe(false);
@@ -722,5 +724,22 @@ describe("Suggest stays the super admin's", () => {
     const incoming = withTeam(ON);
     const out = preserveNarrowFields(withTeam(ON), incoming);
     expect(out.team).toEqual(incoming.team);
+  });
+});
+
+// unity (the Unity Cup's games and results) has one writer too, /api/unity.
+describe("preserveNarrowFields — the Unity Cup (unity)", () => {
+  const UNITY = { days: [{ id: "u20270112-abcde", dateISO: "2027-01-12", rounds: [{ games: [{ a: ["p1"], b: ["p2"] }] }], results: { "0_0": "A" } }] };
+
+  it("keeps the stored games and results when a stale copy saves a score, whatever it sends", () => {
+    expect(preserveNarrowFields({ ...stored(), unity: UNITY }, stale()).unity).toEqual(UNITY);
+    for (const sent of [{ days: [] }, null, "junk"]) {
+      expect(preserveNarrowFields({ ...stored(), unity: UNITY }, { ...stale(), unity: sent }).unity).toEqual(UNITY);
+    }
+  });
+
+  it("a whole-document save never starts one: a team with none stays without", () => {
+    expect("unity" in preserveNarrowFields(stored(), { ...stale(), unity: UNITY })).toBe(false);
+    expect("unity" in preserveNarrowFields(null, { ...stale(), unity: UNITY })).toBe(false);
   });
 });

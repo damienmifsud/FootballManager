@@ -1,18 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { fakeRequest } from "./helpers/fakeRequest";
 
-// /api/plan writes ONE fixture's game plan and nothing else. Coach-gated in
-// account mode; any code holder in legacy mode. AUTH_ON is module-load state,
-// so each block re-imports the route. The optional gk field writes the plan's
+// /api/plan writes ONE fixture's game plan and nothing else. The coach hat's
+// alone. The optional gk field writes the plan's
 // first-block keeper back to the fixture's in-goal duty in the same merge.
-const { auth, getData, setData, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+const { auth, getData, setData, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(),
-  teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(),
+  teamBySlug: vi.fn(),
   membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/store", () => ({ getData, setData }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/store", async () => ({ getData, setData, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
 const PLAN = { subTimes: [10, 30], assignments: [{ GK: "p1" }], updatedAt: 1 };
@@ -201,23 +200,6 @@ describe("POST /api/plan — the live game (match log and score)", () => {
   });
 });
 
-describe("POST /api/plan — legacy team-code mode", () => {
-  it("lets a code holder save a plan without any session", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a" });
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await POST(fakeRequest({ body: { fixtureId: "f1", plan: PLAN }, headers: { cookie: "site_auth=code" } }));
-    expect(res.status).toBe(200);
-    expect(auth).not.toHaveBeenCalled();
-    expect(setData.mock.calls[0][1].fixtures[0].plan).toEqual(PLAN);
-  });
-
-  it("401s without a valid team-code cookie", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
-    const { POST } = await loadRoute({ authOn: false });
-    expect((await POST(fakeRequest({ body: { fixtureId: "f1", plan: PLAN } }))).status).toBe(401);
-  });
-});
-
 describe("account mode — view as blocks plan saves", () => {
   it("403s a write while impersonating", async () => {
     auth.mockResolvedValue({ user: { email: "boss@dam.fund" } });
@@ -298,17 +280,6 @@ describe("POST /api/plan — gk write-back to the in-goal duty", () => {
     expect(res.status).toBe(200);
     const f1 = setData.mock.calls[0][1].fixtures.find((f) => f.id === "f1");
     expect(f1.gk).toBe("");
-    expect(f1.plan).toEqual(PLAN);
-  });
-
-  it("honours gk in legacy team-code mode too", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a" });
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await POST(fakeRequest({ body: { fixtureId: "f1", plan: PLAN, gk: "p2" }, headers: { cookie: "site_auth=code" } }));
-    expect(res.status).toBe(200);
-    expect(auth).not.toHaveBeenCalled();
-    const f1 = setData.mock.calls[0][1].fixtures.find((f) => f.id === "f1");
-    expect(f1.gk).toBe("p2");
     expect(f1.plan).toEqual(PLAN);
   });
 

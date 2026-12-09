@@ -5,12 +5,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 // choose as it renders, and hands it to the page (components/LeaguePage.jsx),
 // which names it on every request it makes. Call the default export and
 // inspect what it returns.
-const { auth, membershipsForEmail, cookieJar, asked, teamFromCookieHeader } = vi.hoisted(() => {
+const { auth, membershipsForEmail, cookieJar, asked } = vi.hoisted(() => {
   // A super admin, for lib/directory.js's own reading of the view_as cookie (used for real here).
   process.env.ADMIN_EMAILS = "boss@club.test";
-  return { auth: vi.fn(), membershipsForEmail: vi.fn(), cookieJar: { values: {} }, asked: { headers: {} }, teamFromCookieHeader: vi.fn() };
+  return { auth: vi.fn(), membershipsForEmail: vi.fn(), cookieJar: { values: {} }, asked: { headers: {} } };
 });
-vi.mock("@/lib/teams", () => ({ teamFromCookieHeader, getTeams: vi.fn(async () => []) }));
+vi.mock("@/lib/teams", () => ({ getTeams: vi.fn(async () => []) }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/directory", async (importOriginal) => ({ ...(await importOriginal()), membershipsForEmail }));
 vi.mock("next/headers", () => ({
@@ -92,16 +92,4 @@ describe("app/league/page: the view the league page is opened with", () => {
     expect(membershipsForEmail).toHaveBeenCalledWith("me@a.com");
   });
 
-  it("team-code mode: the team whose code was entered", async () => {
-    asked.headers = { cookie: "site_auth=u8code" };
-    teamFromCookieHeader.mockResolvedValue({ slug: "u8-white" });
-    expect(await viewOf({ authOn: false })).toEqual({ team: "u8-white" });
-    expect(teamFromCookieHeader).toHaveBeenCalledWith("site_auth=u8code");
-    expect(auth).not.toHaveBeenCalled();
-  });
-
-  it("team-code mode with no team's code: no view", async () => {
-    teamFromCookieHeader.mockResolvedValue(null);
-    expect(await viewOf({ authOn: false })).toBeUndefined();
-  });
 });

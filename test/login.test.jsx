@@ -20,7 +20,7 @@ import { SITE_CSS } from "@/components/site/content";
 // in the public site's look: the canvas's "Sign in" at www.footballmgr.au and
 // any address that isn't a club's, its club version at a club's own address.
 // Every behaviour the old page had is asserted here too: the providers from
-// /api/auth/providers, the email link, and the team-code fallback.
+// /api/auth/providers, the email link, and what it says with no way to sign in.
 const WWW = "www.footballmgr.au";
 const CLUB = "olympicfc.footballmgr.au";
 const DEV_HOST = "team-dashboard-dev.onrender.com";
@@ -376,84 +376,28 @@ describe("what the old sign-in page did, kept", () => {
     expect(card().textContent).not.toContain("Loading…");
   });
 
-  describe("team-code mode (no providers), in the same card", () => {
+  describe("no way to sign in (no providers set up, or the list couldn't be read)", () => {
     beforeEach(() => { providersReply = {}; });
 
-    it("renders the team-code form in the card, with the site's field and button", async () => {
+    it("says so in the card, with no form: there is no team code to type", async () => {
       show({ host: CLUB });
-      const input = await screen.findByLabelText("Team code");
-      expect(input.getAttribute("type")).toBe("password");
-      expect(input.getAttribute("placeholder")).toBe("The code from your coach");
-      expect(input.closest("label").className).toBe("fm-field");
-      expect(input.closest(".fm-si-card")).toBe(card());
+      const line = await screen.findByText("Sign-in isn't available right now. Try again in a few minutes.");
+      expect([line.className, line.getAttribute("role")]).toEqual(["fm-err", "alert"]);
+      expect(line.closest(".fm-si-card")).toBe(card());
       // still the club's card
       expect(card().className).toBe("fm-form fm-si-card club-on");
-      const btn = screen.getByRole("button", { name: "Let me in" });
-      expect(btn.className).toBe("fm-btn fm-btn-hi fm-btn-block fm-si-send ready");
-      expect(screen.getByText("Everyone on the team uses the same code. Ask in the WhatsApp group if you don't have it.").className).toBe("fm-form-fine");
-      expect(screen.queryByText(/Wrong code/)).toBeNull();
+      expect(screen.queryByLabelText("Team code")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Let me in" })).toBeNull();
       expect(screen.queryByRole("button", { name: /Continue with/ })).toBeNull();
       expect(screen.queryByLabelText("Your email")).toBeNull();
+      expect(global.fetch.mock.calls.some(([u]) => String(u).includes("/api/login"))).toBe(false);
     });
 
-    it("on www, with no club picker: its words are about the email link", async () => {
+    it("on www, with no club picker", async () => {
       show();
-      await screen.findByLabelText("Team code");
+      await screen.findByText(/Sign-in isn't available right now/);
       expect(screen.queryByRole("button", { name: "Choose your club (optional)" })).toBeNull();
       expect(heading()).toBe("Sign in to your team.");
-    });
-
-    it("Enter posts the code to /api/login and routes home when it is accepted", async () => {
-      show();
-      const input = await screen.findByLabelText("Team code");
-      fireEvent.change(input, { target: { value: "kangaroos" } });
-      fireEvent.keyDown(input, { key: "Enter" });
-      await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
-      expect(refresh).toHaveBeenCalled();
-      const call = global.fetch.mock.calls.find(([u]) => String(u).includes("/api/login"));
-      expect(call[1].method).toBe("POST");
-      expect(JSON.parse(call[1].body)).toEqual({ password: "kangaroos" });
-    });
-
-    it("a wrong code shows the error line and re-enables the button", async () => {
-      loginReply = { ok: false };
-      show();
-      const input = await screen.findByLabelText("Team code");
-      fireEvent.change(input, { target: { value: "nope" } });
-      fireEvent.click(screen.getByRole("button", { name: "Let me in" }));
-      const err = await screen.findByText("Wrong code — check with your coach.");
-      expect([err.className, err.getAttribute("role")]).toEqual(["fm-err", "alert"]);
-      const btn = screen.getByRole("button", { name: "Let me in" });
-      expect(btn.disabled).toBe(false);
-      expect(push).not.toHaveBeenCalled();
-      // Typing again clears the error.
-      fireEvent.change(input, { target: { value: "nope2" } });
-      expect(screen.queryByText(/Wrong code/)).toBeNull();
-    });
-
-    it("says Signing in… while the code is on its way, and sends it once", async () => {
-      let arrive;
-      global.fetch = vi.fn(async (url) => {
-        if (String(url).includes("/api/auth/providers")) return jsonResponse(true, {});
-        return new Promise((r) => { arrive = () => r(jsonResponse(true, {})); });
-      });
-      show();
-      const input = await screen.findByLabelText("Team code");
-      fireEvent.change(input, { target: { value: "kangaroos" } });
-      fireEvent.click(screen.getByRole("button", { name: "Let me in" }));
-      const busy = await screen.findByRole("button", { name: "Signing in…" });
-      expect(busy.disabled).toBe(true);
-      fireEvent.keyDown(input, { key: "Enter" });
-      expect(global.fetch.mock.calls.filter(([u]) => String(u).includes("/api/login")).length).toBe(1);
-      await act(async () => arrive());
-      await waitFor(() => expect(push).toHaveBeenCalledWith("/"));
-    });
-
-    it("does nothing on Enter with an empty code", async () => {
-      show();
-      const input = await screen.findByLabelText("Team code");
-      fireEvent.keyDown(input, { key: "Enter" });
-      expect(global.fetch.mock.calls.some(([u]) => String(u).includes("/api/login"))).toBe(false);
     });
   });
 
@@ -541,10 +485,11 @@ describe("what the old sign-in page did, kept", () => {
     expect(screen.queryByLabelText("Your email")).toBeNull();
   });
 
-  it("a failed provider lookup falls back to the team-code form", async () => {
+  it("a failed provider lookup says sign-in isn't available, and offers no team code", async () => {
     global.fetch = vi.fn(async () => { throw new Error("offline"); });
     show();
-    expect(await screen.findByLabelText("Team code")).toBeTruthy();
+    expect(await screen.findByText(/Sign-in isn't available right now/)).toBeTruthy();
+    expect(screen.queryByLabelText("Team code")).toBeNull();
   });
 
   it("renders no emoji in any state", async () => {
@@ -564,7 +509,7 @@ describe("what the old sign-in page did, kept", () => {
     }
     providersReply = {};
     show();
-    await screen.findByLabelText("Team code");
+    await screen.findByText(/Sign-in isn't available right now/);
     expect(bodyText()).not.toMatch(EMOJI);
   });
 });

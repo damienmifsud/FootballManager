@@ -10,10 +10,13 @@ import { CLUBS } from "@/lib/clubs";
 // (app/icons/[name]/route.jsx). Each follows the site, from the address the
 // request was made to. Whose name and crest that is, is lib/siteIdentity.js's
 // to say (test/siteIdentity.test.js); these are the three that ask it.
-const { asked } = vi.hoisted(() => ({ asked: { headers: {} } }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers(asked.headers) }));
+const { asked } = vi.hoisted(() => ({ asked: { headers: {}, cookies: {} } }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(asked.headers),
+  cookies: async () => ({ get: (k) => (k in asked.cookies ? { value: asked.cookies[k] } : undefined) })
+}));
 
-afterEach(() => { asked.headers = {}; vi.unstubAllEnvs(); });
+afterEach(() => { asked.headers = {}; asked.cookies = {}; vi.unstubAllEnvs(); });
 
 const OLYMPIC = { "x-forwarded-host": "olympicfc.footballmgr.au", host: "srv-abc:10000" };
 const ELSEWHERE = { host: "team-dashboard.onrender.com" };
@@ -66,11 +69,29 @@ describe("the page's own tags", () => {
   it("one viewport, set through Next: nothing hand-written in the page's head", async () => {
     const { viewport, default: RootLayout } = await layout();
     expect(viewport).toEqual({ width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#F4F4F3" });
-    const html = RootLayout({ children: "page" });
+    const html = await RootLayout({ children: "page" });
     expect(html.type).toBe("html");
     const kids = [].concat(html.props.children);
     expect(kids.map((k) => k.type)).toEqual(["body"]);
     expect(kids[0].props.style.background).toBe("#F4F4F3");
+  });
+
+  // lib/clubTheme.js: the club of the team last opened (the club_theme
+  // cookie) colours the pages around the dashboard; Olympic's adds nothing.
+  it("the pages wear the club colours the club_theme cookie names, and only a club's", async () => {
+    const { default: RootLayout } = await layout();
+    const styleOf = async () => {
+      const body = [].concat((await RootLayout({ children: "page" })).props.children)[0];
+      const style = [].concat(body.props.children).find((k) => k && k.type === "style");
+      return style ? style.props.children : "";
+    };
+    asked.headers = ELSEWHERE;
+    asked.cookies = { club_theme: "eastern-suburbs" };
+    expect(await styleOf()).toContain("--pitch:#C2410C;");
+    asked.cookies = { club_theme: "olympic-fc" };
+    expect(await styleOf()).toBe("");
+    asked.cookies = { club_theme: "}body{display:none" };
+    expect(await styleOf()).toBe("");
   });
 
   // Next sends these tags inside <head> only to the crawlers on its own list,

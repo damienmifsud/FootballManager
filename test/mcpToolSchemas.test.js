@@ -62,14 +62,19 @@ describe("tool schemas Microsoft's agents can take", () => {
   it("marks reads as read-only and the changes as not, which is all Copilot looks at", async () => {
     const tools = await listed();
     for (const t of tools) {
-      const writes = t.name.startsWith("set_");
+      const writes = ALL_TOOLS.find((x) => x.name === t.name).scope !== "read";
       expect([t.name, t.annotations?.readOnlyHint]).toEqual([t.name, !writes]);
     }
   });
 
-  it("fits under Microsoft Copilot's 10-tool guidance for any one person, and has stable names", async () => {
+  // A family sees the reads and their two changes; a coach sees more (the
+  // coach tools, lib/mcp/tools/coach.js), past the guidance, as a coach's
+  // assistant has more to do.
+  it("fits near Microsoft Copilot's 10-tool guidance for a family, and has stable names", async () => {
     const names = (await listed()).map((t) => t.name);
     for (const n of names) expect(n).toMatch(/^[a-z][a-z_]{2,63}$/);
-    expect(names.length).toBeLessThanOrEqual(12);
+    const family = ALL_TOOLS.filter((t) => t.roles.some((r) => r !== "coach"));
+    expect(family.length).toBeLessThanOrEqual(12);
+    expect(names.length).toBeLessThanOrEqual(24);
   });
 });

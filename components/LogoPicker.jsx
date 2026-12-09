@@ -12,8 +12,8 @@
 // always was: it never depends on the club's site staying as it is.
 //
 // Controlled: `value` is { logo, fill, site } and `onChange` gets the next
-// one. `sites` false leaves out the website part (team-code mode, where
-// nobody is signed in to read a site). `ui` picks the class names of the
+// one. `sites` false leaves out the website part (nobody is
+// signed in to read a site). `ui` picks the class names of the
 // screen it is on: "dash" (the team hub) or "admin" (Club admin). `onBusy` is
 // told whether a new picture is on its way (being fitted, or fetched from the
 // club's site), in the same update that brings it, so a form can wait for it

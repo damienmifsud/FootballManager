@@ -12,8 +12,6 @@ import { learnLogos, changeLibrary, logoAllowed, extraLogoHosts } from "@/lib/cl
 
 export const dynamic = "force-dynamic";
 
-const AUTH_ON = !!process.env.AUTH_SECRET;
-
 // The club logo library, for the super admin's Logos section at /admin:
 // every opposition team the club's teams have met or will meet, what is shown
 // for each (built-in crest, a club the admin added, a logo found on Squadi or
@@ -42,7 +40,6 @@ const AUTH_ON = !!process.env.AUTH_SECRET;
 //                                          its name was changed
 // POST { action: "unclub", key }           an added club taken out again
 async function requireSuperAdmin(req) {
-  if (!AUTH_ON) return { error: "The logo library needs account login (set AUTH_SECRET).", status: 400 };
   const session = await auth();
   const email = session?.user?.email;
   if (!email) return { error: "unauthorized", status: 401 };

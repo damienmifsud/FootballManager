@@ -14,7 +14,7 @@
 // refuses anything else, whatever this page offers.
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { ClipboardList, Star, Medal, Check, X, MapPin, Navigation } from "lucide-react";
-import { initials, mapsUrl, fieldOf, sharedGround } from "@/lib/dashboardData";
+import { initials, placeUrl, fieldOf, sharedGround } from "@/lib/dashboardData";
 import { shortTeamNames } from "@/lib/people";
 import { OppCrest } from "@/components/Crest";
 
@@ -45,12 +45,15 @@ const EventMark = ({ item }) => {
 };
 const homeAway = (item) => (item.homeAway === "H" ? "Home" : item.homeAway === "A" ? "Away" : "");
 // Where it is, with the way there when there is a place to find.
-const PlaceLine = ({ text, link }) => (
-  <div className="auth-brief-place">
-    <span><MapPin size={12} aria-hidden="true" /><span>{text}</span></span>
-    {link && <a className="auth-dir" href={mapsUrl(link)} target="_blank" rel="noopener noreferrer"><Navigation size={13} aria-hidden="true" />Directions</a>}
-  </div>
-);
+const PlaceLine = ({ text, link, map }) => {
+  const href = link || map ? placeUrl(link, map) : "";
+  return (
+    <div className="auth-brief-place">
+      <span><MapPin size={12} aria-hidden="true" />{href ? <a tabIndex={-1} href={href} target="_blank" rel="noopener noreferrer" style={{ color: "inherit", textDecoration: "underline" }}>{text}</a> : <span>{text}</span>}</span>
+      {href && <a className="auth-dir" href={href} target="_blank" rel="noopener noreferrer"><Navigation size={13} aria-hidden="true" />Directions</a>}
+    </div>
+  );
+};
 // What a reply is for, said in full on the sheet that asks: the opposition's
 // crest and name (or the event's icon and title), when, for which team, and
 // where. A paired round's reply covers both games, so each side has its own
@@ -78,7 +81,7 @@ function Brief({ item, teamName }) {
             </div>
           ))}
         </div>
-      </>) : (item.place || item.what === "game") && <PlaceLine text={item.place || "Venue to be confirmed"} link={item.place} />}
+      </>) : (item.place || item.what === "game") && <PlaceLine text={item.place || "Venue to be confirmed"} link={item.place} map={item.mapUrl} />}
     </div>
   );
 }
@@ -154,7 +157,7 @@ export default function FamilyWeek() {
     const onKey = (e) => {
       if (e.key === "Escape") { if (!busy) setOpen(null); return; }
       if (e.key !== "Tab" || !sheetRef.current) return;
-      const stops = [...sheetRef.current.querySelectorAll("a[href], button:not([disabled]), input")];
+      const stops = [...sheetRef.current.querySelectorAll("a[href]:not([tabindex=\"-1\"]), button:not([disabled]), input")];
       if (!stops.length) return;
       const at = document.activeElement;
       if (e.shiftKey && (at === stops[0] || at === sheetRef.current)) { e.preventDefault(); stops[stops.length - 1].focus(); }
@@ -179,7 +182,10 @@ export default function FamilyWeek() {
       if (!r.ok) throw new Error(j.error && j.error !== "forbidden" ? j.error : "Couldn't save that reply. Try again.");
       const who = reply.isSelf ? "You're" : `${firstName(reply.name)}'s`;
       const day = DAYS[dateOf(item.dateISO).getDay()];
-      setSaid(status === "in" ? `${who} in for ${day}` : status === "out" ? `${who} out for ${day}` : reply.isSelf ? "Your reply is cleared" : `${firstName(reply.name)}'s reply cleared`);
+      // An Out reply passes on that player's duties for the game (/api/rsvp).
+      const passed = status === "out" && Array.isArray(j.handedOn) && j.handedOn.length
+        ? ` · ${j.handedOn.length === 1 ? "their duty" : "their duties"} for that game passed on to someone else, and the coach is told` : "";
+      setSaid((status === "in" ? `${who} in for ${day}` : status === "out" ? `${who} out for ${day}` : reply.isSelf ? "Your reply is cleared" : `${firstName(reply.name)}'s reply cleared`) + passed);
       // The row shows the reply at once, and the next sheet can be used straight
       // away: the list is read again from the server in the background.
       saved.current += 1;

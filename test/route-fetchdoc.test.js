@@ -4,14 +4,13 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // /api/fetchdoc fetches an arbitrary URL server-side and reduces it to text for
 // the Ask knowledge base. The security-relevant bits are the auth gate, the
 // https-only guard (SSRF surface) and content-type rejection; the value bit is
-// the HTML→text reduction. AUTH_ON is read at module load, so we re-import per
-// test and mock both the team-cookie path and the account-login path (the
-// latter through the real lib/viewer: auth, directory and teams are mocked).
-// In account mode this proxy needs the WORN coach hat on a team.
-const { teamFromCookieHeader, teamBySlug, auth, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
-  teamFromCookieHeader: vi.fn(), teamBySlug: vi.fn(), auth: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
+// the HTML→text reduction. Who is asking comes from the real lib/viewer (auth,
+// directory and teams are mocked): this proxy needs the WORN coach hat on a
+// team. The default is a coach of Team A, signed in.
+const { teamBySlug, auth, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+  teamBySlug: vi.fn(), auth: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
-vi.mock("@/lib/teams", () => ({ teamFromCookieHeader, teamBySlug }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
@@ -30,8 +29,10 @@ beforeEach(() => {
   // Reset, not only cleared: a test that sets an answer (viewing as someone) must not leave it for the next.
   vi.resetAllMocks();
   savedSecret = process.env.AUTH_SECRET;
-  delete process.env.AUTH_SECRET; // default: legacy team-cookie mode
-  teamFromCookieHeader.mockReturnValue({ slug: "a" }); // authorised by default
+  process.env.AUTH_SECRET = "secret";
+  auth.mockResolvedValue({ user: { email: "coach@a.com" } });
+  membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", teamName: "Team A", role: "coach" }] });
+  teamBySlug.mockReturnValue({ slug: "a", name: "Team A" });
   vi.stubGlobal("fetch", vi.fn());
 });
 afterEach(() => {
@@ -42,22 +43,15 @@ afterEach(() => {
 const longBody = (inner) => `<html><head><title>Team Rules</title></head><body>${inner}</body></html>`;
 
 describe("POST /api/fetchdoc — auth", () => {
-  it("401s when the team cookie resolves to no team", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
+  it("401s when nobody is signed in: a team code's cookie opens nothing", async () => {
+    auth.mockResolvedValue(null);
     const { POST } = await loadRoute();
-    expect((await POST(fakeRequest({ body: { url: "https://x.test" } }))).status).toBe(401);
-  });
-
-  it("uses the account session when AUTH_SECRET is set", async () => {
-    process.env.AUTH_SECRET = "secret";
-    auth.mockResolvedValue(null); // not signed in
-    const { POST } = await loadRoute();
-    expect((await POST(fakeRequest({ body: { url: "https://x.test" } }))).status).toBe(401);
-    expect(teamFromCookieHeader).not.toHaveBeenCalled();
+    expect((await POST(fakeRequest({ body: { url: "https://x.test" }, headers: { cookie: "site_auth=code" } }))).status).toBe(401);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 
-describe("POST /api/fetchdoc — account mode needs a coach hat (closes the open proxy)", () => {
+describe("POST /api/fetchdoc — needs a coach hat (closes the open proxy)", () => {
   const COACH = { teamSlug: "a", teamName: "Team A", role: "coach" };
   const PARENT = { teamSlug: "a", teamName: "Team A", role: "parent", playerId: "p1", playerName: "Sam" };
   const call = async () => (await loadRoute()).POST(fakeRequest({ body: { url: "https://x.test" } }));

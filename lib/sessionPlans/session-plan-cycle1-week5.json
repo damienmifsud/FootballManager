@@ -1,0 +1,509 @@
+{
+  "format": "footballmgr-session-plan",
+  "version": 1,
+  "title": "Cycle 1 · Week 5",
+  "cycle": 1,
+  "week": 5,
+  "weekOf": "2027-02-08",
+  "ages": "U9–U12",
+  "writtenFor": 12,
+  "kit": [
+    "Balls",
+    "Bibs",
+    "Cones",
+    "Poles",
+    "Mini goals"
+  ],
+  "source": {
+    "file": "cycle_1_week_5_session_plans.pdf",
+    "pages": 5,
+    "from": "Olympic FC Technical Director"
+  },
+  "focus": {
+    "moment": "In possession · our half",
+    "momentLine": "We keep the ball, build through the thirds and play forward as early as we can. Every player helps create angles and space so the ball can travel forward.",
+    "skill": "Passing & receiving",
+    "secondary": "Dribbling",
+    "principle": "Forward passing",
+    "principleLine": "Look forward first. If the forward pass is on, play it. If not, keep the ball and move it until the forward pass opens up.",
+    "points": [
+      {
+        "word": "Pass",
+        "title": "Selection and detail of the pass",
+        "line": "Choose the forward pass when it's on. Inside of the foot, firm and along the ground, to the teammate's back foot."
+      },
+      {
+        "word": "Receive",
+        "title": "First touch to control and play forward",
+        "line": "Scan before the ball arrives, open the body side-on, receive on the back foot and take the first touch forward."
+      },
+      {
+        "word": "Decide",
+        "title": "Pass forward, or dribble if the gap closes",
+        "line": "If the forward pass is blocked, don't force it — change the angle, or carry the ball forward into space."
+      }
+    ]
+  },
+  "sessions": [
+    {
+      "n": 1,
+      "kind": "Play – Practice – Play",
+      "title": "Passing & receiving to play forward",
+      "mins": 75,
+      "blocks": [
+        {
+          "n": 1,
+          "tag": "Play",
+          "name": "Arrival Games · King of the Court",
+          "mins": 20,
+          "page": 1,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "2 pitches · 3v3 · scoring zone at each end",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "25 × 20m"
+            },
+            {
+              "k": "Players",
+              "v": "2 pitches of 3v3 side by side"
+            },
+            {
+              "k": "Mark out",
+              "v": "5m scoring zone at each end"
+            }
+          ],
+          "rules": [
+            "Play as soon as players arrive, using overloads until it's 3v3 on both.",
+            "10 min free play, then 10 min with the scoring zone: receive a forward pass in the zone, then score in the mini goal (pitch 1) or run it over the line (pitch 2).",
+            "3-minute games, winners move up.",
+            "No subs."
+          ],
+          "stages": [
+            {
+              "name": "Free play",
+              "mins": 10
+            },
+            {
+              "name": "With the scoring zone",
+              "mins": 10
+            }
+          ],
+          "points": [
+            {
+              "word": "Touches",
+              "line": "Everyone involved — as many touches as possible."
+            },
+            {
+              "word": "Pass",
+              "line": "Forward into the scoring zone when it's on."
+            },
+            {
+              "word": "Receive",
+              "line": "Arrive in the zone as the pass arrives, not before."
+            }
+          ],
+          "link": "Getting the ball forward from our half into space is how we build.",
+          "ask": "Who can you find in the scoring zone?",
+          "easier": "3v2 · with 10 players play 3v3 + 2v2",
+          "harder": "One-touch finish from the zone"
+        },
+        {
+          "n": 2,
+          "tag": "Practice",
+          "name": "3v3 Cage · Locked-On Defenders",
+          "mins": 30,
+          "page": 2,
+          "box": [
+            0.075,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "3v3 locked-on pairs inside · bouncers outside",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "20 × 20m cage"
+            },
+            {
+              "k": "Players",
+              "v": "3v3 in the middle (each defender locked on to one attacker) · 6 bouncers outside"
+            },
+            {
+              "k": "Mark out",
+              "v": "2 mini goals in opposite corners"
+            }
+          ],
+          "rules": [
+            "Red keep possession using the bouncers while their locked-on defenders press them.",
+            "Score by pass count (set to ability).",
+            "If navy win it, they score in a corner mini goal within 5 seconds.",
+            "1-minute rounds, then rotate inside and outside players."
+          ],
+          "points": [
+            {
+              "word": "Pass",
+              "line": "Weight and accuracy — firm, to the correct foot."
+            },
+            {
+              "word": "Prepare",
+              "line": "Check out to create space before you receive."
+            },
+            {
+              "word": "Protect",
+              "line": "Back foot, body between the ball and your defender."
+            },
+            {
+              "word": "Position",
+              "line": "Follow your pass and offer support again."
+            }
+          ],
+          "link": "Receiving under pressure and playing forward is the heart of building in our half.",
+          "ask": "Can you receive so you're ready to play forward?",
+          "easier": "2 bouncers per side",
+          "harder": "Bouncers have one touch"
+        },
+        {
+          "n": 3,
+          "tag": "Play again",
+          "name": "Back to the Games · 2 × 3v3",
+          "mins": 25,
+          "page": 2,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "Arrival set-up · 3v3 · scoring zones",
+          "setup": [
+            {
+              "k": "Players",
+              "v": "2 pitches of 3v3 with scoring zones (U11–U12 can join the pitches for 6v6 in the last game)"
+            },
+            {
+              "k": "Mark out",
+              "v": "arrival set-up"
+            }
+          ],
+          "rules": [
+            "Back to the arrival games with the scoring-zone rule.",
+            "Look for players receiving with the intention to play forward — praise good examples.",
+            "Players' Lounge at halfway.",
+            "Remove the rule for the last 5 minutes and watch for transfer."
+          ],
+          "points": [
+            {
+              "word": "Pass",
+              "line": "Forward into the zone when you can."
+            },
+            {
+              "word": "Receive",
+              "line": "Open body, first touch forward."
+            },
+            {
+              "word": "Dribble",
+              "line": "Carry it in when the space is there."
+            }
+          ],
+          "link": "This is our game model in action: build in our half, play forward, attack the space.",
+          "ask": "Did you look forward first?",
+          "easier": "3v2 overload",
+          "harder": "Zone only counts from a one-touch pass"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "kind": "Individual skills & ball mastery",
+      "title": "Olympic Five, evasion & duels",
+      "mins": 75,
+      "blocks": [
+        {
+          "n": 1,
+          "tag": "Ball mastery",
+          "name": "Olympic Five · Slalom Race",
+          "mins": 10,
+          "page": 3,
+          "box": [
+            0.075,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "3 teams of 4 · 4 poles per lane",
+          "setup": [
+            {
+              "k": "Players",
+              "v": "3 teams of 4 · a ball each"
+            },
+            {
+              "k": "Mark out",
+              "v": "3 lanes of 4 poles · an end cone"
+            }
+          ],
+          "rules": [
+            "Dribble through the poles performing a move at each pole, round the end cone and dribble straight back.",
+            "Relay race between the three teams — first team home wins.",
+            "Rounds: right foot, left foot, free choice.",
+            "Focus moves: Drop of the Shoulder and Slow & Go."
+          ],
+          "points": [
+            {
+              "word": "Close control",
+              "line": "Small touches through the poles — keep the ball within a stride."
+            },
+            {
+              "word": "Accelerate",
+              "line": "Burst out of every move."
+            },
+            {
+              "word": "Quality",
+              "line": "A sloppy move doesn't count — speed comes second."
+            }
+          ],
+          "link": "Close control lets players keep the ball under pressure in our half.",
+          "ask": "Can you go fast and keep it close?",
+          "easier": "Walk the moves first",
+          "harder": "Weaker foot only"
+        },
+        {
+          "n": 2,
+          "tag": "Athletic dev.",
+          "name": "Individual Evasion · Safe Corners",
+          "mins": 15,
+          "page": 3,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "20 × 20m · 4 safe corners · 2 taggers holding hands",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "20 × 20m"
+            },
+            {
+              "k": "Players",
+              "v": "10 dribblers · 2 taggers holding hands"
+            },
+            {
+              "k": "Mark out",
+              "v": "4 small safe corners"
+            }
+          ],
+          "rules": [
+            "Dribblers move in the square while the tagger pair chase.",
+            "Corners are safe for 3 seconds only.",
+            "Tagged players do 3 Olympic Five moves outside, then return.",
+            "Swap taggers every 2 minutes.",
+            "Athletic focus: acceleration and changes of direction."
+          ],
+          "points": [
+            {
+              "word": "Accelerate",
+              "line": "Burst away from the taggers."
+            },
+            {
+              "word": "Eyes up",
+              "line": "Find the free space — and the free corner."
+            },
+            {
+              "word": "Decide",
+              "line": "Know when to leave the corner and when to stay."
+            }
+          ],
+          "link": "Escaping pressure keeps the ball so we can play forward.",
+          "ask": "When was the best time to leave the corner?",
+          "easier": "Bigger square",
+          "harder": "Only 2 safe corners"
+        },
+        {
+          "n": 3,
+          "tag": "Duel boxes",
+          "name": "Four-Goal 1v1",
+          "mins": 25,
+          "page": 4,
+          "box": [
+            0.075,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "2 pitches · 15 × 15m · 4 mini goals",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "15 × 15m"
+            },
+            {
+              "k": "Players",
+              "v": "2 pitches of 6"
+            },
+            {
+              "k": "Mark out",
+              "v": "a mini goal on each side · balls on the side"
+            }
+          ],
+          "rules": [
+            "1v1: the attacker can score in any of the four goals.",
+            "After a goal, collect a new ball and attack a different goal.",
+            "If the defender wins it, roles reverse.",
+            "Waiting players rotate in every minute.",
+            "Progress to 2v2 for the last 8 minutes."
+          ],
+          "points": [
+            {
+              "word": "Scan",
+              "line": "Look up — which goal is free?"
+            },
+            {
+              "word": "Change direction",
+              "line": "Switch to the open goal with a Drop of the Shoulder or Slow & Go."
+            },
+            {
+              "word": "Defender",
+              "line": "Cut off the nearest goal and show them away."
+            }
+          ],
+          "link": "Scanning for the free goal is the same skill as scanning for the free forward pass.",
+          "ask": "Which goal was free — and why?",
+          "easier": "Attacker gets 2 balls in a row",
+          "harder": "Only 2 live goals"
+        },
+        {
+          "n": 4,
+          "tag": "Game",
+          "name": "Gates Game · 2 × 3v3",
+          "mins": 20,
+          "page": 4,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "2 pitches · 3v3 · gates",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "25 × 20m"
+            },
+            {
+              "k": "Players",
+              "v": "2 pitches of 3v3"
+            },
+            {
+              "k": "Mark out",
+              "v": "5 gates"
+            }
+          ],
+          "rules": [
+            "Pass through a gate to a teammate = 2 points.",
+            "Dribble through a gate = 1 point.",
+            "Bonus point for a forward pass that splits two defenders.",
+            "4-minute games, then rotate opponents."
+          ],
+          "points": [
+            {
+              "word": "Pass",
+              "line": "Forward when you can."
+            },
+            {
+              "word": "Receive",
+              "line": "Control on the far side and play on."
+            },
+            {
+              "word": "Coach",
+              "line": "Praise brave forward passes — even when they don't come off."
+            }
+          ],
+          "link": "Sessions 1 and 2 come together: pass forward when you can, dribble when you can't.",
+          "ask": "Did you look forward first?",
+          "easier": "4v2 overload",
+          "harder": "A gate pass only counts first time"
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "kind": "Game day",
+      "title": "Game day · Use it",
+      "mins": 75,
+      "blocks": [
+        {
+          "n": 1,
+          "tag": "",
+          "name": "Skill carousel",
+          "mins": 15,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "Three stations: slalom moves · 3v3 cage · four-goal 1v1"
+          ]
+        },
+        {
+          "n": 2,
+          "tag": "",
+          "name": "Fun competition",
+          "mins": 10,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "Slalom relay race: three teams, first team home wins"
+          ]
+        },
+        {
+          "n": 3,
+          "tag": "",
+          "name": "Internal games",
+          "mins": 35,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "King of the Court 3v3s (or 6v6 with another squad).",
+            "Goals only count after a forward pass received in the scoring zone"
+          ]
+        },
+        {
+          "n": 4,
+          "tag": "",
+          "name": "Tournament finish",
+          "mins": 15,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "3v3 round robin · every player plays · players make their own decisions"
+          ]
+        }
+      ],
+      "lookFor": [
+        "Passes played forward into the scoring zone",
+        "Players checking out to create space before receiving",
+        "Receiving on the back foot to play forward",
+        "Following the pass to support"
+      ],
+      "conditions": [
+        "Score only after receiving a forward pass in the zone",
+        "King of the Court: winners move up",
+        "Two games of 3v3 for more touches",
+        "Overload the team in possession if the ball keeps breaking down"
+      ],
+      "style": [
+        "Minimal intervention — let players solve problems",
+        "Praise the behaviour we're looking for, not only goals",
+        "One message at each Players' Lounge break",
+        "Note examples for player reviews and focus cards"
+      ],
+      "note": "Not a game for a game's sake. Every game is set up so players replicate this week's work: forward passing and receiving to play forward — Pass, Prepare, Protect, Position."
+    }
+  ]
+}

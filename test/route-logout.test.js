@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { POST } from "@/app/api/logout/route";
 
-// Signing out of team-code mode must clear the httpOnly site_auth cookie
+// Signing out must clear the httpOnly site_auth cookie a team code once left
 // server-side (client JS can't) plus the team selector.
 describe("POST /api/logout", () => {
   it("expires the site_auth and team_slug cookies", async () => {

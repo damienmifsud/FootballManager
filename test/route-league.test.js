@@ -7,21 +7,19 @@ import { LEGACY_LEAGUE_SETUP, NOT_A_SQUADI_LINK } from "@/lib/leagueSetup";
 // league page embeds. GET is open to every member and returns the team's own
 // set-up or nothing: only the original team (the legacy owner, lib/store
 // legacyOwnerSlug) falls back to the old hard-coded default, so no other team
-// is ever shown that team's draw. POST is the coach hat's alone in account
-// mode (any code holder in legacy mode), refused while a super admin is
+// is ever shown that team's draw. POST is the coach hat's alone, refused while a super admin is
 // viewing as someone, names the team it is for, and replaces just the one key
 // on a freshly read document. The route sits on the REAL lib/viewer, lib/hats
-// and lib/leagueSetup, and on the real legacyOwnerSlug (it reads TEAMS and
-// SITE_PASSWORD, set per test); AUTH_ON is module-load state, so each test
-// re-imports the route.
-const { auth, getData, setData, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+// and lib/leagueSetup, and on the real legacyOwnerSlug (it reads TEAMS,
+// CALENDAR_KEY and SITE_PASSWORD, set per test).
+const { auth, getData, setData, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(),
-  teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(),
+  teamBySlug: vi.fn(),
   membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/store", async () => ({ getData, setData, legacyOwnerSlug: (await vi.importActual("@/lib/store")).legacyOwnerSlug }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/store", async () => ({ getData, setData, legacyOwnerSlug: (await vi.importActual("@/lib/store")).legacyOwnerSlug, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
 const LINK = "https://registration.squadi.com/liveScoreSeasonFixture?organisationKey=o&yearId=8&competitionUniqueKey=c&divisionId=1&teamId=2";
@@ -50,7 +48,7 @@ const DATA = (extra = {}) => ({
   ...extra
 });
 
-const ENV_KEYS = ["AUTH_SECRET", "TEAMS", "SITE_PASSWORD"];
+const ENV_KEYS = ["AUTH_SECRET", "TEAMS", "SITE_PASSWORD", "CALENDAR_KEY"];
 let savedEnv;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -249,31 +247,25 @@ describe("GET /api/league — account mode", () => {
   });
 });
 
-describe("GET /api/league — legacy team-code mode", () => {
-  it("resolves the team from the site_auth cookie without a session", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a" });
-    getData.mockResolvedValue(DATA({ squadi: SAVED }));
-    const { GET } = await loadRoute({ authOn: false });
-    const res = await GET(fakeRequest({ headers: { cookie: "site_auth=code" } }));
-    expect(res.status).toBe(200);
-    expect(auth).not.toHaveBeenCalled();
-    expect(teamFromCookieHeader).toHaveBeenCalledWith("site_auth=code");
-    expect(await res.json()).toEqual({ teamSlug: "a", squadi: SAVED, saved: true, draws: [] });
+describe("GET /api/league — the original single team", () => {
+  it("'default' is the legacy owner and keeps its draw, named by its calendar key or the code it once had; another team does not get it", async () => {
+    for (const env of [{ CALENDAR_KEY: "cal-key" }, { SITE_PASSWORD: "the-code" }]) {
+      Object.assign(process.env, env);
+      const { GET } = await loadRoute({ authOn: true });
+      session("coach@a.com", [{ teamSlug: "default", role: "coach" }]);
+      teamBySlug.mockReturnValue({ slug: "default" });
+      expect(await (await GET(fakeRequest())).json()).toEqual({ teamSlug: "default", squadi: { ...LEGACY_LEAGUE_SETUP }, saved: false, draws: [] });
+      session("coach@a.com", [{ teamSlug: "over-35s", role: "coach" }]);
+      teamBySlug.mockReturnValue({ slug: "over-35s" });
+      expect(await (await GET(fakeRequest())).json()).toEqual({ teamSlug: "over-35s", squadi: null, saved: false, draws: [] });
+      for (const k of Object.keys(env)) delete process.env[k];
+    }
   });
 
-  it("single-team mode: 'default' is the legacy owner and keeps its draw; another code's team does not get it", async () => {
-    process.env.SITE_PASSWORD = "the-code";
-    const { GET } = await loadRoute({ authOn: false });
-    teamFromCookieHeader.mockReturnValue({ slug: "default" });
-    expect(await (await GET(fakeRequest({ headers: { cookie: "site_auth=code" } }))).json()).toEqual({ teamSlug: "default", squadi: { ...LEGACY_LEAGUE_SETUP }, saved: false, draws: [] });
-    teamFromCookieHeader.mockReturnValue({ slug: "over-35s" });
-    expect(await (await GET(fakeRequest({ headers: { cookie: "site_auth=other" } }))).json()).toEqual({ teamSlug: "over-35s", squadi: null, saved: false, draws: [] });
-  });
-
-  it("401s when the cookie matches no team", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
-    const { GET } = await loadRoute({ authOn: false });
-    expect((await GET(fakeRequest())).status).toBe(401);
+  it("a team code opens nothing: with no session it is a 401, whatever cookie is sent", async () => {
+    auth.mockResolvedValue(null);
+    const { GET } = await loadRoute({ authOn: true });
+    expect((await GET(fakeRequest({ headers: { cookie: "site_auth=code" } }))).status).toBe(401);
     expect(getData).not.toHaveBeenCalled();
   });
 });
@@ -441,34 +433,6 @@ describe("POST /api/league — account mode", () => {
     // With the cookie back on team a, the same save goes through, to team a.
     expect((await post(POST, { teamSlug: loaded.teamSlug, squadi: loaded.squadi }, { cookies: { team_slug: "a" } })).status).toBe(200);
     expect(setData.mock.calls[0][0]).toBe("a");
-  });
-});
-
-describe("POST /api/league — legacy team-code mode", () => {
-  it("lets any code holder save without a session", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a" });
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await post(POST, save(SAVED), { headers: { cookie: "site_auth=code" } });
-    expect(res.status).toBe(200);
-    expect(auth).not.toHaveBeenCalled();
-    expect(teamFromCookieHeader).toHaveBeenCalledWith("site_auth=code");
-    expect(setData.mock.calls[0][0]).toBe("a");
-    expect(setData.mock.calls[0][1].squadi).toEqual(SAVED);
-  });
-
-  it("412s a save for a team other than the one this code opens", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "b" });
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await post(POST, save(SAVED, "a"), { headers: { cookie: "site_auth=other-code" } });
-    expect(res.status).toBe(412);
-    expect(setData).not.toHaveBeenCalled();
-  });
-
-  it("401s without a valid team-code cookie", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
-    const { POST } = await loadRoute({ authOn: false });
-    expect((await post(POST, save(SAVED))).status).toBe(401);
-    expect(setData).not.toHaveBeenCalled();
   });
 });
 

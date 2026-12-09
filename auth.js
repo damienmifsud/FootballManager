@@ -51,7 +51,12 @@ export const { handlers, signIn, signOut } = nextAuth;
 // the site's routes then decide what that person may do exactly as they do
 // for a browser. A caller with no email gets "nobody signed in". Every other
 // call, and every call outside a tool, is Auth.js's own, unchanged.
+//
+// Signing in with an email is the only way into the site. Until AUTH_SECRET
+// is set there are no sessions to read, so nobody is signed in: every page
+// goes to the sign-in page and every route answers 401.
 export function auth(...args) {
+  if (!process.env.AUTH_SECRET) return Promise.resolve(null);
   if (args.length === 0) {
     const caller = currentCaller();
     if (caller) return Promise.resolve(caller.email ? { user: { email: caller.email } } : null);

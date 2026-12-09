@@ -114,13 +114,6 @@ describe("League page", () => {
     expect(screen.queryByRole("button", { name: "Set up" })).toBeNull();
   });
 
-  it("team-code mode has no roles: anyone with the code can set up", async () => {
-    me = { mode: "code", role: null, teamName: "" };
-    render(<LeaguePage />);
-    expect(await screen.findByRole("button", { name: "Set up" })).toBeTruthy();
-    expect(screen.getByText("Squadi")).toBeTruthy(); // kicker without a team name
-  });
-
   it("opens the set-up card by itself when nothing is saved yet, on an empty form", async () => {
     me = { mode: "account", role: "coach", teamName: "Olympic FC Over 35s" };
     league = { teamSlug: "over-35s", squadi: null, saved: false };
@@ -220,7 +213,7 @@ describe("League page", () => {
   });
 
   it("the set-up note says this team when the team has no name to show", async () => {
-    me = { mode: "code", role: null, teamName: "" };
+    me = { mode: "account", role: "coach", teamName: "" };
     league = { teamSlug: "default", squadi: null, saved: false };
     render(<LeaguePage />);
     expect((await screen.findByText(/One-time setup for/)).textContent).toBe("One-time setup for this team:");

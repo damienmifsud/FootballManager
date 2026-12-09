@@ -70,7 +70,18 @@ export default function ConnectAI({ mcpUrl, who, clubChat = false }) {
     setNote(r.ok ? "Every AI connection on the site has been ended." : r.data.error || "That didn't work.");
     load();
   };
+  // A change an assistant asked for (lib/mcp/approvals.js): approved, it is
+  // made now, as this person; declined, it is dropped.
+  const decide = async (a, approve) => {
+    if (busy) return;
+    setBusy(true); setNote("");
+    const r = await send("/api/mcp-approvals", "POST", { id: a.id, approve });
+    setBusy(false);
+    setNote(r.data.text || r.data.error || (r.ok ? "Done." : "That didn't work."));
+    load();
+  };
   const connections = info?.connections || [];
+  const approvals = info?.approvals || [];
 
   return (
     <AuthPage>
@@ -79,11 +90,28 @@ export default function ConnectAI({ mcpUrl, who, clubChat = false }) {
       {note && <div className="auth-card"><p className="auth-body" role="status">{note}</p></div>}
       {error && <div className="auth-card"><p className="auth-err" role="alert">{error}</p></div>}
 
+      {approvals.length > 0 && (
+        <div className="auth-card" id="approve">
+          <div className="auth-card-title">Waiting for you</div>
+          <p className="auth-help" style={{ marginTop: 0 }}>Your assistant asked to make {approvals.length === 1 ? "this change" : "these changes"}. Nothing happens unless you approve. Read each one: if you didn&apos;t ask for it, decline it.</p>
+          {approvals.map((a) => (
+            <div key={a.id} style={{ borderTop: "1px solid var(--line)", paddingTop: 12, marginTop: 12 }}>
+              <div className="auth-body"><b>{a.summary}</b></div>
+              <div className="auth-help" style={{ marginTop: 4 }}>Asked by {a.app} at {new Date(a.createdAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZone: "Australia/Brisbane" })}</div>
+              <div style={{ display: "flex", gap: 10 }}>
+                <button type="button" className="auth-btn" disabled={busy} onClick={() => decide(a, true)}>Approve</button>
+                <button type="button" className="auth-btn soft" disabled={busy} onClick={() => decide(a, false)}>Decline</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="auth-card">
         <div className="auth-card-title">Your address for assistants</div>
         <input className="auth-input code" readOnly value={mcpUrl} aria-label="Address for AI assistants" onFocus={(e) => e.target.select()} />
         <Copy text={mcpUrl} label="Copy the address" />
-        <p className="auth-help">An assistant works as you: it sees only what you see here and can change only what you can. It can&apos;t delete anything or change who can sign in.</p>
+        <p className="auth-help">An assistant works as you: it sees only what you see here and can change only what you can. Deleting a game, training or player, or changing an email someone signs in with, waits for you to approve it on this page.</p>
       </div>
 
       <div className="auth-card">

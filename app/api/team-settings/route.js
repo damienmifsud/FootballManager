@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { getData, setData } from "@/lib/store";
+import { updateData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
-import { sanitizeParentsSee, teamParentsSee, sanitizeMatchFormat, formationFits, sanitizeRules, teamRules, applyRuleChanges, sanitizeSeason, sanitizeStrip, sanitizeKit, sanitizeLogo } from "@/lib/teamSetup";
+import { sanitizeParentsSee, teamParentsSee, sanitizeMatchFormat, formationFits, sanitizeRules, teamRules, applyRuleChanges, sanitizeSeason, sanitizeStrip, kitOver, sanitizeLogo } from "@/lib/teamSetup";
 import { cleanFill } from "@/lib/clubs";
 import { siteUrl } from "@/lib/clubSite";
+import { sanitizeDutyModes } from "@/lib/dutyRotation";
 
 export const dynamic = "force-dynamic";
 
@@ -15,16 +16,15 @@ export const dynamic = "force-dynamic";
 // survive, so this route re-reads the document, merges just the provided keys
 // into data.team and never touches players/fixtures/sessions. A whole-document
 // persist() from the settings screen would silently clobber that RSVP.
-// Account mode restricts writes to coaches/admins; legacy team-code mode
-// trusts any code holder (the original one-code-no-roles model — the settings
-// UI itself is coach-gated).
+// Only the coach hat may write.
 //
-// Body: { parentsSee?, matchFormat?, rules?, season?, strip?, kit?, logo?,
+// Body: { dutyModes?, parentsSee?, matchFormat?, rules?, season?, strip?, kitChanges?, logo?,
 // logoFill?, logoSite? } — at least one key required. season: { startISO,
 // endISO } sets the window, null clears it. strip: "Red" (home kit) or "Blue"
-// (away kit); anything else clears it. kit: the colours of the two kits,
-// { home, away }, each a palette key (lib/clubDirectory.js KIT_COLOURS); a
-// colour that isn't one is left out. logo: the team's logo as the coach's browser made
+// (away kit); anything else clears it. kitChanges: the colour of either kit or
+// both, { home?, away? }, each a palette key (lib/clubDirectory.js
+// KIT_COLOURS) or "" to take it away; a kit not sent, or sent a colour that
+// isn't one, keeps its colour. (kit, both together, is refused: see below.) logo: the team's logo as the coach's browser made
 // it (a data: URL of a picture, lib/teamSetup.js sanitizeLogo), "" to go back
 // to the club's crest; a logo that isn't one is refused rather than taken as
 // "". logoFill: how far it is enlarged in its circle (1 to FILL_MAX, and 1
@@ -39,7 +39,8 @@ export const dynamic = "force-dynamic";
 // client can patch its local state with exactly what was stored (what parents
 // see whole, every switch; the rules whole). rulesFull: true when a rule
 // added was left out, there being no room for it.
-const SETTING_KEYS = ["parentsSee", "matchFormat", "rules", "ruleChanges", "season", "strip", "kit", "logo", "logoFill", "logoSite"];
+const KIT_RELOAD = "Team settings has been updated. Reload the page, then change the colour again.";
+const SETTING_KEYS = ["dutyModes", "parentsSee", "matchFormat", "rules", "ruleChanges", "season", "strip", "kit", "kitChanges", "logo", "logoFill", "logoSite"];
 
 export async function POST(req) {
   let body;
@@ -54,66 +55,79 @@ export async function POST(req) {
 
   const v = await resolveViewer(req, { write: true });
   if (v.error) return viewerError(v);
-  if (v.mode === "account" && v.hat.role !== "coach") {
+  if (v.hat.role !== "coach") {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
   const team = v.team;
 
-  const data = await getData(team.slug);
-  if (!data) return NextResponse.json({ error: "no data" }, { status: 404 });
+  // Made over the document as stored, and again over a write that lands
+  // meanwhile (lib/store.js updateData), so neither undoes the other.
+  const { reply } = await updateData(team.slug, (data) => {
+    if (!data) return { reply: NextResponse.json({ error: "no data" }, { status: 404 }) };
 
-  // Sanitise only what was sent; anything else on data.team is left as-is.
-  const patch = {};
-  // What parents see goes switch by switch: those sent, over the team's as
-  // they are now, so a switch another coach has flipped since this page
-  // loaded stays as they left it. (A page sends only the switch flipped;
-  // one loaded before that sends them all.)
-  if ("parentsSee" in body) {
-    const sent = body.parentsSee;
-    patch.parentsSee = sanitizeParentsSee(sent && typeof sent === "object" && !Array.isArray(sent) ? { ...teamParentsSee(data.team), ...sent } : sent);
-  }
-  // The match format goes field by field the same way: those sent, over the
-  // team's format as stored, so a field another coach has changed since this
-  // page loaded stays as they left it. (A page sends only the fields changed;
-  // one loaded before that sends them all.) sanitizeMatchFormat fills any
-  // field still missing from the age group's and fits the shape to the size.
-  // A shape sent for a size the team no longer plays (another coach has
-  // changed it) leaves the stored shape, where that still fits.
-  if ("matchFormat" in body) {
-    const sent = body.matchFormat;
-    const isRecord = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-    const stored = isRecord(data.team?.matchFormat) ? data.team.matchFormat : {};
-    const fmt = sanitizeMatchFormat(isRecord(sent) ? { ...stored, ...sent } : sent, data.team?.ageGroup);
-    const outfield = fmt.playersOnField - (fmt.hasGK ? 1 : 0);
-    if (isRecord(sent) && "formation" in sent && fmt.formation !== String(sent.formation ?? "").trim().slice(0, 20) &&
-        typeof stored.formation === "string" && formationFits(stored.formation, outfield)) fmt.formation = stored.formation;
-    patch.matchFormat = fmt;
-  }
-  // Lineup rules go one change at a time, over the rules as they are now, so
-  // a rule another coach has added, removed, switched or moved since this
-  // page loaded stays as they left it.
-  let rulesFull = false;
-  if ("ruleChanges" in body) {
-    if (!Array.isArray(body.ruleChanges) || body.ruleChanges.length > 100) return NextResponse.json({ error: "bad request" }, { status: 400 });
-    const applied = applyRuleChanges(teamRules(data.team), body.ruleChanges);
-    patch.rules = sanitizeRules(applied.rules);
-    rulesFull = applied.full;
-  } else if ("rules" in body) patch.rules = sanitizeRules(body.rules);
-  if ("season" in body) patch.season = sanitizeSeason(body.season);
-  if ("strip" in body) patch.strip = sanitizeStrip(body.strip);
-  // The colours of the two kits ({ home, away }, palette keys): replaced whole.
-  if ("kit" in body) patch.kit = sanitizeKit(body.kit);
-  if ("logo" in body) {
-    patch.logo = sanitizeLogo(body.logo);
-    if (body.logo && !patch.logo) return NextResponse.json({ error: "That picture can't be used as the logo. Try a smaller one." }, { status: 400 });
-  }
-  if ("logoFill" in body) patch.logoFill = cleanFill(body.logoFill);
-  if ("logo" in body && !patch.logo) patch.logoFill = 1;
-  if ("logoSite" in body) patch.logoSite = siteUrl(body.logoSite)?.href || "";
+    // Sanitise only what was sent; anything else on data.team is left as-is.
+    const patch = {};
+    // What parents see goes switch by switch: those sent, over the team's as
+    // they are now, so a switch another coach has flipped since this page
+    // loaded stays as they left it. (A page sends only the switch flipped;
+    // one loaded before that sends them all.)
+    if ("parentsSee" in body) {
+      const sent = body.parentsSee;
+      patch.parentsSee = sanitizeParentsSee(sent && typeof sent === "object" && !Array.isArray(sent) ? { ...teamParentsSee(data.team), ...sent } : sent);
+    }
+    // The match format goes field by field the same way: those sent, over the
+    // team's format as stored, so a field another coach has changed since this
+    // page loaded stays as they left it. (A page sends only the fields changed;
+    // one loaded before that sends them all.) sanitizeMatchFormat fills any
+    // field still missing from the age group's and fits the shape to the size.
+    // A shape sent for a size the team no longer plays (another coach has
+    // changed it) leaves the stored shape, where that still fits.
+    if ("matchFormat" in body) {
+      const sent = body.matchFormat;
+      const isRecord = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+      const stored = isRecord(data.team?.matchFormat) ? data.team.matchFormat : {};
+      const fmt = sanitizeMatchFormat(isRecord(sent) ? { ...stored, ...sent } : sent, data.team?.ageGroup);
+      const outfield = fmt.playersOnField - (fmt.hasGK ? 1 : 0);
+      if (isRecord(sent) && "formation" in sent && fmt.formation !== String(sent.formation ?? "").trim().slice(0, 20) &&
+          typeof stored.formation === "string" && formationFits(stored.formation, outfield)) fmt.formation = stored.formation;
+      patch.matchFormat = fmt;
+    }
+    // Lineup rules go one change at a time, over the rules as they are now, so
+    // a rule another coach has added, removed, switched or moved since this
+    // page loaded stays as they left it.
+    let rulesFull = false;
+    if ("ruleChanges" in body) {
+      if (!Array.isArray(body.ruleChanges) || body.ruleChanges.length > 100) return { reply: NextResponse.json({ error: "bad request" }, { status: 400 }) };
+      const applied = applyRuleChanges(teamRules(data.team), body.ruleChanges);
+      patch.rules = sanitizeRules(applied.rules);
+      rulesFull = applied.full;
+    } else if ("rules" in body) patch.rules = sanitizeRules(body.rules);
+    if ("season" in body) patch.season = sanitizeSeason(body.season);
+    // How each duty is filled ({ fruit: "auto" | "volunteer", ... }): the
+    // duties sent, over the team's as stored.
+    if ("dutyModes" in body) patch.dutyModes = sanitizeDutyModes(body.dutyModes, data.team?.dutyModes);
+    if ("strip" in body) patch.strip = sanitizeStrip(body.strip);
+    // The colours of the two kits ({ home, away }, palette keys): each kit sent,
+    // over the team's as stored, so a kit another coach has changed meanwhile
+    // keeps its colour. "" takes a kit's colour away.
+    // Both kits' colours together come only from a page opened before colours
+    // went kit by kit, and would put back the other kit's as it had it: it is
+    // asked to reload (a 403, whose words such a page shows).
+    if ("kit" in body) return { reply: NextResponse.json({ error: KIT_RELOAD }, { status: 403 }) };
+    if ("kitChanges" in body) patch.kit = kitOver(data.team?.kit, body.kitChanges);
+    if ("logo" in body) {
+      patch.logo = sanitizeLogo(body.logo);
+      if (body.logo && !patch.logo) return { reply: NextResponse.json({ error: "That picture can't be used as the logo. Try a smaller one." }, { status: 400 }) };
+    }
+    if ("logoFill" in body) patch.logoFill = cleanFill(body.logoFill);
+    if ("logo" in body && !patch.logo) patch.logoFill = 1;
+    if ("logoSite" in body) patch.logoSite = siteUrl(body.logoSite)?.href || "";
 
-  // Merge just these team fields; players, fixtures and sessions are the
-  // freshly read copies, so any RSVP that landed meanwhile rides along intact.
-  const next = { ...data, team: { ...(data.team || {}), ...patch } };
-  await setData(team.slug, next);
-  return NextResponse.json({ ok: true, team: patch, ...(rulesFull ? { rulesFull: true } : {}) });
+    // Merge just these team fields; players, fixtures and sessions are the
+    // document as stored when written, so any RSVP that landed meanwhile rides
+    // along intact.
+    const next = { ...data, team: { ...(data.team || {}), ...patch } };
+    return { write: next, reply: NextResponse.json({ ok: true, team: patch, ...(rulesFull ? { rulesFull: true } : {}) }) };
+  });
+  return reply;
 }

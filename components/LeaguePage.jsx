@@ -93,12 +93,11 @@ export default function LeaguePage({ view } = {}) {
   const [loadError, setLoadError] = useState("");
   const [saveError, setSaveError] = useState("");
 
-  // Set-up, "Save for everyone" and "Sync now" are coach tools. Legacy
-  // team-code sites have no roles (anyone with the code is trusted); in
-  // account mode the WORN hat decides. The server enforces this regardless.
+  // Set-up, "Save for everyone" and "Sync now" are coach tools: the WORN
+  // hat decides. The server enforces this regardless.
   // Nothing is offered until the team's own set-up has loaded: the form must
   // never open on, and save over, a set-up it has not read.
-  const canManage = loaded && !!me && (me.mode === "code" || me.role === "coach");
+  const canManage = loaded && !!me && me.role === "coach";
 
   // One button syncs every draw the team has. Squadi's are pulled by the
   // server (/api/sync). A draw on Dribl is fetched here in the browser and

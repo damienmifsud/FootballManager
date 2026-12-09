@@ -1,0 +1,71 @@
+{
+  "week1": {
+    "year": 2027,
+    "file": "Cycle_1_Week_1_Session_Plans.pdf",
+    "setup": {
+      "s1b1": "XPAAM",
+      "s1b2": "XAPPP",
+      "s1b3": "XPAM",
+      "s2b1": "XAPM",
+      "s2b2": "PPA",
+      "s2b3": "PPPM",
+      "s2b4": "XPAM"
+    }
+  },
+  "week2": {
+    "year": 2027,
+    "file": "cycle_1_week_2_session_plans.pdf",
+    "setup": {
+      "s1b1": "XPAAM",
+      "s1b2": "XPAPM",
+      "s1b3": "XPAAMM",
+      "s2b1": "XPMMP",
+      "s2b2": "XAPP",
+      "s2b3": "PPPM",
+      "s2b4": "XPAMM"
+    }
+  },
+  "week3": {
+    "year": 2027,
+    "file": "cycle_1_week_3_session_plans.pdf",
+    "keep": ["Cruyff Turn"],
+    "setup": {
+      "s1b1": "XPAAM",
+      "s1b2": "XPAPM",
+      "s1b3": "XPAMM",
+      "s2b1": "XAMP",
+      "s2b2": "XAPP",
+      "s2b3": "XPAPM",
+      "s2b4": "XPAM"
+    }
+  },
+  "week4": {
+    "year": 2027,
+    "file": "cycle_1_week_4_session_plans.pdf",
+    "setup": {
+      "s1b1": "XPAAM",
+      "s1b2": "XPAPM",
+      "s1b3": "XPAMM",
+      "s2b1": "XPAP",
+      "s2b2": "XAPP",
+      "s2b3": "XPAM",
+      "s2b4": "XPAMM"
+    }
+  },
+  "week5": {
+    "year": 2027,
+    "file": "cycle_1_week_5_session_plans.pdf",
+    "setup": {
+      "s1b1": "XPAM",
+      "s1b2": "XAPPM",
+      "s1b3": "XMP",
+      "s2b1": "XPMMP",
+      "s2b2": "XAMPP",
+      "s2b3": "XPAMM",
+      "s2b4": "XPAM"
+    },
+    "stages": {
+      "s1b1": [["Free play", 10], ["With the scoring zone", 10]]
+    }
+  }
+}

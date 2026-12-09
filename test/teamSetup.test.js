@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import {
   DEFAULT_FEATURES, teamFeatures, sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo,
   STAFF_MAX, staffError, getStaff, applyRuleChanges, MAX_RULES,
-  DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, teamParentsSee, sanitizeParentsSee,
+  DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, teamParentsSee, parentsSeeGroups, parentsSeeUnity, sanitizeParentsSee,
   BUILTIN_RULES, DEFAULT_RULES, teamRules, sanitizeRules,
   sanitizeCoachFields, formationFits, sanitizeMatchFormat,
   sanitizeSeason, teamSeason, seasonLabel, seasonYears, seasonMonths, SEASON_YEAR
@@ -10,21 +10,31 @@ import {
 import { defaultFormatForAgeGroup } from "@/lib/planner";
 
 describe("teamFeatures", () => {
-  it("falls back to the pre-flag behaviour: fruit/gk/focus on, jersey and Suggest off", () => {
-    expect(teamFeatures(undefined)).toEqual({ fruitDuty: true, jerseyDuty: false, gkDuty: true, focus: true, suggest: false });
+  it("falls back to the pre-flag behaviour: fruit/gk/focus on, jersey, Suggest and Session plans off", () => {
+    expect(teamFeatures(undefined)).toEqual({ fruitDuty: true, jerseyDuty: false, gkDuty: true, focus: true, suggest: false, sessionPlans: false, unityTrophy: false });
     expect(teamFeatures({})).toEqual(DEFAULT_FEATURES);
   });
 
   it("merges saved flags over the defaults", () => {
     expect(teamFeatures({ features: { jerseyDuty: true, focus: false } }))
-      .toEqual({ fruitDuty: true, jerseyDuty: true, gkDuty: true, focus: false, suggest: false });
+      .toEqual({ fruitDuty: true, jerseyDuty: true, gkDuty: true, focus: false, suggest: false, sessionPlans: false, unityTrophy: false });
+  });
+});
+
+describe("the Session plans feature", () => {
+  it("is off until a team is given it, and is a switch like the others", () => {
+    expect(DEFAULT_FEATURES.sessionPlans).toBe(false);
+    expect(teamFeatures({}).sessionPlans).toBe(false);
+    expect(teamFeatures({ features: { sessionPlans: true } }).sessionPlans).toBe(true);
+    expect(sanitizeFeatures({ sessionPlans: 1 }).sessionPlans).toBe(true);
+    expect(sanitizeFeatures({}).sessionPlans).toBe(false);
   });
 });
 
 describe("sanitizeFeatures", () => {
   it("coerces to booleans and drops unknown keys", () => {
     const out = sanitizeFeatures({ fruitDuty: 0, jerseyDuty: "yes", hack: true });
-    expect(out).toEqual({ fruitDuty: false, jerseyDuty: true, gkDuty: true, focus: true, suggest: false });
+    expect(out).toEqual({ fruitDuty: false, jerseyDuty: true, gkDuty: true, focus: true, suggest: false, sessionPlans: false, unityTrophy: false });
     expect(out).not.toHaveProperty("hack");
   });
 
@@ -175,27 +185,27 @@ describe("sanitizeTrainingSessions", () => {
 
 describe("parents see", () => {
   it("defaults: live score and lineup on, plan and minutes off", () => {
-    expect(DEFAULT_PARENTS_SEE).toEqual({ planBeforeKickoff: false, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false });
+    expect(DEFAULT_PARENTS_SEE).toEqual({ planBeforeKickoff: false, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false, unityTrophy: false });
     expect(teamParentsSee(undefined)).toEqual(DEFAULT_PARENTS_SEE);
     expect(teamParentsSee({})).toEqual(DEFAULT_PARENTS_SEE);
   });
 
   it("merges saved flags over the defaults", () => {
     expect(teamParentsSee({ parentsSee: { planBeforeKickoff: true, liveScore: false } }))
-      .toEqual({ planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false });
+      .toEqual({ planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false, unityTrophy: false });
   });
 
   it("has a sentence-case label for every key, grouped in game order", () => {
     expect(Object.keys(PARENTS_SEE_LABELS).sort()).toEqual(Object.keys(DEFAULT_PARENTS_SEE).sort());
     expect(PARENTS_SEE_LABELS.planBeforeKickoff).toBe("Lineup and sub plan before kick-off");
     expect(PARENTS_SEE_LABELS.everyoneMinutes).toBe("Everyone's minutes after the game");
-    expect(PARENTS_SEE_GROUPS.map((g) => g.title)).toEqual(["Before kick-off", "During the game", "After the game"]);
+    expect(PARENTS_SEE_GROUPS.map((g) => g.title)).toEqual(["Before kick-off", "During the game", "After the game", "At training"]);
     expect(PARENTS_SEE_GROUPS.flatMap((g) => g.keys).sort()).toEqual(Object.keys(DEFAULT_PARENTS_SEE).sort());
   });
 
   it("sanitizeParentsSee coerces to booleans and drops unknown keys", () => {
     const out = sanitizeParentsSee({ planBeforeKickoff: 1, liveScore: "", ownChildMinutes: "yes", hack: true });
-    expect(out).toEqual({ planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: true, everyoneMinutes: false });
+    expect(out).toEqual({ planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: true, everyoneMinutes: false, unityTrophy: false });
     expect(out).not.toHaveProperty("hack");
   });
 
@@ -583,40 +593,12 @@ describe("Suggest: which teams and which coaches", () => {
     expect(canSuggest(team, "other@a.com")).toBe(false);
     expect(canSuggest({ ...team, features: { suggest: false } }, "coach@a.com")).toBe(false);
     expect(canSuggest({ suggestCoaches: ["coach@a.com"] }, "coach@a.com")).toBe(false); // off by default
-    expect(canSuggest(team, "")).toBe(false); // team-code mode has no email
+    expect(canSuggest(team, "")).toBe(false); // nobody signed in
     expect(canSuggest(team, null)).toBe(false);
   });
 });
 
-import { friendlyCode } from "@/lib/teamSetup";
-
-// The team code the server makes up when the setup sends none (app/api/teams):
-// two words and a number, easy to read out, drawn with Web Crypto.
-describe("friendlyCode — a team code made up", () => {
-  const SHAPE = /^(red|gold|swift|lucky|mighty|brave|flying|rapid)-(kanga|roo|striker|keeper|winger|boot|goal|eagle)-[1-9]\d$/;
-
-  it("is two words and a number from 10 to 99, joined by dashes", () => {
-    for (let i = 0; i < 200; i++) expect(friendlyCode()).toMatch(SHAPE);
-  });
-
-  it("varies from one code to the next", () => {
-    const codes = new Set(Array.from({ length: 50 }, () => friendlyCode()));
-    expect(codes.size).toBeGreaterThan(40);
-  });
-
-  it("takes each part from crypto.getRandomValues, the whole range of each", () => {
-    const spy = vi.spyOn(globalThis.crypto, "getRandomValues");
-    for (const p of [[0, 0, 0], [7, 15, 89], [4294967295, 4294967295, 4294967295]]) spy.mockImplementationOnce((arr) => { arr.set(p); return arr; });
-    try {
-      expect([friendlyCode(), friendlyCode(), friendlyCode()]).toEqual(["red-kanga-10", "rapid-eagle-99", "rapid-eagle-85"]);
-      expect(spy).toHaveBeenCalledTimes(3);
-      expect(spy.mock.calls[0][0]).toBeInstanceOf(Uint32Array);
-      expect(spy.mock.calls[0][0]).toHaveLength(3);
-    } finally { spy.mockRestore(); }
-  });
-});
-
-import { sanitizeClub, sanitizeKit, teamKits, gameKit, kitLabel } from "@/lib/teamSetup";
+import { sanitizeClub, sanitizeKit, kitOver, teamKits, gameKit, kitLabel } from "@/lib/teamSetup";
 
 describe("a team's club and the colours of its two kits", () => {
   it("sanitizeClub keeps a directory club as its key, and any other club as typed", () => {
@@ -636,6 +618,19 @@ describe("a team's club and the colours of its two kits", () => {
     expect(sanitizeKit({ home: "sky", away: "teal", third: "red" })).toEqual({ home: "sky" });
     expect(sanitizeKit({ home: "Sky", away: 7 })).toEqual({});
     for (const v of [null, undefined, "sky", ["sky", "navy"], 3, {}]) expect(sanitizeKit(v)).toEqual({});
+  });
+
+  it("kitOver puts each kit sent over the colours stored, takes one away for \"\" or null, and leaves the rest", () => {
+    const stored = { home: "sky", away: "navy" };
+    expect(kitOver(stored, { home: "green" })).toEqual({ home: "green", away: "navy" });
+    expect(kitOver(stored, { away: "" })).toEqual({ home: "sky" });
+    expect(kitOver(stored, { home: null, away: "white" })).toEqual({ away: "white" });
+    // A colour not in the palette, or anything else, leaves that kit as it is.
+    expect(kitOver(stored, { home: "teal", away: 7 })).toEqual(stored);
+    for (const sent of [{}, null, undefined, "green", ["green"]]) expect(kitOver(stored, sent)).toEqual(stored);
+    expect(kitOver(undefined, { home: "green" })).toEqual({ home: "green" });
+    expect(kitOver({ home: "teal", away: "navy" }, {})).toEqual({ away: "navy" });
+    expect(stored).toEqual({ home: "sky", away: "navy" }); // not changed in place
   });
 
   it("teamKits: a team that chose no colours has the red home kit and blue away kit it always had", () => {
@@ -670,5 +665,19 @@ describe("a team's club and the colours of its two kits", () => {
     expect(kitLabel(gameKit({ strip: "Red" }, { strip: "Blue" }))).toBe("Blue kit");
     expect(kitLabel(gameKit({ strip: "Red", kit: { home: "sky" } }, {}))).toBe("Sky blue kit");
     expect(kitLabel(null)).toBe("");
+  });
+});
+
+describe("parents see: the Unity Cup", () => {
+  it("the switch is offered only to a team that uses the trophy", () => {
+    expect(parentsSeeGroups({}).flatMap((g) => g.keys)).not.toContain("unityTrophy");
+    expect(parentsSeeGroups({}).map((g) => g.title)).toEqual(["Before kick-off", "During the game", "After the game"]);
+    expect(parentsSeeGroups({ unityTrophy: true }).at(-1)).toEqual({ title: "At training", keys: ["unityTrophy"] });
+  });
+  it("parents see it only with the trophy on for the team and the coach's switch on", () => {
+    expect(parentsSeeUnity({ features: { unityTrophy: true }, parentsSee: { unityTrophy: true } })).toBe(true);
+    expect(parentsSeeUnity({ features: { unityTrophy: true } })).toBe(false);
+    expect(parentsSeeUnity({ parentsSee: { unityTrophy: true } })).toBe(false);
+    expect(parentsSeeUnity(undefined)).toBe(false);
   });
 });

@@ -4,17 +4,16 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // /api/duty writes ONE fixture's fruit / gk / jersey duty and nothing else
 // (S7, D6). The worn hat decides: a coach hat may set or clear any duty, a
 // parent hat may claim or release fruit and jersey for their own child only,
-// a viewer nothing; legacy team-code mode trusts any code holder. D4: setting
+// a viewer nothing. D4: setting
 // the keeper also fills the plan's block-1 GK slot when the plan has one.
-// AUTH_ON is module-load state, so each block re-imports the route.
-const { auth, getData, setData, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+const { auth, getData, setData, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(),
-  teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(),
+  teamBySlug: vi.fn(),
   membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/store", () => ({ getData, setData }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/store", async () => ({ getData, setData, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
 const DATA = () => ({
@@ -266,26 +265,6 @@ describe("POST /api/duty — viewer hat", () => {
   });
 });
 
-describe("POST /api/duty — legacy team-code mode", () => {
-  it("lets any code holder assign or clear any duty without a session", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a" });
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await post(POST, { fixtureId: "f1", duty: "gk", playerId: "p3" }, { headers: { cookie: "site_auth=code" } });
-    expect(res.status).toBe(200);
-    expect(auth).not.toHaveBeenCalled();
-    expect(savedFixture("f1").gk).toBe("p3");
-    setData.mockClear();
-    expect((await post(POST, { fixtureId: "f1", duty: "fruit", playerId: "" }, { headers: { cookie: "site_auth=code" } })).status).toBe(200);
-    expect(savedFixture("f1").fruit).toBe("");
-  });
-
-  it("401s without a valid team-code cookie", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
-    const { POST } = await loadRoute({ authOn: false });
-    expect((await post(POST, { fixtureId: "f1", duty: "fruit", playerId: "p1" })).status).toBe(401);
-  });
-});
-
 describe("POST /api/duty — D4: the keeper is one field with the planner's block-1 GK", () => {
   it("setting gk also fills plan.assignments[0].GK when the plan has that slot; other blocks and fields untouched", async () => {
     coachSession();
@@ -352,5 +331,84 @@ describe("POST /api/duty — a player signed in with their own email", () => {
     expect(gk.status).toBe(403);
     expect(await gk.json()).toEqual({ error: "Only coaches can assign the goalkeeper." });
     expect(setData).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/duty — auto-assign", () => {
+  const AUTO = () => ({
+    team: { name: "A" },
+    players: [{ id: "p3", name: "Leo", number: 3 }, { id: "p1", name: "Sam", number: 1 }, { id: "p2", name: "Ella", number: 2 }],
+    fixtures: [
+      { id: "f1", dateISO: "2027-04-01", fruit: "", availability: {} },
+      { id: "f2", dateISO: "2027-04-08", fruit: "p3" },
+      { id: "f3", dateISO: "2027-04-15", availability: { p1: { status: "out" } } },
+      { id: "f4", dateISO: "2027-04-22", us: 1, them: 1 },
+      { id: "f5", dateISO: "2027-04-29", dutyMoved: { fruit: { from: "p2", to: "", at: 1 } } }
+    ]
+  });
+
+  it("fills the empty slots of the games named in squad order, keeping taken ones and skipping Out", async () => {
+    coachSession();
+    getData.mockResolvedValue(AUTO());
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await post(POST, { duty: "fruit", auto: true, fixtureIds: ["f1", "f2", "f3", "f4", "f5"] });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    // f1 → p1; f2 keeps p3; f3: after p3 wraps to p1, who is Out, so p2; f4 is scored; f5 → p3? p1 has 1, p2 1, p3 1: after p2 comes p3.
+    expect(body.assigned).toEqual([{ fixtureId: "f1", playerId: "p1" }, { fixtureId: "f3", playerId: "p2" }, { fixtureId: "f5", playerId: "p3" }]);
+    expect(savedFixture("f2").fruit).toBe("p3");
+    expect(savedFixture("f4").fruit).toBeUndefined();
+    expect(savedFixture("f5").dutyMoved).toBeUndefined();
+  });
+
+  it("is refused for a parent, and 400s on a bad list", async () => {
+    parentSession();
+    getData.mockResolvedValue(AUTO());
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await post(POST, { duty: "fruit", auto: true, fixtureIds: ["f1"] });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toMatch(/Only coaches/);
+    coachSession();
+    expect((await post(POST, { duty: "fruit", auto: true, fixtureIds: "f1" })).status).toBe(400);
+    expect((await post(POST, { duty: "snacks", auto: true, fixtureIds: [] })).status).toBe(400);
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing when every slot is already taken", async () => {
+    coachSession();
+    getData.mockResolvedValue(AUTO());
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await post(POST, { duty: "fruit", auto: true, fixtureIds: ["f2"] });
+    expect(await res.json()).toEqual({ ok: true, assigned: [] });
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("a coach's own choice clears the handed-on flag", async () => {
+    coachSession();
+    getData.mockResolvedValue(AUTO());
+    const { POST } = await loadRoute({ authOn: true });
+    await post(POST, { fixtureId: "f5", duty: "fruit", playerId: "p1" });
+    expect(savedFixture("f5").dutyMoved).toBeUndefined();
+    expect(savedFixture("f5").fruit).toBe("p1");
+  });
+});
+
+describe("POST /api/duty — in goal asked of volunteers", () => {
+  it("a parent may put their own child in goal only when the coach asks for volunteers", async () => {
+    parentSession();
+    const { POST } = await loadRoute({ authOn: true });
+    let res = await post(POST, { fixtureId: "f2", duty: "gk", playerId: "p1" });
+    expect(res.status).toBe(403);
+    const data = DATA();
+    data.team.dutyModes = { gk: "volunteer" };
+    getData.mockResolvedValue(data);
+    res = await post(POST, { fixtureId: "f2", duty: "gk", playerId: "p1" });
+    expect(res.status).toBe(200);
+    expect(savedFixture("f2").gk).toBe("p1");
+    // Taken by another family's child: nobody else can.
+    getData.mockResolvedValue({ ...data, fixtures: data.fixtures.map((f) => (f.id === "f2" ? { ...f, gk: "p2" } : f)) });
+    res = await post(POST, { fixtureId: "f2", duty: "gk", playerId: "p1" });
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toBe("That duty is already taken.");
   });
 });

@@ -21,6 +21,7 @@ vi.mock("@/lib/clientImage", () => ({ downscaleImage: vi.fn(() => new Promise((r
 import DashboardHost from "@/components/DashboardHost";
 import LeaguePage from "@/components/LeaguePage";
 import { getPageView } from "@/lib/pageView";
+import { applySquadChanges } from "@/lib/competitions";
 
 const iso = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const teamB = (more = {}) => ({
@@ -144,6 +145,73 @@ describe("a save the hub sends after it has been left by Back", () => {
     const [, pick] = sent("POST", "/api/competition-squad");
     expect(pick.body).toEqual({ comp: "cprem", changes: [{ player: "pb1", in: false }] });
     expect([pick.team, pick.role]).toEqual(["team-b", "coach"]);
+  });
+
+  it("a hub left and opened again while a squad save is out joins it: the coach's last switch is what is stored", async () => {
+    // The server's squads, each save's switches put over them as the route does.
+    const squads = {};
+    let first;
+    const store = (body) => {
+      const { playerIds } = applySquadChanges(squads[body.comp], body.changes, teamB().players);
+      if (playerIds === null) delete squads[body.comp]; else squads[body.comp] = playerIds;
+      return answer({ ok: true, comp: body.comp, playerIds, onTeam: ["pb1", "pb2"] });
+    };
+    route = (url, method) => {
+      if (url === "/api/data" && method === "GET") return Promise.resolve(answer(teamB({ competitionSquads: { ...squads } }), { "X-Team-Slug": "team-b" }));
+      if (url === "/api/competition-squad" && method === "GET") return Promise.resolve(answer({ competitions: [{ id: "cprem", name: "Premier" }] }));
+      if (url === "/api/competition-squad" && method === "POST") {
+        const body = calls.at(-1).body;
+        return sent("POST", url).length === 1
+          ? new Promise((r) => { first = () => r(store(body)); })
+          : Promise.resolve(store(body));
+      }
+      return undefined;
+    };
+    const settings = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Viewing as" }));
+      fireEvent.click(await screen.findByText("Team settings"));
+    };
+    const bella = () => screen.findByRole("switch", { name: "Bella Brown is in the Premier squad" });
+    const page = await hubFromLeague();
+    await settings();
+    fireEvent.click(await screen.findByRole("switch", { name: "Everyone is in the Premier squad" }));
+    await waitFor(() => expect(first).toBeTypeOf("function"));
+    fireEvent.click(await bella()); // Bella off, waiting its turn
+    back(page);
+    page.rerender(<DashboardHost view={HUB_B} />);
+    await screen.findByRole("button", { name: "Viewing as" }, { timeout: 4000 });
+    await settings();
+    // The hub opened again shows the coach's switches, though its document was read without them.
+    expect((await bella()).getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(await bella()); // Bella back on
+    expect(sent("POST", "/api/competition-squad")).toHaveLength(1); // waits behind the save still out
+    first();
+    await waitFor(() => expect(sent("POST", "/api/competition-squad")).toHaveLength(2));
+    await waitFor(() => expect(squads).toEqual({ cprem: ["pb1", "pb2"] }));
+    expect(sent("POST", "/api/competition-squad")[1].body.changes).toEqual([{ player: "pb1", in: false }, { player: "pb1", in: true }]);
+    await waitFor(async () => expect((await bella()).getAttribute("aria-checked")).toBe("true"));
+  });
+
+  it("what was said about a squad save answered before the hub was left is not said again on the hub opened again", async () => {
+    route = (url, method) => {
+      if (url === "/api/competition-squad" && method === "GET") return Promise.resolve(answer({ competitions: [{ id: "cprem", name: "Premier" }] }));
+      if (url === "/api/competition-squad" && method === "POST") return Promise.resolve(new Response("{}", { status: 500, headers: { "Content-Type": "application/json" } }));
+      return undefined;
+    };
+    const settings = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Viewing as" }));
+      fireEvent.click(await screen.findByText("Team settings"));
+    };
+    const page = await hubFromLeague();
+    await settings();
+    fireEvent.click(await screen.findByRole("switch", { name: "Everyone is in the Premier squad" }));
+    await screen.findByRole("alert");
+    back(page);
+    page.rerender(<DashboardHost view={HUB_B} />);
+    await screen.findByRole("button", { name: "Viewing as" }, { timeout: 4000 });
+    await settings();
+    await screen.findByRole("switch", { name: "Everyone is in the Premier squad" });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("an import's season, written once its sessions are saved, goes to the hub's team when that save answers after Back", async () => {

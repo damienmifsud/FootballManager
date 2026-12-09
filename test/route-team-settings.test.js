@@ -4,17 +4,15 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // /api/team-settings writes ONLY the named team.* fields (parentsSee,
 // matchFormat, rules) and nothing else — players/fixtures/sessions come from
 // the fresh server-side read, so an RSVP that landed after the coach loaded
-// the settings screen survives their save. Coach-gated in account mode; any
-// code holder in legacy mode. AUTH_ON is module-load state, so each block
-// re-imports the route.
-const { auth, getData, setData, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+// the settings screen survives their save. The coach hat's alone.
+const { auth, getData, setData, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(),
-  teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(),
+  teamBySlug: vi.fn(),
   membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/store", () => ({ getData, setData }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/store", async () => ({ getData, setData, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
 const PARENTS_SEE = { planBeforeKickoff: true, liveScore: false };
@@ -185,25 +183,6 @@ describe("POST /api/team-settings — account mode", () => {
   });
 });
 
-describe("POST /api/team-settings — legacy team-code mode", () => {
-  it("lets any code holder save settings without a session", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a" });
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await POST(fakeRequest({ body: { parentsSee: PARENTS_SEE }, headers: { cookie: "site_auth=code" } }));
-    expect(res.status).toBe(200);
-    expect(auth).not.toHaveBeenCalled();
-    expect(teamFromCookieHeader).toHaveBeenCalledWith("site_auth=code");
-    expect(setData.mock.calls[0][1].team.parentsSee).toMatchObject({ planBeforeKickoff: true, liveScore: false });
-  });
-
-  it("401s without a valid team-code cookie", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
-    const { POST } = await loadRoute({ authOn: false });
-    expect((await POST(fakeRequest({ body: { parentsSee: PARENTS_SEE } }))).status).toBe(401);
-    expect(setData).not.toHaveBeenCalled();
-  });
-});
-
 describe("POST /api/team-settings — parentsSee", () => {
   it("saves the sanitised flags, keeps other team keys and echoes only what was saved", async () => {
     coachSession();
@@ -212,7 +191,7 @@ describe("POST /api/team-settings — parentsSee", () => {
       body: { parentsSee: { planBeforeKickoff: "yes", liveScore: 0, ownChildMinutes: 1, secretKey: true } }
     }));
     expect(res.status).toBe(200);
-    const expected = { planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: true, everyoneMinutes: false };
+    const expected = { planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: true, everyoneMinutes: false, unityTrophy: false };
     const [slug, saved] = setData.mock.calls[0];
     expect(slug).toBe("a");
     expect(saved.team.parentsSee).toEqual(expected);
@@ -235,7 +214,7 @@ describe("POST /api/team-settings — parentsSee", () => {
     const { POST } = await loadRoute({ authOn: true });
     const res = await POST(fakeRequest({ body: { parentsSee: { everyoneMinutes: true } } }));
     expect(res.status).toBe(200);
-    const expected = { planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: false, everyoneMinutes: true };
+    const expected = { planBeforeKickoff: true, liveScore: false, liveLineup: true, ownChildMinutes: false, everyoneMinutes: true, unityTrophy: false };
     expect(setData.mock.calls[0][1].team.parentsSee).toEqual(expected);
     // The answer has every switch, as stored.
     expect((await res.json()).team).toEqual({ parentsSee: expected });
@@ -247,7 +226,7 @@ describe("POST /api/team-settings — parentsSee", () => {
     const res = await POST(fakeRequest({ body: { parentsSee: "everything" } }));
     expect(res.status).toBe(200);
     expect(setData.mock.calls[0][1].team.parentsSee).toEqual({
-      planBeforeKickoff: false, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false
+      planBeforeKickoff: false, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false, unityTrophy: false
     });
   });
 });
@@ -485,7 +464,7 @@ describe("POST /api/team-settings — narrow write", () => {
     expect(res.status).toBe(200);
     const saved = setData.mock.calls[0][1];
     // The setting went through...
-    expect(saved.team.parentsSee).toEqual({ planBeforeKickoff: true, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false });
+    expect(saved.team.parentsSee).toEqual({ planBeforeKickoff: true, liveScore: true, liveLineup: true, ownChildMinutes: false, everyoneMinutes: false, unityTrophy: false });
     // ...and the late RSVP is still there, unchanged, alongside the earlier one.
     expect(saved.fixtures[0].availability.p2).toEqual(rsvp);
     expect(saved.fixtures[0].availability.p1).toEqual({ status: "in", by: "coach@a.com", at: 1 });
@@ -627,7 +606,7 @@ describe("POST /api/team-settings — kit (the colours of the two kits)", () => 
   it("saves the home and away colours, keeps every other team key and echoes only what was saved", async () => {
     coachSession();
     const { POST } = await loadRoute({ authOn: true });
-    const res = await POST(fakeRequest({ body: { kit: { home: "sky", away: "navy" } } }));
+    const res = await POST(fakeRequest({ body: { kitChanges: { home: "sky", away: "navy" } } }));
     expect(res.status).toBe(200);
     const [, saved] = setData.mock.calls[0];
     const original = DATA();
@@ -641,7 +620,7 @@ describe("POST /api/team-settings — kit (the colours of the two kits)", () => 
     const { POST } = await loadRoute({ authOn: true });
     for (const [kit, kept] of [[{ home: "teal", away: "navy" }, { away: "navy" }], [{ home: "Red" }, {}], ["sky", {}], [null, {}], [["sky"], {}]]) {
       setData.mockClear();
-      const res = await POST(fakeRequest({ body: { kit } }));
+      const res = await POST(fakeRequest({ body: { kitChanges: kit } }));
       expect(res.status).toBe(200);
       expect(setData.mock.calls[0][1].team.kit).toEqual(kept);
     }
@@ -651,11 +630,36 @@ describe("POST /api/team-settings — kit (the colours of the two kits)", () => 
     coachSession();
     getData.mockResolvedValue({ ...DATA(), team: { ...DATA().team, strip: "Blue", kit: { home: "sky" } } });
     const { POST } = await loadRoute({ authOn: true });
-    await POST(fakeRequest({ body: { kit: { home: "green", away: "white" } } }));
+    await POST(fakeRequest({ body: { kitChanges: { home: "green", away: "white" } } }));
     expect(setData.mock.calls[0][1].team).toMatchObject({ strip: "Blue", kit: { home: "green", away: "white" } });
     setData.mockClear();
     await POST(fakeRequest({ body: { strip: "Red" } }));
     expect(setData.mock.calls[0][1].team).toMatchObject({ strip: "Red", kit: { home: "sky" } });
+  });
+
+  it("goes kit by kit, over the colours as stored: a kit not sent keeps the colour another coach gave it", async () => {
+    coachSession();
+    // Another coach made the away kit white after this page loaded it as navy.
+    getData.mockResolvedValue({ ...DATA(), team: { ...DATA().team, kit: { home: "sky", away: "white" } } });
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { kitChanges: { home: "green" } } }));
+    expect(setData.mock.calls[0][1].team.kit).toEqual({ home: "green", away: "white" });
+    // The answer is both kits as stored.
+    expect(await res.json()).toEqual({ ok: true, team: { kit: { home: "green", away: "white" } } });
+    // "" takes one kit's colour away and leaves the other.
+    setData.mockClear();
+    await POST(fakeRequest({ body: { kitChanges: { away: "" } } }));
+    expect(setData.mock.calls[0][1].team.kit).toEqual({ home: "sky" });
+  });
+
+  it("both kits sent together, as a page opened before colours went kit by kit sends them, are refused with words to reload", async () => {
+    coachSession();
+    getData.mockResolvedValue({ ...DATA(), team: { ...DATA().team, kit: { home: "sky", away: "white" } } });
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { kit: { home: "green", away: "navy" } } }));
+    expect(res.status).toBe(403); // the status whose words such a page shows
+    expect(await res.json()).toEqual({ error: "Team settings has been updated. Reload the page, then change the colour again." });
+    expect(setData).not.toHaveBeenCalled();
   });
 
   it("is a coach's to set, never a parent's", async () => {
@@ -663,7 +667,31 @@ describe("POST /api/team-settings — kit (the colours of the two kits)", () => 
     membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", teamName: "A", role: "parent", playerId: "p1", playerName: "Sam" }] });
     teamBySlug.mockResolvedValue({ slug: "a", name: "A" });
     const { POST } = await loadRoute({ authOn: true });
-    expect((await POST(fakeRequest({ body: { kit: { home: "sky" } } }))).status).toBe(403);
+    expect((await POST(fakeRequest({ body: { kitChanges: { home: "sky" } } }))).status).toBe(403);
+    expect(setData).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/team-settings — how each duty is filled", () => {
+  it("a coach sets a duty to volunteers, over the others as stored; junk is left out", async () => {
+    coachSession();
+    const data = DATA();
+    data.team.dutyModes = { gk: "volunteer" };
+    getData.mockResolvedValue(data);
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { dutyModes: { fruit: "volunteer", jersey: "sometimes", snacks: "auto" } } }));
+    expect(res.status).toBe(200);
+    expect((await res.json()).team).toEqual({ dutyModes: { gk: "volunteer", fruit: "volunteer" } });
+    const saved = setData.mock.calls[0][1];
+    expect(saved.team.dutyModes).toEqual({ gk: "volunteer", fruit: "volunteer" });
+    expectRestUntouched(saved, data);
+  });
+
+  it("a parent can't change it", async () => {
+    parentSession();
+    getData.mockResolvedValue(DATA());
+    const { POST } = await loadRoute({ authOn: true });
+    expect((await POST(fakeRequest({ body: { dutyModes: { fruit: "volunteer" } } }))).status).toBe(403);
     expect(setData).not.toHaveBeenCalled();
   });
 });

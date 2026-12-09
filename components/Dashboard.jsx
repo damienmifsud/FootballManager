@@ -2,35 +2,39 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, createContext, useContext } from "react";
 import {
   Home, CalendarDays, Users, Apple, ShieldCheck, Plus, Pencil,
-  Trash2, X, Lock, Unlock, Trophy, MapPin, Clock, ChevronRight, Check,
+  Trash2, X, Lock, Trophy, MapPin, Clock, ChevronRight, Check,
   Settings as SettingsIcon, Star, Info,
   Calendar, ClipboardList, ChevronLeft, Dumbbell, Repeat, Play, Download,
   Send, Phone, MessageSquare, Mail, Sparkles, FileText, Cake, Shirt, GripVertical,
-  Eye, User, LogOut, Navigation, Video, MessageCircle, Medal, Upload, ArrowLeftRight
+  Eye, LogOut, Navigation, Video, MessageCircle, Medal, Upload, ArrowLeftRight, Bot
 } from "lucide-react";
 // Pure data/display helpers live in lib/dashboardData.js so they can be unit
 // tested; everything below (ICS export, components) uses them from here.
 import {
   isoLocal, addDays, computeStats, nextFixture, isPastGame, fmtDate,
-  countdown, ytId, videoKind, mapsUrl, activeOn, intlPhone, recentChanges,
+  countdown, ytId, videoKind, mapsUrl, placeUrl, mapLink, activeOn, intlPhone, recentChanges,
   initials, secToClock, clockToSec, occurrences, monthItems, upcomingItems,
   nextBirthdays, isCarnival, carnivalOf, isCarnivalGame, carnivalGameRows, carnivalMeta, carnivalDescription, pitchLabel,
   playerFullName, timeWindow, twinOf, sideOf, teamSides, sideName, inSideOrder
 } from "@/lib/dashboardData";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
+import { themeCss, rememberClub } from "@/lib/clubTheme";
 import { saveQueue, giveUpAfter, SAVE_TIMEOUT_MS } from "@/lib/saveQueue";
 import { changedKeys, undoChanges } from "@/lib/protect";
 import { apiFetch, answerTeam, headersFor } from "@/lib/pageView";
+import { ensurePdfjs } from "@/lib/pdfjs";
 import { parsePlayerImport, mergeImportedPlayers, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
 import { parseScheduleImport, onlyGroups, mergeSchedule, scheduleTemplate, stampImport, importBatches, removeImport } from "@/lib/scheduleImport";
 import { planResults, applyResults } from "@/lib/resultsImport";
-import { teamFeatures, teamParentsSee, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, teamRules, ruleLabel, canSuggest, teamSeason, sanitizeSeason, seasonLabel, seasonYears, seasonMonths, sanitizeStrip, sanitizeKit, gameKit, teamKits, kitLabel, getStaff, STAFF_MAX } from "@/lib/teamSetup";
+import { teamFeatures, teamParentsSee, PARENTS_SEE_LABELS, parentsSeeGroups, parentsSeeUnity, teamRules, ruleLabel, canSuggest, teamSeason, sanitizeSeason, seasonLabel, seasonYears, seasonMonths, sanitizeStrip, sanitizeKit, gameKit, teamKits, kitLabel, getStaff, STAFF_MAX } from "@/lib/teamSetup";
 import { seasonICS } from "@/lib/ics";
 // Competitions (a team's draws beyond its season): labels, list order and
 // what counts toward the season. On a line of its own so the long import
 // above is not a meeting point for every change to this file.
-import { competitionOf, countsForSeason, roundLabel, hasSeveralDraws, byKickOff, competitionSquad, inSquad, playersFor, nextFixtureFor, squadSaveNote, SQUAD_NEEDS_SOMEONE, SQUAD_STILL_SAVING } from "@/lib/dashboardData";
+import { competitionOf, countsForSeason, inSeason, roundLabel, hasSeveralDraws, byKickOff, competitionSquad, inSquad, playersFor, nextFixtureFor, squadSaveNote, SQUAD_NEEDS_SOMEONE, SQUAD_STILL_SAVING } from "@/lib/dashboardData";
 import { fieldOf, sharedGround, roundShort } from "@/lib/dashboardData";
+import { autoAssign, withDuty, dutyMode } from "@/lib/dutyRotation";
+import { gameDutyText, rosterText } from "@/lib/dutyShare";
 import { roundNameText, roundTag } from "@/lib/rounds";
 import {
   FORMATION_PRESETS, fallbackFormation, defaultFormatForAgeGroup, resolveFormat, parseFormation,
@@ -46,11 +50,15 @@ import LogoPicker from "@/components/LogoPicker";
 import { hatLabel, kidNames, isPlayerHat, joinNames as joinKidNames } from "@/lib/hats";
 import { cannedQuestions, cannedAnswer, askFallback } from "@/lib/askCanned";
 import { signOut } from "next-auth/react";
+import { tabSaves } from "@/lib/tabSaves";
+import SessionPlan, { SessionPlanCard, SessionPlansSheet, SESSION_PLAN_CSS } from "@/components/SessionPlan";
+import UnityTrophy, { UnityCard, UNITY_CSS } from "@/components/UnityTrophy";
+import { unityDays } from "@/lib/unity";
 
 /* ============================================================
    STORAGE
    Single shared key so every parent who opens the artifact
-   sees the same dashboard. Coach edits behind a light PIN.
+   sees the same dashboard. Sign-in decides who can edit.
 ============================================================ */
 const KEY = "fqdash_data_v1";
 // The load answered for a team other than the page's (see the load effect).
@@ -99,7 +107,7 @@ function sampleData() {
     { id: uid(), title: "Team photo day", kind: "event", recur: "once", dateISO: `${SEASON}-06-20`, time: "08:30", endTime: "09:30", location: "Clubhouse", notes: "Full kit, arrive 15 min early." }
   ];
   return {
-    team: { name: "Olympic FC U8 Kangaroos White", ageGroup: "U8", division: "Kangaroos K1 Central Hub", headCoach: "Byron", assistantCoach: "Damien", coachPin: "" },
+    team: { name: "Olympic FC U8 Kangaroos White", ageGroup: "U8", division: "Kangaroos K1 Central Hub", headCoach: "Byron", assistantCoach: "Damien" },
     players, fixtures, sessions, isSample: true
   };
 }
@@ -110,19 +118,6 @@ function sampleData() {
 // computeStats, nextFixture, isPastGame, fmtDate, countdown, ytId, videoKind,
 // mapsUrl, activeOn, intlPhone and recentChanges now live in lib/dashboardData.js.
 
-// Per-device "who's responding" identity. On the deployed site a small shim
-// (window.identityGet/Set) persists this in a cookie; in the preview it's
-// session-only. We never store credentials — this scopes editing and stamps
-// responses, gated behind the team code parents already hold.
-// team: the team this page was opened for. It is read during the first
-// render, when the page view (lib/pageView.js) can still be the page being
-// left's, so the page says its own.
-function readIdentity(team) {
-  try { return (typeof window !== "undefined" && window.identityGet) ? window.identityGet(team) : null; } catch { return null; }
-}
-function saveIdentity(v, team) {
-  try { if (typeof window !== "undefined" && window.identitySet) window.identitySet(v, team); } catch {}
-}
 const fmtWhen = (ts) => {
   if (!ts) return "";
   const d = new Date(ts);
@@ -131,26 +126,6 @@ const fmtWhen = (ts) => {
 
 // Extract text from a PDF in the browser via pdf.js (loaded from CDN on demand).
 // We store the extracted text (not the PDF) so the Ask feature stays small/fast.
-let _pdfjs;
-function ensurePdfjs() {
-  return new Promise((resolve, reject) => {
-    if (_pdfjs) return resolve(_pdfjs);
-    if (typeof window !== "undefined" && window.pdfjsLib) {
-      _pdfjs = window.pdfjsLib;
-      _pdfjs.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-      return resolve(_pdfjs);
-    }
-    const s = document.createElement("script");
-    s.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
-    s.onload = () => {
-      _pdfjs = window.pdfjsLib;
-      _pdfjs.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-      resolve(_pdfjs);
-    };
-    s.onerror = () => reject(new Error("Could not load the PDF reader"));
-    document.head.appendChild(s);
-  });
-}
 async function pdfToText(file) {
   const pdfjsLib = await ensurePdfjs();
   const buf = await file.arrayBuffer();
@@ -291,10 +266,13 @@ const CSS = `
   --green-tint:#E6F6EC; --green-strong:#1F8A4C;
   --blue-tint:#E6F0FF; --blue-strong:#2563A8; --pink-tint:#FCE7F3; --pink-strong:#BE185D;
   --ev-birthday:#BE185D; --chart-against:#D9D3D4; --row-mine:#FFF7F8;
+  /* --pitch-tint: the brand colour's light shade. A team of another club gets
+     its own --pitch, --pitch-d, --pitch-tint and --row-mine (lib/clubTheme.js). */
+  --pitch-tint:#FDEAEC;
   --card-gap:14px;
   --header-bg:rgba(255,255,255,.96); --header-blur:10px;
   --nav-bg:rgba(255,255,255,.96); --nav-blur:12px; --nav-inset:14px;
-  --nav-active-bg:#FDEAEC; --nav-active-fg:var(--pitch); --nav-idle-fg:var(--muted);
+  --nav-active-bg:var(--pitch-tint); --nav-active-fg:var(--pitch); --nav-idle-fg:var(--muted);
   --shadow-nav:0 10px 30px rgba(26,16,18,.14);
   --sheet-overlay:rgba(26,16,18,.38); --shadow-sheet:0 -10px 30px rgba(26,16,18,.18);
   --toast-bg:var(--ink); --shadow-toast:0 10px 30px rgba(20,6,10,.3);
@@ -337,8 +315,8 @@ const CSS = `
 .wrap{padding:16px 16px 8px;}
 .banner{background:#fff8e6;border:1px solid #f3dca0;color:#7a5a12;border-radius:14px;
   padding:11px 13px;font-size:12.5px;display:flex;gap:9px;align-items:flex-start;margin-bottom:14px;}
-.banner button{margin-left:auto;background:var(--amber);color:#fff;border:none;border-radius:8px;
-  padding:6px 10px;font-weight:700;font-size:11px;cursor:pointer;white-space:nowrap;}
+.banner button,.banner .bbtn{margin-left:auto;background:var(--amber);color:#fff;border:none;border-radius:8px;
+  padding:6px 10px;font-weight:700;font-size:11px;cursor:pointer;white-space:nowrap;text-decoration:none;}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;
   box-shadow:0 1px 2px rgba(10,30,18,.04);margin-bottom:14px;}
 .label{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:700;}
@@ -386,7 +364,7 @@ const CSS = `
 .dutycard{padding:12px 16px;display:flex;align-items:center;gap:12px;cursor:pointer;text-align:left;color:var(--ink);}
 .dc-slot{display:flex;align-items:center;gap:9px;flex:1;min-width:0;}
 .dc-ic{width:30px;height:30px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
-.dc-ic.fruit{background:var(--amber-tint);color:var(--amber-strong);} .dc-ic.gk{background:var(--red-tint);color:var(--pitch);}
+.dc-ic.fruit{background:var(--amber-tint);color:var(--amber-strong);} .dc-ic.gk{background:var(--pitch-tint);color:var(--pitch);}
 .dc-ic.jersey{background:var(--blue-tint);color:var(--blue-strong);}
 .dc-txt{min-width:0;}
 .dc-label{font-size:10px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);}
@@ -404,7 +382,7 @@ const CSS = `
 .wk-dow{font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);}
 .wk-num{font-family:'Anton',sans-serif;font-weight:400;font-size:20px;line-height:1;margin-top:1px;}
 .wk-ic{width:32px;height:32px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
-.wk-ic.game{background:var(--red-tint);color:var(--pitch);} .wk-ic.training{background:var(--amber-tint);color:var(--amber-strong);}
+.wk-ic.game{background:var(--pitch-tint);color:var(--pitch);} .wk-ic.training{background:var(--amber-tint);color:var(--amber-strong);}
 .wk-ic.birthday{background:var(--pink-tint);color:var(--pink-strong);} .wk-ic.event{background:var(--blue-tint);color:var(--blue-strong);}
 .wk-ic.carnival{background:var(--red-tint);color:var(--red-strong);}
 .wk-ic.opp{background:none;border-radius:0;}
@@ -419,7 +397,7 @@ const CSS = `
 .tile{background:var(--paper);border-radius:14px;padding:10px 6px;text-align:center;}
 .tile .v{font-family:'Anton',sans-serif;font-weight:400;font-size:24px;line-height:1;}
 .tile .k{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-top:4px;}
-.tile.pts{background:var(--red-tint);} .tile.pts .v,.tile.pts .k{color:var(--pitch);}
+.tile.pts{background:var(--pitch-tint);} .tile.pts .v,.tile.pts .k{color:var(--pitch);}
 .formrow{display:flex;gap:6px;margin-top:12px;align-items:center;}
 .formrow .label{margin-right:6px;}
 .pip{width:24px;height:24px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;color:#fff;}
@@ -467,7 +445,7 @@ const CSS = `
 .fx .score.w{color:var(--win);} .fx .score.l{color:var(--red);} .fx .score.d{color:var(--muted);}
 .fx .upc{font-size:11px;font-weight:700;color:var(--amber);text-transform:uppercase;letter-spacing:.06em;}
 .hatag{display:inline-block;font-size:9px;font-weight:800;padding:2px 5px;border-radius:5px;margin-left:6px;vertical-align:middle;}
-.hatag.H{background:#fdeaec;color:var(--pitch);} .hatag.A{background:#eef0f2;color:#5b6b61;}
+.hatag.H{background:var(--pitch-tint);color:var(--pitch);} .hatag.A{background:#eef0f2;color:#5b6b61;}
 .numbadge{position:absolute;bottom:-4px;right:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;
   background:var(--pitch);color:#fff;font-family:'Anton';font-size:11px;display:flex;align-items:center;justify-content:center;border:2px solid #fff;}
 /* squad (S5, Direction C): Players card rows and the Coaches card */
@@ -594,7 +572,7 @@ const CSS = `
 .st-tiles .tile{background:var(--card);border:1px solid var(--line);padding:10px 4px;}
 .st-tiles .tile .k{font-size:9px;}
 .st-tiles .tile.won .v{color:var(--win);} .st-tiles .tile.drew .v{color:#9AA3A6;} .st-tiles .tile.lost .v{color:var(--red);}
-.st-tiles .tile.pts{background:var(--red-tint);border-color:var(--red-tint);}
+.st-tiles .tile.pts{background:var(--pitch-tint);border-color:var(--pitch-tint);}
 .st-fad{padding:12px 16px 14px;}
 .st-fad .row{display:flex;align-items:center;gap:14px;}
 .st-fad .k{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);}
@@ -733,6 +711,20 @@ const CSS = `
 .du-val{font-size:14px;font-weight:800;}
 .du-val.none{color:var(--muted);}
 .du-hint{font-size:11px;color:var(--muted);}
+.du-moved{font-size:11px;font-weight:700;color:var(--amber-strong);background:var(--amber-tint);border-radius:6px;padding:2px 6px;margin-top:3px;display:inline-block;}
+.du-auto{padding:12px 16px;}
+.du-auto .dc-label{margin-bottom:2px;}
+.du-auto-note{font-size:12px;color:var(--muted);line-height:1.4;}
+.rs-vol{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;}
+.rs-vol-h{font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;}
+.rs-vol-row{display:flex;align-items:center;gap:10px;padding:8px 0;}
+.rs-vol-row .softpill{cursor:pointer;}
+.du-share{margin:10px 0 8px;border:none;cursor:pointer;font:inherit;}
+.du-mode{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 0 0;}
+.du-mode+.du-mode{border-top:1px solid var(--line);margin-top:10px;}
+.du-mode-name{font-weight:800;font-size:14px;min-width:80px;}
+.du-seg{display:flex;gap:6px;}
+.du-fill{margin-left:auto;border:none;cursor:pointer;font:inherit;}
 .du-claim{border:none;border-radius:999px;padding:8px 12px;font:inherit;font-size:12px;font-weight:800;cursor:pointer;min-height:34px;flex-shrink:0;
   background:var(--pitch);color:#fff;}
 .ds-body{font-size:14px;color:var(--ink);margin-top:14px;line-height:1.5;}
@@ -750,6 +742,8 @@ const CSS = `
 .ds-name{flex:1;min-width:0;font-weight:800;font-size:14px;}
 .ds-sub{font-size:12px;color:var(--muted);white-space:nowrap;}
 .note{font-size:12px;color:var(--muted);line-height:1.5;}
+.note.bad{color:var(--red-strong);}
+.place-link{color:inherit;text-decoration:underline;text-underline-offset:2px;}
 .squadnote{margin-top:10px;}
 .sq-comp{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);}
 .sq-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
@@ -785,7 +779,7 @@ const CSS = `
 .cal-cell{height:54px;border:none;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
   padding:0;cursor:pointer;background:transparent;color:var(--ink);font:inherit;}
 .cal-cell .n{font-size:13px;line-height:1;font-weight:500;}
-.cal-cell.today{background:var(--red-tint);color:var(--pitch);}
+.cal-cell.today{background:var(--pitch-tint);color:var(--pitch);}
 .cal-cell.sel{background:var(--pitch);color:#fff;}
 .cal-cell.today .n,.cal-cell.sel .n{font-weight:800;}
 .cal-blank{height:54px;}
@@ -815,7 +809,7 @@ const CSS = `
 .sub-links{display:flex;gap:16px;flex-wrap:wrap;}
 .sub-links .ghostlink{padding:8px 0 0;min-height:32px;display:inline-flex;align-items:center;gap:6px;}
 .kpill{font-size:9px;font-weight:800;padding:2px 6px;border-radius:5px;text-transform:uppercase;letter-spacing:.04em;}
-.kpill.game{background:#fdeaec;color:var(--pitch);} .kpill.training{background:#fff1da;color:#b3760a;} .kpill.event{background:#e6f0ff;color:#2563a8;} .kpill.birthday{background:#fde7f3;color:#d6409f;}
+.kpill.game{background:var(--pitch-tint);color:var(--pitch);} .kpill.training{background:#fff1da;color:#b3760a;} .kpill.event{background:#e6f0ff;color:#2563a8;} .kpill.birthday{background:#fde7f3;color:#d6409f;}
 .kpill.carnival{background:var(--red-tint);color:var(--red-strong);}
 /* Carnival sheet: the day's games (time · crest · opponent · pitch). */
 .cv-game{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);}
@@ -850,7 +844,7 @@ const CSS = `
 .fc-pt{font-size:13px;display:flex;gap:8px;align-items:baseline;line-height:1.35;}
 .fc-pt:before{content:"•";color:var(--pitch);flex-shrink:0;}
 .fc-foot{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.4;}
-/* who's-responding picker (legacy sign-in sheet) */
+/* a tappable row of a name in a sheet */
 .pickrow{display:flex;align-items:center;gap:9px;padding:9px 2px;border-bottom:1px solid var(--line);cursor:pointer;}
 .pickrow:last-child{border-bottom:none;}
 .pickname{flex:1;font-weight:600;font-size:14px;min-width:110px;}
@@ -925,7 +919,7 @@ const CSS = `
   flex-shrink:0;display:inline-flex;align-items:center;gap:5px;min-height:32px;}
 .mpills{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap;}
 .mpill{border-radius:999px;padding:5px 10px;font-size:12px;font-weight:800;background:var(--soft);color:var(--muted);}
-.mpill.kit{background:var(--red-tint);color:var(--pitch);}
+.mpill.kit{background:var(--pitch-tint);color:var(--pitch);}
 .kitsw{display:flex;flex-wrap:wrap;gap:8px;}
 .kitsw-b{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);padding:0;cursor:pointer;flex-shrink:0;}
 .kitsw-b.on{box-shadow:0 0 0 2px var(--card,#fff),0 0 0 4px var(--ink);}
@@ -939,7 +933,7 @@ const CSS = `
 .gr-n{font-size:12px;color:var(--muted);}
 .card.quiet{padding:14px 16px;font-size:13px;color:var(--muted);line-height:1.45;}
 .linkcard{padding:12px 16px;display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink);cursor:pointer;width:100%;text-align:left;font:inherit;}
-.lc-ic{width:36px;height:36px;border-radius:11px;background:var(--red-tint);color:var(--pitch);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
+.lc-ic{width:36px;height:36px;border-radius:11px;background:var(--pitch-tint);color:var(--pitch);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
 .lc-body{flex:1;min-width:0;}
 .lc-title{display:block;font-weight:800;font-size:14px;}
 .lc-sub{display:block;font-size:12px;color:var(--muted);}
@@ -1157,22 +1151,24 @@ export default function App({ view } = {}) {
   // settings, match, whosin), last on top.
   const [tab, setTab] = useState("home");
   const [stack, setStack] = useState([]);
-  // Coach mode. Account mode derives it from the server-resolved role (no
-  // toggle); legacy team-code mode enters it from the Viewing-as sheet.
+  // Coach mode: the server-resolved role decides it (no toggle).
   const [isCoach, setIsCoach] = useState(false);
-  const [viewer, setViewerState] = useState(() => readIdentity(view?.team) || { kind: "guest" });
-  const setViewer = (v) => { setViewerState(v); saveIdentity(v, view?.team); };
   const [modal, setModal] = useState(null); // {type, payload}
   // The month the Calendar tab shows ({ year, month }) within the team's
   // season window. Lives here so the root header's kicker can read it. Until
   // the user navigates (or if the season changes under it) it is today's month
   // when that falls inside the window, else the season's first month.
   const [calMonthPick, setCalMonth] = useState(null);
-  // Server-side identity/role (account mode). undefined until /api/me has
-  // answered; null in legacy team-code mode (or when the call failed); the
-  // account payload otherwise. Nothing coach-shaped renders while undefined,
-  // so a slow answer can't expose the legacy PIN toggle to a parent.
+  // Server-side identity/role. undefined until /api/me has answered; null
+  // when the call failed; the account payload otherwise. Nothing coach-shaped
+  // renders without it: with no answer the page is read only.
   const [me, setMe] = useState(undefined);
+  // AI assistants (/connect): null while they're off on this site (or the
+  // person is viewing as someone else, or not signed in with an account),
+  // else how many changes an assistant has asked this person to approve.
+  // Read again whenever the page comes back into view: the person asks in
+  // their assistant's app, then comes back here.
+  const [aiWaiting, setAiWaiting] = useState(null);
   // Toast: one short line saying what just happened (a refused write, an
   // undone save). 2.2s, then gone. Every notice surfaces here.
   const [toast, setToast] = useState(null);
@@ -1200,6 +1196,10 @@ export default function App({ view } = {}) {
   const onFocusOut = (e) => { if (isTextField(e.target)) setTyping(false); };
   // Account mode: the server-resolved role IS coach mode.
   useEffect(() => { if (me) setIsCoach(me.role === "coach"); }, [me]);
+  // Club admin, My teams and the splash pages wear this team's club colours too
+  // (app/layout.jsx reads the cookie this keeps, lib/clubTheme.js).
+  const teamClub = data?.team?.club, teamName = data?.team?.name;
+  useEffect(() => { if (teamClub !== undefined || teamName !== undefined) rememberClub({ club: teamClub, name: teamName }); }, [teamClub, teamName]);
   const scrollTop = () => { const el = typeof document !== "undefined" && (document.scrollingElement || document.documentElement); if (el) el.scrollTop = 0; };
   // push("duties") or push("match", { fixtureId }) — a bare id is normalised.
   const push = useCallback((id, payload) => { setStack((s) => [...s, typeof id === "string" ? { id, payload } : id]); scrollTop(); }, []);
@@ -1249,13 +1249,27 @@ export default function App({ view } = {}) {
         else { const s = sampleData(); setData(s); try { await window.storage.set(KEY, JSON.stringify(s), true, pageNamed); } catch {} }
       } finally { setLoading(false); }
     })();
-    // In account mode the server knows who we are; use the real role instead
-    // of the client-side PIN toggle (which the server would refuse anyway).
+    // The server knows who we are, and what role they hold here.
     apiFetch("/api/me", { cache: "no-store" }, pageNamed)
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => setMe(j?.mode === "account" ? j : null))
       .catch(() => setMe(null));
   }, []);
+
+  useEffect(() => {
+    if (!me || me.viewingAs) { setAiWaiting(null); return; }
+    let live = true;
+    const look = () => {
+      if (document.visibilityState === "hidden") return;
+      fetch("/api/mcp-approvals", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => { if (live) setAiWaiting(Number.isInteger(j?.waiting) ? j.waiting : null); })
+        .catch(() => {});
+    };
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => { live = false; document.removeEventListener("visibilitychange", look); };
+  }, [me]);
 
   const saveFailed = (e) => {
     const msg = e && e.message ? String(e.message) : "";
@@ -1275,31 +1289,66 @@ export default function App({ view } = {}) {
     setData(next);
     const docChanged = changedKeys(prev, next), teamChanged = changedKeys(prev?.team, next?.team);
     const body = { ...next, docChanged, teamChanged };
-    try { await window.storage.set(KEY, JSON.stringify(body), true, pageNamed); return true; }
-    catch (e) { console.error(e); setData((cur) => undoChanges(cur, prev, next, docChanged, teamChanged)); saveFailed(e); return false; }
+    try {
+      const saved = await window.storage.set(KEY, JSON.stringify(body), true, pageNamed);
+      // The number it was saved as, for this page's next save (lib/saveGuard.js).
+      if (Number.isInteger(saved?.rev)) setData((cur) => (cur && typeof cur === "object" ? { ...cur, _rev: saved.rev } : cur));
+      return true;
+    } catch (e) {
+      console.error(e);
+      // Another page or an AI assistant saved the team since this page
+      // loaded it: this save would have undone that, so it was refused. The
+      // page loads the team again, and the coach makes the change again.
+      if (e?.stale) {
+        try {
+          const r = await window.storage.get(KEY, true, pageNamed);
+          if (r && r.value && !(view?.team && r.team && r.team !== view.team)) setData(JSON.parse(r.value));
+          else setData((cur) => undoChanges(cur, prev, next, docChanged, teamChanged));
+        } catch { setData((cur) => undoChanges(cur, prev, next, docChanged, teamChanged)); }
+        setNotice(e.message);
+        return false;
+      }
+      setData((cur) => undoChanges(cur, prev, next, docChanged, teamChanged)); saveFailed(e); return false;
+    }
   }, [me, view, pageNamed]);
 
   // Local-only patch: the narrow routes have already written the field, so
   // only React state needs to catch up (never a whole-document storage write).
-  const patchLocal = useCallback((fn) => setData((d) => (d ? fn(d) : d)), []);
+  // An answer to a save made before the hub was left and opened again goes to
+  // the hub now on screen (saves.to, below).
+  const patchLocal = useCallback((fn) => (saves.to || setData)((d) => (d ? fn(d) : d)), []); // eslint-disable-line react-hooks/exhaustive-deps
   // A save that waits its turn (those queued below) can go after this page
   // has been left (a client-side Back to the league page, say), when the
   // page's view is another page's or none: each names this page's own team
   // and hat (pageNamed), as every request from this page does.
-  // The match format's saves are queued here rather than in its card, so they
-  // outlive Team settings being left and opened again (formatSaveQueue).
-  const formatSaves = useRef(null);
-  if (!formatSaves.current) formatSaves.current = formatSaveQueue(patchLocal, pageNamed);
-  // The competition squads' saves too, one per competition, with what was
-  // said about each one's last save (CompetitionSquadsCard).
-  const squadSaves = useRef(null);
-  if (!squadSaves.current) squadSaves.current = { writes: {}, said: {}, show: null, players: () => dataRef.current?.players || [] };
+  // The page's saves (below) are kept for the tab, one set per team and hat
+  // (lib/tabSaves.js): a hub left and opened again joins the saves still out
+  // rather than sending a second beside them. `to` is the page on screen, so
+  // an answer to a save made before the hub was left reaches the hub now
+  // showing (patchLocal, above).
+  const [saves] = useState(() => tabSaves(pageNamed?.["X-Page-Team"] ? JSON.stringify(pageNamed) : "", () => {
+    const set = { to: null, data: null, queues: new Map() };
+    const patch = (fn) => set.to?.((d) => (d ? fn(d) : d));
+    // The match format's saves are queued here rather than in its card, so they
+    // outlive Team settings being left and opened again (formatSaveQueue).
+    set.formatSaves = formatSaveQueue(patch, pageNamed);
+    // The competition squads' saves too, one per competition, with what was
+    // said about each one's last save (CompetitionSquadsCard).
+    set.squadSaves = { writes: {}, said: {}, show: null, players: () => set.data?.current?.players || [] };
+    return set;
+  }, idleAsNew));
+  useEffect(() => {
+    saves.to = setData;
+    saves.data = dataRef;
+    return () => { if (saves.to === setData) { saves.to = null; saves.data = null; } };
+  }, [saves]);
+  const formatSaves = { current: saves.formatSaves };
+  const squadSaves = { current: saves.squadSaves };
   // The other saves made on every tap (Parents can see, each player's ratings
   // and note, each game's plan) queue here too, one queue per thing saved
   // (lib/saveQueue.js), so a card or screen left and opened again joins the
   // same queue rather than starting a second save beside it.
-  const queues = useRef(null);
-  if (!queues.current) queues.current = new Map();
+  const queues = { current: saves.queues };
   const queueFor = useCallback((key, send, options) => {
     let q = queues.current.get(key);
     if (!q) { q = saveQueue((value, signal) => send(value, signal, pageNamed), options); queues.current.set(key, q); }
@@ -1386,7 +1435,7 @@ export default function App({ view } = {}) {
   // carried one, go back to what the server last kept, and the page says so.
   const savePlan = useCallback(async (fixtureId, plan, gk, { opening = false } = {}) => {
     if (me?.viewingAs || view?.viewingAs) { setNotice(`Read only while viewing as ${me?.viewingAs || "someone else"}.`); return null; }
-    const setGame = (fn) => setData((d) => d ? { ...d, fixtures: (d.fixtures || []).map((f) => (f.id === fixtureId ? fn(f) : f)) } : d);
+    const setGame = (fn) => patchLocal((d) => ({ ...d, fixtures: (d.fixtures || []).map((f) => (f.id === fixtureId ? fn(f) : f)) }));
     const q = queueFor("plan:" + fixtureId, async (body, signal, named) => {
       const res = await apiFetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal }, named);
       if (!res.ok) throw Object.assign(new Error("plan save " + res.status), { status: res.status, said: await refusalOf(res) });
@@ -1436,7 +1485,7 @@ export default function App({ view } = {}) {
   // The next game is the soonest one, except for a family whose children are
   // all outside its competition's squad: they get the next game one of their
   // children is in.
-  const next = useMemo(() => data ? nextFixtureFor(data, ownPlayers(data, { isCoach, me, viewer }).map((p) => p.id)) : null, [data, isCoach, me, viewer]);
+  const next = useMemo(() => data ? nextFixtureFor(data, ownPlayers(data, { isCoach, me }).map((p) => p.id)) : null, [data, isCoach, me]);
 
   // A pushed match / who's-in screen whose fixture has gone (deleted from the
   // editor, or by a sync) pops itself rather than rendering nothing; a player
@@ -1468,39 +1517,30 @@ export default function App({ view } = {}) {
     );
   }
 
-  // Account mode: the server-resolved role decides coach mode (parents,
-  // viewers and club admins are read-only; the server blocks their writes
-  // regardless). The coach PIN is a legacy-mode device.
+  // The server-resolved role decides coach mode (parents, viewers and club
+  // admins are read-only; the server blocks their writes regardless).
   const account = !!me;
-  // The hat being worn on this team (account mode), for the header chip.
+  // The hat being worn on this team, for the header chip.
   const currentHat = me
     ? ((me.hats || []).find((h) => h.role === me.role) || { role: me.role, playerNames: me.playerNames, staffRole: me.staffRole, admin: me.admin })
     : null;
   const hatText = me ? (me.role || !me.admin ? hatLabel(currentHat) : "Super admin") : "";
   const isAdmin = !!(me && (me.admin || me.clubAdmin));
-  // Wear a hat (account mode): the choice lives in two plain cookies the server
+  // Wear a hat: the choice lives in two plain cookies the server
   // validates on every request — a cookie can only narrow what the login holds.
   const wear = (slug, role) => {
     const maxAge = 60 * 60 * 24 * 180;
     document.cookie = `team_slug=${encodeURIComponent(slug)}; path=/; max-age=${maxAge}; samesite=lax`;
     document.cookie = `act_as=${encodeURIComponent(role)}; path=/; max-age=${maxAge}; samesite=lax`;
-    // The legacy per-device identity must not outlive a hat change.
-    document.cookie = `whoami_${slug}=; path=/; max-age=0; samesite=lax`;
     window.location.href = "/";
   };
   const signOutEverywhere = async () => {
     const expire = (k) => { document.cookie = `${k}=; path=/; max-age=0; samesite=lax`; };
     expire("team_slug"); expire("act_as");
+    // A phone that once used a team code may still hold who replied from it.
     document.cookie.split(";").map((c) => c.split("=")[0].trim()).filter((k) => k.startsWith("whoami_")).forEach(expire);
     try { await fetch("/api/logout", { method: "POST" }); } catch {}
     try { await signOut({ callbackUrl: "/login" }); } catch { window.location.href = "/login"; }
-  };
-  // Legacy mode only: Coach mode / Leave coach mode from the Viewing-as sheet.
-  // Leaving also drops the coach-only Settings screen off the stack.
-  const toggleCoach = () => {
-    if (isCoach) { setIsCoach(false); setStack((s) => s.filter((x) => x.id !== "settings")); setModal(null); return; }
-    if (data.team.coachPin) { setModal({ type: "pin" }); return; }
-    setIsCoach(true); setModal(null);
   };
   // What the header shows: a root tab (crest + team) or a pushed sub-screen (back + title).
   const top = stack.length ? stack[stack.length - 1] : null;
@@ -1541,7 +1581,7 @@ export default function App({ view } = {}) {
   const headGame = screen === "match" ? screenFixture || null
     : screen === "whosin" && whosIn && whosIn.show !== "session" ? whosIn.game : null;
   const headOpp = headGame ? headGame.opponent || "" : "";
-  const chipLabel = account ? hatText : (isCoach ? "Coach" : "Parent");
+  const chipLabel = account ? hatText : "Parent";
   // Root kicker: the shown month on Calendar, "n players · m coaches" on Squad,
   // division · age group elsewhere.
   const squadKicker = () => {
@@ -1551,9 +1591,8 @@ export default function App({ view } = {}) {
   const rootKicker = tab === "calendar" ? monthYearLabel(calMonth) : tab === "squad" ? squadKicker() : [data.team.division, data.team.ageGroup].map((v) => String(v || "").trim()).filter(Boolean).join(" · ");
   // Everything the Viewing-as sheet needs from here.
   const hatSheet = {
-    isAdmin, wear, signOut: signOutEverywhere, toggleCoach,
-    openSettings: () => { setModal(null); push("settings"); },
-    openSignin: () => setModal({ type: "signin" })
+    isAdmin, wear, signOut: signOutEverywhere, aiWaiting,
+    openSettings: () => { setModal(null); push("settings"); }
   };
 
   const exitViewAs = async () => {
@@ -1565,6 +1604,10 @@ export default function App({ view } = {}) {
     <PageNamed.Provider value={pageNamed}>
     <div className={"fqd" + (me?.viewingAs ? " va" : "")} onFocus={onFocusIn} onBlur={onFocusOut}>
       <style>{CSS}</style>
+      <style>{SESSION_PLAN_CSS}</style>
+      <style>{UNITY_CSS}</style>
+      {/* The team's club colours (lib/clubTheme.js): Olympic red, or its club's. */}
+      <style>{themeCss(data.team)}</style>
 
       {/* Sits above the header rather than over it, so the team, the role chip
           and its sheet stay usable while a super admin views as someone. */}
@@ -1605,15 +1648,41 @@ export default function App({ view } = {}) {
           </div>
         )}
 
-        {screen === "home" && <HomeTab {...{ data, stats, next, setModal, viewer, me, isCoach, openMatch, onOpen: push, onTab: goTab }} />}
-        {screen === "calendar" && <CalendarTab {...{ data, isCoach, viewer, me, setModal, openMatch, openPlayer, season, months: calMonths, month: calMonth, setMonth: setCalMonth }} />}
+        {aiWaiting > 0 && (
+          <div className="banner" role="status">
+            <Bot size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+            <span>Your AI assistant asked to make {aiWaiting === 1 ? "a change" : `${aiWaiting} changes`}. Nothing happens unless you approve.</span>
+            <a className="bbtn" href="/connect#approve">Review</a>
+          </div>
+        )}
+
+        {isCoach && screen === "home" && (() => {
+          // Duties handed on after an Out reply, in games still to come: the
+          // coach is told here until they set that duty themselves.
+          const flagged = (data.fixtures || []).filter((f) => !fixtureState(f).past && f.status !== "cancelled")
+            .flatMap((f) => enabledDuties(data.team).filter((k) => f.dutyMoved?.[k]).map((k) => ({ f, k, m: f.dutyMoved[k] })));
+          if (!flagged.length) return null;
+          const empty = flagged.filter((x) => !x.m.to).length;
+          return (
+            <div className="banner" role="status">
+              <Info size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+              <span>{flagged.length === 1
+                ? `${movedNote(data, flagged[0].k, flagged[0].m)} (${DUTY_DEFS[flagged[0].k].label.toLowerCase()}, ${fmtDate(flagged[0].f.dateISO)}).`
+                : `${flagged.length} duties moved after Out replies${empty ? `, ${empty} with nobody on ${empty === 1 ? "it" : "them"} yet` : ""}.`}</span>
+              <button className="bbtn" onClick={() => push("duties")}>Review</button>
+            </div>
+          );
+        })()}
+
+        {screen === "home" && <HomeTab {...{ data, stats, next, setModal, me, isCoach, openMatch, onOpen: push, onTab: goTab }} />}
+        {screen === "calendar" && <CalendarTab {...{ data, isCoach, me, setModal, openMatch, openPlayer, season, months: calMonths, month: calMonth, setMonth: setCalMonth }} />}
         {screen === "results" && <ResultsTab {...{ data, stats, isCoach, setModal, openMatch, onOpen: push }} />}
-        {screen === "match" && screenFixture && <MatchScreen {...{ data, f: screenFixture, persist, patchLocal, isCoach, viewer, me, setModal, onOpen: push, showToast, openPlayer }} />}
-        {screen === "whosin" && whosIn && <WhosInScreen {...{ data, events: whosIn, setShow: setWhosInShow, isCoach, viewer, me, setModal, patchLocal, showToast }} />}
-        {screen === "squad" && <SquadTab {...{ data, stats, next, isCoach, viewer, me, setModal, openPlayer }} />}
-        {screen === "player" && screenPlayer && <PlayerScreen {...{ data, p: screenPlayer, next, persist, patchLocal, isCoach, viewer, me, setModal, queueFor }} />}
-        {screen === "ask" && <AskTab {...{ data, viewer, isCoach, account }} />}
-        {screen === "duties" && <DutiesTab {...{ data, isCoach, viewer, me, setModal, patchLocal, showToast }} />}
+        {screen === "match" && screenFixture && <MatchScreen {...{ data, f: screenFixture, persist, patchLocal, isCoach, me, setModal, onOpen: push, showToast, openPlayer }} />}
+        {screen === "whosin" && whosIn && <WhosInScreen {...{ data, events: whosIn, setShow: setWhosInShow, isCoach, me, setModal, patchLocal, showToast }} />}
+        {screen === "squad" && <SquadTab {...{ data, stats, next, isCoach, me, setModal, openPlayer }} />}
+        {screen === "player" && screenPlayer && <PlayerScreen {...{ data, p: screenPlayer, next, persist, patchLocal, isCoach, me, setModal, queueFor }} />}
+        {screen === "ask" && <AskTab {...{ data, isCoach, account }} />}
+        {screen === "duties" && <DutiesTab {...{ data, isCoach, me, setModal, patchLocal, showToast }} />}
         {screen === "stats" && <StatsTab {...{ data, stats, openMatch, openPlayer }} />}
         {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current, squadSaves: squadSaves.current, queueFor }} />}
       </div>
@@ -1641,8 +1710,31 @@ export default function App({ view } = {}) {
           onSuggest={suggestLineup}
           close={() => setModal(null)}
         />
+      ) : modal && modal.type === "sessionPlan" ? (
+        // The plan for one training, full screen. Back goes to the training.
+        (() => {
+          const sp = modal.payload || {};
+          const training = (data.sessions || []).find((x) => x.id === sp.sessionId);
+          const toTraining = () => setModal(training ? { type: "session", payload: training, occ: sp.occ } : null);
+          return isCoach && teamFeatures(data.team).sessionPlans
+            ? <SessionPlan data={data} sessionId={sp.sessionId} occ={sp.occ} named={pageNamed} close={toTraining}
+                change={(edit) => setModal({ type: "sessionPlans", payload: typeof edit === "string" ? { ...sp, edit } : sp })}
+                unity={teamFeatures(data.team).unityTrophy ? () => setModal({ type: "unity", payload: { sessionId: sp.sessionId, occ: sp.occ, from: "plan" } }) : undefined} />
+            : null;
+        })()
+      ) : modal && modal.type === "unity" ? (
+        // The Unity Cup for one training, full screen. Back goes to the training,
+        // or to the session plan whose game day it was opened from.
+        (() => {
+          const up = modal.payload || {};
+          const training = (data.sessions || []).find((x) => x.id === up.sessionId);
+          return training && (isCoach ? teamFeatures(data.team).unityTrophy : parentsSeeUnity(data.team))
+            ? <UnityTrophy readOnly={!isCoach} parentsSee={parentsSeeUnity(data.team)} data={data} sessionId={up.sessionId} occ={up.occ} named={pageNamed} patchLocal={patchLocal} showToast={showToast}
+                close={() => setModal(up.from === "plan" ? { type: "sessionPlan", payload: { sessionId: up.sessionId, occ: up.occ } } : { type: "session", payload: training, occ: up.occ })} />
+            : null;
+        })()
       ) : modal ? (
-        <Modal {...{ modal, setModal, data, persist, patchLocal, isCoach, setIsCoach, viewer, setViewer, me, hatSheet, showToast, openMatch, openPlayer, onOpen: push }} />
+        <Modal {...{ modal, setModal, data, persist, patchLocal, isCoach, setIsCoach, me, hatSheet, showToast, openMatch, openPlayer, onOpen: push }} />
       ) : null}
     </div>
     </PageNamed.Provider>
@@ -1683,7 +1775,7 @@ const replyCounts = (players, av, iso) => players.filter(p => activeOn(p, iso)).
 // writes session.availability[occ] (D5). `quiet` skips the success toast (a
 // reason change on a reply that already exists). `self` says the reply is the
 // signed-in player's own, for the wording of the toast.
-async function sendReply({ kind = "game", fixture, session, occ, playerId, status, reason, by, first, self = false, patchLocal, showToast, quiet = false, named }) {
+async function sendReply({ kind = "game", fixture, session, occ, playerId, status, reason, by, first, self = false, players = [], patchLocal, showToast, quiet = false, named }) {
   const isSession = kind === "session";
   const prev = (isSession ? session.availability?.[occ] : fixture.availability) || {};
   const nextAv = { ...prev };
@@ -1725,6 +1817,19 @@ async function sendReply({ kind = "game", fixture, session, occ, playerId, statu
       body: JSON.stringify(body)
     }, named);
     if (!res.ok) throw Object.assign(new Error("rsvp " + res.status), { status: res.status, said: await refusalOf(res) });
+    // An Out reply hands on that player's duties for the game (/api/rsvp).
+    const j = await res.json().catch(() => ({}));
+    const moves = Array.isArray(j?.handedOn) ? j.handedOn : [];
+    if (moves.length) {
+      patchLocal((d) => ({ ...d, fixtures: (d.fixtures || []).map((x) => {
+        const mine = moves.filter((m) => m.fixtureId === x.id);
+        if (!mine.length) return x;
+        const out = { ...x, dutyMoved: { ...(x.dutyMoved || {}) } };
+        for (const m of mine) { out[m.duty] = m.to; out.dutyMoved[m.duty] = { from: m.from, to: m.to, at: Date.now() }; }
+        return out;
+      }) }));
+      showToast(`${self ? "You're" : `${first}'s`} out · ${handedOnToast(moves, players)}`);
+    }
   } catch (e) {
     console.error("Could not save availability:", e);
     setAv(prev, true);
@@ -1801,19 +1906,18 @@ const guardiansOf = (p) => (p.guardians && p.guardians.length)
   : (p.parentName || p.parentContact) ? [{ name: p.parentName || "", mobile: p.parentContact || "", email: (p.parentEmails || [])[0] || "" }] : [];
 
 // The records that are the signed-in person themselves: someone who signed in
-// with a player's own email (account mode, the family hat). Empty for a
-// parent, for a coach hat and in legacy mode.
+// with a player's own email (the family hat). Empty for a
+// parent and for a coach hat.
 const selfIdsOf = (me) => (me && me.role === "parent" && Array.isArray(me.selfIds) ? me.selfIds : []);
 // "you", "Leo" or "you and Leo": who a family login replies for.
 const youAnd = (selfCount, names) => [selfCount ? "yourself" : "", joinKidNames(names)].filter(Boolean).join(" and ");
 
 // Whose replies this viewer owns: the account's children, and their own record
-// when they signed in as a player (account mode), or the per-device identity
-// (legacy). Coaches reply for anyone from Who's in. A record that is the
+// when they signed in as a player. Coaches reply for anyone from Who's in. A record that is the
 // signed-in person themselves comes back as a copy marked `isSelf`, so the
 // reply controls can say "you" in place of their name.
-const ownPlayers = (data, { isCoach, me, viewer }) => {
-  const ids = isCoach ? [] : me ? (me.role === "parent" ? (me.playerIds || []) : []) : (viewer?.kind === "parent" && viewer.pid ? [viewer.pid] : []);
+const ownPlayers = (data, { isCoach, me }) => {
+  const ids = !isCoach && me?.role === "parent" ? (me.playerIds || []) : [];
   const self = isCoach ? [] : selfIdsOf(me);
   return ids.map(id => data.players.find(p => p.id === id)).filter(Boolean).map(p => (self.includes(p.id) ? { ...p, isSelf: true } : p));
 };
@@ -1889,11 +1993,15 @@ function EventRow({ data, it, isCoach, own, onOpen, noDay = false }) {
 
 // Where it is, with the way there: a pin, the place, and Directions when
 // there is a place to find.
-function PlaceLine({ text, link }) {
+// `map` is a Google Maps link the coach saved for the place; without one the
+// place is searched for by name. The name is a link too, for a tap; it is out
+// of the tab order, as Directions goes to the same place.
+function PlaceLine({ text, link, map }) {
+  const href = link || map ? placeUrl(link, map) : "";
   return (
     <div className="gb-place">
-      <span className="ng-place"><MapPin size={12} /><span>{text}</span></span>
-      {link && <a className="dirpill" href={mapsUrl(link)} target="_blank" rel="noopener noreferrer"><Navigation size={13} />Directions</a>}
+      <span className="ng-place"><MapPin size={12} />{href ? <a tabIndex={-1} className="place-link" href={href} target="_blank" rel="noopener noreferrer">{text}</a> : <span>{text}</span>}</span>
+      {href && <a className="dirpill" href={href} target="_blank" rel="noopener noreferrer"><Navigation size={13} />Directions</a>}
     </div>
   );
 }
@@ -1953,7 +2061,7 @@ function SessionBrief({ s, occ }) {
           <div className="gb-meta">{[fmtDate(occ), timeWindow(s)].filter(Boolean).join(" · ")}</div>
         </div>
       </div>
-      {s.location && <PlaceLine text={s.location} link={s.location} />}
+      {s.location && <PlaceLine text={s.location} link={s.location} map={s.mapUrl} />}
     </div>
   );
 }
@@ -1984,10 +2092,13 @@ function ReplyRow({ p, status, onTap, name }) {
 // toast when the server refuses.
 const DUTY_DEFS = {
   fruit: { feat: "fruitDuty", label: "Fruit duty", Icon: Apple, family: true, word: "fruit", job: "a family brings half-time fruit", on: "on fruit", cleared: "Fruit duty cleared", yes: "Yes, I'll bring fruit" },
-  gk: { feat: "gkDuty", label: "In goal", Icon: ShieldCheck, family: false, word: "goalkeeper", job: "one player takes a turn in goal", on: "in goal", cleared: "In goal cleared" },
+  gk: { feat: "gkDuty", label: "In goal", Icon: ShieldCheck, family: false, word: "goalkeeper", job: "one player takes a turn in goal", on: "in goal", cleared: "In goal cleared", yes: "Yes, they'll go in goal" },
   jersey: { feat: "jerseyDuty", label: "Jerseys", Icon: Shirt, family: true, word: "jersey", job: "a family washes the jerseys", on: "on jerseys", cleared: "Jerseys cleared", yes: "Yes, I'll wash the jerseys" }
 };
 const DUTY_ORDER = ["fruit", "gk", "jersey"];
+// A family may put its hand up for a duty: fruit and jerseys always, in goal
+// only when the coach asks for volunteers for it (team.dutyModes).
+const familyCanTake = (team, key) => DUTY_DEFS[key].family || dutyMode(team, key) === "volunteer";
 const enabledDuties = (team) => { const feats = teamFeatures(team); return DUTY_ORDER.filter((k) => feats[DUTY_DEFS[k].feat]); };
 // "Sam S.'s family" (fruit, jerseys) / "Sam S." (in goal) / null when nobody.
 const dutyWho = (data, key, id) => {
@@ -2009,6 +2120,8 @@ async function saveDuty({ fixture, duty, playerId, self = false, data, patchLoca
       if (x.id !== fixture.id) return x;
       const out = { ...x, [duty]: val };
       if (plan !== undefined) out.plan = plan;
+      // A new choice settles a duty handed on after an Out reply (/api/duty).
+      if (out.dutyMoved?.[duty]) { const { [duty]: _done, ...rest } = out.dutyMoved; out.dutyMoved = rest; }
       return out;
     })
   }));
@@ -2028,6 +2141,35 @@ async function saveDuty({ fixture, duty, playerId, self = false, data, patchLoca
     apply(prevVal, planNext !== undefined ? prevPlan : undefined);
     showToast(e?.status === 403 && e.message ? e.message : "Couldn't save — your change was undone.");
   }
+}
+
+// The flag on a duty handed on after its holder replied Out:
+// "Moved from Sam S.'s family (replied Out)" / "Sam S. replied Out: pick someone".
+function movedNote(data, key, m) {
+  const from = dutyWho(data, key, m?.from) || "The player who had it";
+  return m?.to ? `Moved from ${from}, who replied Out` : m?.ask ? `${from} replied Out: open for a volunteer` : `${from} replied Out: pick someone`;
+}
+
+// The toast after an Out reply handed on duties (/api/rsvp handedOn):
+// "Fruit duty moved to Alex B.'s family" / "Nobody else can take in goal: the coach will pick".
+function handedOnToast(moves, players) {
+  const data = { players: players || [] };
+  return moves.map((m) => {
+    const def = DUTY_DEFS[m.duty];
+    if (!def) return "";
+    const who = dutyWho(data, m.duty, m.to);
+    return who ? `${def.label} moved to ${who}` : m.ask ? `${def.label} is open for another volunteer` : `${def.label} is empty now: the coach will pick someone`;
+  }).filter(Boolean).join(" · ");
+}
+
+// Where a shared message sends people: this team's page.
+const appLink = () => (typeof window === "undefined" ? "" : window.location.origin + window.location.pathname);
+// Nothing is sent by the site (D7): the message is copied and WhatsApp opened
+// with it, for the coach to pick the team's group.
+function shareToWhatsApp(text, showToast) {
+  try { const c = navigator.clipboard; if (c?.writeText) Promise.resolve(c.writeText(text)).catch(() => {}); } catch {}
+  window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener");
+  showToast("Message copied — paste it in the group");
 }
 
 // Duties card (S2): one slot per duty feature that's on, who has it ("Sam S.'s
@@ -2099,9 +2241,9 @@ function CarnivalCard({ data, c, own, setModal }) {
   );
 }
 
-function HomeTab({ data, stats, next, setModal, onOpen, onTab, viewer, me, isCoach, openMatch }) {
+function HomeTab({ data, stats, next, setModal, onOpen, onTab, me, isCoach, openMatch }) {
   const todayISO = isoLocal(new Date());
-  const own = ownPlayers(data, { isCoach, me, viewer });
+  const own = ownPlayers(data, { isCoach, me });
   const week = upcomingItems(data, todayISO, 7);
   const bdays = nextBirthdays(data, todayISO, 2);
   // The next game is for its competition's squad: counts are over those
@@ -2252,7 +2394,7 @@ function HomeTab({ data, stats, next, setModal, onOpen, onTab, viewer, me, isCoa
 // { kind: "session", session, occ, playerId } (D5); a bare { fixture,
 // playerId } is a game. `returnTo` is the modal to reopen on close (the
 // session sheet hands off to this one and wants itself back).
-function ReplySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast, close }) {
+function ReplySheet({ data, payload, isCoach, me, patchLocal, showToast, close }) {
   const named = useContext(PageNamed);
   const isSession = payload.kind === "session";
   const fixture = isSession ? null : ((data.fixtures || []).find(x => x.id === payload.fixture?.id) || payload.fixture);
@@ -2266,14 +2408,16 @@ function ReplySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast,
   const staff = getStaff(data.team);
   const head = staff.find(s => /head coach/i.test(s.role || "")) || staff[0];
   const coachFirst = head?.name ? firstName(head.name) : null;
-  const by = isCoach ? "Coach" : me ? (player?.name || "Parent") : (viewer?.label || "you");
+  const by = isCoach ? "Coach" : (player?.name || "Parent");
   // A player signed in with their own email is replying for themselves.
   const self = !isCoach && selfIdsOf(me).includes(payload.playerId);
   const choose = (val) => {
     const status = cur === val ? null : val;
-    sendReply({ kind: isSession ? "session" : "game", fixture, session, occ, playerId: payload.playerId, status, reason: note.trim(), by, first, self, patchLocal, showToast, named });
+    sendReply({ kind: isSession ? "session" : "game", fixture, session, occ, playerId: payload.playerId, status, reason: note.trim(), by, first, self, players: data.players, patchLocal, showToast, named });
     close();
   };
+  // Volunteering for a duty says In too, without closing the sheet.
+  const sayIn = () => sendReply({ kind: "game", fixture, playerId: payload.playerId, status: "in", by, first, self, players: data.players, patchLocal, showToast, quiet: true, named });
   return (
     <>
       <div className="rs-title">{self ? "Your reply" : `Reply for ${first}`}</div>
@@ -2284,8 +2428,57 @@ function ReplySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast,
       </div>
       {!isSession && twinOf(data, fixture) && <div className="rs-both">Your reply covers both games this round.</div>}
       <input className="rs-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note for coach (optional)" aria-label="Note for coach" />
+      {!isSession && fixture && player && <VolunteerDuties {...{ data, fixture, player, cur, self, isCoach, patchLocal, showToast, named, sayIn }} />}
       <div className="rs-foot">{coachFirst ? `Coach ${coachFirst} sees` : "The coach sees"} replies straight away. You can change it any time before {isSession ? "it starts" : "kick-off"}.</div>
     </>
+  );
+}
+
+// Duties the coach asks volunteers for (team.dutyModes), on the In / Out
+// sheet for a game: "Volunteer" while nobody has one, who has it once someone
+// has (nobody else can then), and "Hand back" for this player's own. A round
+// of two games (a two-team squad) shows each game's duties. An Out reply hides
+// the offer; volunteering from no reply also says In.
+function VolunteerDuties({ data, fixture, player, cur, self, isCoach, patchLocal, showToast, named, sayIn }) {
+  const keys = enabledDuties(data.team).filter((k) => dutyMode(data.team, k) === "volunteer");
+  if (!keys.length || fixtureState(fixture).past) return null;
+  const twin = twinOf(data, fixture);
+  const games = [fixture, twin].filter(Boolean).filter((g) => activeOn(player, g.dateISO) && inSquad(data, g, player.id));
+  if (!games.length) return null;
+  const first = firstName(player.name);
+  const ours = (key) => (DUTY_DEFS[key].family ? (self ? "you" : `${first}'s family`) : (self ? "you" : first));
+  const take = (g, key, playerId) => {
+    saveDuty({ fixture: g, duty: key, playerId, self: self && !!playerId, data, patchLocal, showToast, named });
+    if (playerId && cur !== "in") sayIn();
+  };
+  return (
+    <div className="rs-vol">
+      <div className="rs-vol-h">Volunteers needed</div>
+      {games.flatMap((g) => keys.map((key) => {
+        const def = DUTY_DEFS[key];
+        const holder = g[key] || "";
+        const side = twin ? ` · ${sideOf(data, g) || g.time || ""}` : "";
+        let line, btn = null;
+        if (holder === player.id) {
+          line = `${ours(key) === "you" ? "You're" : `${ours(key)[0].toUpperCase() + ours(key).slice(1)} is`} ${def.on}. Thanks!`;
+          btn = <button className="softpill" onClick={() => take(g, key, "")}>Hand back</button>;
+        } else if (holder) {
+          line = `${dutyWho(data, key, holder) || "Someone"} has volunteered.`;
+        } else if (cur === "out") {
+          line = "Nobody yet. Reply In to volunteer.";
+        } else {
+          line = "Nobody yet.";
+          btn = <button className="du-claim" onClick={() => take(g, key, player.id)}>{def.family ? "We'll do it" : self ? "I'll go in goal" : `${first} will`}</button>;
+        }
+        return (
+          <div key={g.id + key} className="rs-vol-row">
+            <span className={"dc-ic " + key}><def.Icon size={15} /></span>
+            <div className="du-body"><div className="dc-label">{def.label}{side}</div><div className="du-hint">{line}</div></div>
+            {btn}
+          </div>
+        );
+      }))}
+    </div>
   );
 }
 
@@ -2355,12 +2548,12 @@ const calOpenFor = (it, { openMatch, openPlayer, setModal }) => it.kind === "gam
     : () => setModal({ type: "session", payload: it.ref, occ: it.occ });
 const monthISO = ({ year, month }, d) => `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 
-function CalendarTab({ data, isCoach, viewer, me, setModal, openMatch, openPlayer, season, months, month, setMonth }) {
+function CalendarTab({ data, isCoach, me, setModal, openMatch, openPlayer, season, months, month, setMonth }) {
   const today = new Date();
   const todayISO = isoLocal(today);
   const inSeason = todayISO >= season.startISO && todayISO <= season.endISO;
   const [selISO, setSelISO] = useState(inSeason ? todayISO : monthISO(month, 1));
-  const own = ownPlayers(data, { isCoach, me, viewer });
+  const own = ownPlayers(data, { isCoach, me });
   const { year } = month;
   const idx = months.findIndex((m) => sameMonth(m, month));
 
@@ -2439,9 +2632,9 @@ function CalendarTab({ data, isCoach, viewer, me, setModal, openMatch, openPlaye
 
 // Day sheet (modal type "day"): "Thursday 18 June", then that day's rows.
 // Tapping a row closes the sheet and opens the item as the list card does.
-function DaySheet({ data, iso, isCoach, viewer, me, setModal, openMatch, openPlayer, close }) {
+function DaySheet({ data, iso, isCoach, me, setModal, openMatch, openPlayer, close }) {
   const d = new Date(iso + "T00:00:00");
-  const own = ownPlayers(data, { isCoach, me, viewer });
+  const own = ownPlayers(data, { isCoach, me });
   const items = monthItems(data, d.getFullYear(), d.getMonth()).filter(it => it.dateISO === iso);
   const openThen = (it) => { const fn = calOpenFor(it, { openMatch, openPlayer, setModal }); return () => { close(); fn(); }; };
   return (
@@ -2614,12 +2807,12 @@ function CoachesCard({ team }) {
 // Reply control: coach on every row, a parent on their own children only,
 // nobody when there's no upcoming game. Add / import live in the coach footer;
 // edit and remove moved to the Player screen and its editor.
-function SquadTab({ data, stats, next, isCoach, viewer, me, setModal, openPlayer }) {
+function SquadTab({ data, stats, next, isCoach, me, setModal, openPlayer }) {
   const sm = {};
   stats.scorers.forEach(s => { sm[s.id] = s; });
   const todayISO = isoLocal(new Date());
   const players = squadPlayers(data, isCoach, todayISO);
-  const ownIds = ownPlayers(data, { isCoach, me, viewer }).map(p => p.id);
+  const ownIds = ownPlayers(data, { isCoach, me }).map(p => p.id);
   const canReply = (p) => !!next && (isCoach || ownIds.includes(p.id)) && inSquad(data, next, p.id);
   const openReply = (p) => setModal({ type: "reply", payload: { fixture: next, playerId: p.id } });
   const replyDay = next?.dateISO ? weekdayLong(next.dateISO) : "";
@@ -2684,8 +2877,9 @@ const dutiesIntro = (keys) => {
 // One card per round, a slot per duty. Parents claim fruit / jerseys for their
 // own family (never the keeper); coaches assign or clear anything; past rounds
 // fade and lose their controls. The server enforces the same rules (/api/duty).
-function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast }) {
+function DutiesTab({ data, isCoach, me, setModal, patchLocal, showToast }) {
   const named = useContext(PageNamed);
+  const [busy, setBusy] = useState("");
   const keys = enabledDuties(data.team);
   if (!keys.length) {
     return (
@@ -2695,8 +2889,54 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
   // By round for a single draw; by date and kick-off once there is another competition's draw too.
   const fixtures = data.fixtures.filter((f) => f.dateISO && f.status !== "cancelled")
     .sort(inSideOrder(data, hasSeveralDraws(data.fixtures) ? byKickOff : (a, b) => (a.round || 0) - (b.round || 0)));
-  const own = ownPlayers(data, { isCoach, me, viewer });
+  const own = ownPlayers(data, { isCoach, me });
   const openSheet = (f, duty) => setModal({ type: "duty", payload: { fixtureId: f.id, duty } });
+  // Auto-assign (coach): one duty at a time, over the games still to come on
+  // this screen; the server works out the rotation (lib/dutyRotation.js).
+  const upcoming = fixtures.filter((f) => !fixtureState(f).past);
+  const autoFill = async (key) => {
+    const def = DUTY_DEFS[key];
+    if (!autoAssign(data, key, upcoming.map((f) => f.id)).length) { showToast(`${def.label}: every game to come already has someone`); return; }
+    setBusy(key);
+    try {
+      const j = await fetchJson("/api/duty", { duty: key, auto: true, fixtureIds: upcoming.map((f) => f.id) }, { named });
+      const got = Array.isArray(j?.assigned) ? j.assigned : [];
+      const pick = new Map(got.map((a) => [a.fixtureId, a.playerId]));
+      if (got.length) {
+        patchLocal((d) => ({ ...d, fixtures: (d.fixtures || []).map((x) => {
+          if (!pick.has(x.id)) return x;
+          const out = withDuty(x, key, pick.get(x.id));
+          if (out.dutyMoved?.[key]) { const { [key]: _done, ...rest } = out.dutyMoved; out.dutyMoved = rest; }
+          return out;
+        }) }));
+      }
+      showToast(got.length ? `${def.label} assigned for ${got.length} game${got.length === 1 ? "" : "s"}, in squad order` : `${def.label}: every game to come already has someone`);
+    } catch (e) {
+      console.error("Could not auto-assign:", e);
+      showToast(e?.status === 403 && e.message ? e.message : "Couldn't auto-assign. Try again.");
+    } finally {
+      setBusy("");
+    }
+  };
+
+  // Auto-assign or volunteers, per duty (team.dutyModes, /api/team-settings).
+  const setMode = async (key, mode) => {
+    const before = data.team?.dutyModes;
+    const apply = (modes) => patchLocal((d) => ({ ...d, team: { ...(d.team || {}), dutyModes: modes } }));
+    apply({ ...(before || {}), [key]: mode });
+    setBusy("mode" + key);
+    try {
+      const j = await fetchJson("/api/team-settings", { dutyModes: { [key]: mode } }, { named });
+      if (j?.team?.dutyModes) apply(j.team.dutyModes);
+      showToast(mode === "volunteer" ? `${DUTY_DEFS[key].label}: families volunteer when they reply` : `${DUTY_DEFS[key].label}: auto-assigned by the coach`);
+    } catch (e) {
+      console.error("Could not save how duties are filled:", e);
+      apply(before);
+      showToast("Couldn't save that. Try again.");
+    } finally {
+      setBusy("");
+    }
+  };
 
   const slot = (f, key, past) => {
     const def = DUTY_DEFS[key];
@@ -2705,17 +2945,18 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
     const kids = own.filter((p) => activeOn(p, f.dateISO) && inSquad(data, f, p.id));
     const mine = !!cur && kids.some((p) => p.id === cur);
     let act = null, control = null, hint = null;
+    const asking = !past && !cur && dutyMode(data.team, key) === "volunteer";
     if (!past && isCoach) {
       act = () => openSheet(f, key);
       control = <span className="softpill">{cur ? "Change" : "Assign"}</span>;
-      hint = "Tap to assign";
-    } else if (!past && def.family && kids.length) {
+      hint = asking ? "Waiting for a volunteer · tap to assign" : "Tap to assign";
+    } else if (!past && familyCanTake(data.team, key) && kids.length) {
       if (!cur) {
         act = kids.length === 1
           ? () => saveDuty({ fixture: f, duty: key, playerId: kids[0].id, self: !!kids[0].isSelf, data, patchLocal, showToast, named })
           : () => openSheet(f, key);
         control = <button className="du-claim" onClick={(e) => { e.stopPropagation(); act(); }}>I'll do it</button>;
-        hint = "Tap to volunteer";
+        hint = asking ? "Open for a volunteer" : "Tap to volunteer";
       } else if (mine) {
         act = () => openSheet(f, key);
         control = <span className="softpill">Yours</span>;
@@ -2728,6 +2969,7 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
         <div className="du-body">
           <div className="dc-label">{def.label}</div>
           <div className={"du-val" + (who ? "" : " none")}>{who || "Not assigned yet"}</div>
+          {!past && f.dutyMoved?.[key] && <div className="du-moved">{movedNote(data, key, f.dutyMoved[key])}</div>}
           {hint && <div className="du-hint">{hint}</div>}
         </div>
         {control}
@@ -2738,6 +2980,36 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
   return (
     <div className="duties">
       <div className="du-intro">{dutiesIntro(keys)}</div>
+      {isCoach && (
+        <div className="card du-auto">
+          <div className="dc-label">How each duty is filled</div>
+          <div className="du-auto-note">Auto-assign fills the empty slots in the games still to come, down the squad in shirt-number order, skipping anyone who replied Out. Volunteers: families offer when they reply In or Out for a game, and once someone has, the others see who.</div>
+          {keys.map((key) => {
+            const mode = dutyMode(data.team, key);
+            return (
+              <div key={key} className="du-mode">
+                <span className="du-mode-name">{DUTY_DEFS[key].label}</span>
+                <div className="du-seg" role="radiogroup" aria-label={`${DUTY_DEFS[key].label}: how it's filled`}>
+                  {[["auto", "Auto-assign"], ["volunteer", "Volunteers"]].map(([m, word]) => (
+                    <button key={m} role="radio" aria-checked={mode === m} className={"ds-chip" + (mode === m ? " on" : "")}
+                      disabled={busy === "mode" + key} onClick={() => mode !== m && setMode(key, m)}>{word}</button>
+                  ))}
+                </div>
+                {mode === "auto" && upcoming.length > 0 && (
+                  <button className="softpill du-fill" disabled={busy === key} onClick={() => autoFill(key)} aria-label={`Auto-assign ${DUTY_DEFS[key].label}`}>
+                    {busy === key ? "Assigning…" : "Assign now"}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          {upcoming.length > 0 && (
+            <button className="washare du-share" onClick={() => shareToWhatsApp(rosterText(data, [...upcoming].sort(byKickOff), { link: appLink() }), showToast)}>
+              <Send size={13} />Share the roster to WhatsApp
+            </button>
+          )}
+        </div>
+      )}
       {fixtures.length === 0 && <div className="card quiet">No games on the calendar yet.</div>}
       {fixtures.map((f) => {
         const past = fixtureState(f).past;
@@ -2751,6 +3023,11 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
               <span className="du-date">{fmtDate(f.dateISO)}</span>
             </div>
             {keys.map((key) => slot(f, key, past))}
+            {isCoach && !past && (
+              <button className="washare du-share" aria-label={`Share ${roundShort(f) || "this game"}'s duties to WhatsApp`} onClick={() => shareToWhatsApp(gameDutyText(data, f, { link: appLink() }), showToast)}>
+                <Send size={13} />Share to WhatsApp
+              </button>
+            )}
           </div>
         );
       })}
@@ -2762,12 +3039,12 @@ function DutiesTab({ data, isCoach, viewer, me, setModal, patchLocal, showToast 
 // child when they have several), or release their own claim. A player signed
 // in as themselves does the same in their own name. Coach: pick a
 // family (fruit, jerseys) or a player (in goal); Clear when assigned (D6).
-function DutySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast, close }) {
+function DutySheet({ data, payload, isCoach, me, patchLocal, showToast, close }) {
   const named = useContext(PageNamed);
   const f = (data.fixtures || []).find((x) => x.id === payload?.fixtureId);
   const key = payload?.duty;
   const def = DUTY_DEFS[key];
-  const own = ownPlayers(data, { isCoach, me, viewer });
+  const own = ownPlayers(data, { isCoach, me });
   const kids = f ? own.filter((p) => activeOn(p, f.dateISO) && inSquad(data, f, p.id)) : [];
   const [pick, setPick] = useState(kids[0]?.id || "");
   if (!f || !def) return null;
@@ -2805,15 +3082,15 @@ function DutySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast, 
     </>);
   }
 
-  // Parent view: fruit and jerseys only.
-  if (!def.family || !kids.length) return null;
+  // Parent view: fruit and jerseys, and in goal when asked of volunteers.
+  if (!familyCanTake(data.team, key) || !kids.length) return null;
   if (mine) {
     // A player signed in as themselves holds the duty in their own name.
     const selfOn = !!kids.find((p) => p.id === cur)?.isSelf;
     return (<>
       <div className="rs-title">{title}</div>
       {brief}
-      <div className="ds-body">{selfOn ? "You're" : "Your family is"} on {def.word === "jersey" ? "jerseys" : def.word} this round. Thanks!</div>
+      <div className="ds-body">{def.family ? `${selfOn ? "You're" : "Your family is"} on ${def.word === "jersey" ? "jerseys" : def.word} this round. Thanks!` : `${selfOn ? "You're" : `${firstName(kids.find((p) => p.id === cur)?.name)} is`} in goal this round. Thanks!`}</div>
       <button className="btn danger ds-btn" onClick={() => write("")}>Can't do it after all</button>
     </>);
   }
@@ -2827,6 +3104,7 @@ function DutySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast, 
   const n = players.length;
   const body = key === "fruit"
     ? `Half-time fruit for ${n} ${n === 1 ? "kid" : "kids"} — oranges or watermelon go down well. ${sorted}`
+    : key === "gk" ? `A turn in goal for this game. ${sorted}`
     : `Take the jerseys home after the game and bring them back washed for the next one. ${sorted}`;
   return (<>
     <div className="rs-title">{title}</div>
@@ -2836,7 +3114,7 @@ function DutySheet({ data, payload, isCoach, viewer, me, patchLocal, showToast, 
       <div className="ds-chips" role="radiogroup" aria-label="Whose family">
         {kids.map((p) => (
           <button key={p.id} role="radio" aria-checked={pick === p.id} className={"ds-chip" + (pick === p.id ? " on" : "")} onClick={() => setPick(p.id)}>
-            {p.isSelf ? "You" : `${shortName(p.name)}'s family`}
+            {p.isSelf ? "You" : def.family ? `${shortName(p.name)}'s family` : shortName(p.name)}
           </button>
         ))}
       </div>
@@ -2855,9 +3133,10 @@ const barPx = (g) => Math.min(66, Math.max(4, g * 9));
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function StatsTab({ data, stats, openMatch, openPlayer }) {
-  // Played fixtures in date order — the same set computeStats counts (so no carnival games).
+  // Played fixtures in date order — the same set computeStats counts (so no
+  // carnival games, and none outside the season's dates).
   const rounds = useMemo(() => data.fixtures
-    .filter(f => f.status === "played" && f.us != null && f.them != null && countsForSeason(data, f))
+    .filter(f => f.status === "played" && f.us != null && f.them != null && countsForSeason(data, f) && inSeason(data, f))
     .sort((a, b) => a.dateISO.localeCompare(b.dateISO)), [data]);
   const diff = stats.gf - stats.ga;
   const scorers = stats.scorers.filter(p => p.goals > 0);
@@ -3007,11 +3286,10 @@ function KnowledgeEditor({ data, persist, isCoach }) {
   </>);
 }
 
-function AskTab({ data, viewer, isCoach, account }) {
+function AskTab({ data, isCoach, account }) {
   const named = useContext(PageNamed);
-  // Account mode: the server already knows who is asking. Legacy mode still
-  // needs the device identity or coach mode.
-  const allowed = account ? true : (isCoach || viewer?.kind === "parent");
+  // The server already knows who is asking; with no answer from it, nobody is.
+  const allowed = !!account;
   const [q, setQ] = useState("");
   const [msgs, setMsgs] = useState([]);   // { role: "you" | "bot", text, src? }
   const [busy, setBusy] = useState(false);
@@ -3073,7 +3351,7 @@ function AskTab({ data, viewer, isCoach, account }) {
         <span className="lc-ic"><Sparkles size={18} /></span>
         <div className="ask-intro-body">
           <div className="ask-intro-title">Ask about fixtures, training, duties or the team's documents.</div>
-          <div className="ask-intro-sub">It answers from our documents and schedule. It won't make up rules.<br />{account ? "The club can see the questions asked here and who asked them." : "The club can see the questions asked here."}{docsLine && <><br />{docsLine}</>}</div>
+          <div className="ask-intro-sub">It answers from our documents and schedule. It won't make up rules.<br />The club can see the questions asked here and who asked them.{docsLine && <><br />{docsLine}</>}</div>
         </div>
       </div>
 
@@ -3165,7 +3443,7 @@ function StaffEditor({ t, setT, isCoach }) {
 // team.* fields owned by the narrow /api/team-settings route. They never sit in
 // the Team-details draft, so "Save team details" can't rewrite them with a
 // stale copy and a card's patch can't be mistaken for an edit to the draft.
-const NARROW_TEAM_KEYS = ["parentsSee", "matchFormat", "rules", "strip", "logo", "logoFill", "logoSite"];
+const NARROW_TEAM_KEYS = ["dutyModes", "parentsSee", "matchFormat", "rules", "strip", "logo", "logoFill", "logoSite"];
 const teamDetails = (team) => {
   const d = { ...(team || {}) };
   NARROW_TEAM_KEYS.forEach((k) => delete d[k]);
@@ -3198,7 +3476,7 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
   const save = () => persist({ ...data, team: { ...data.team, ...t }, isSample: false });
   return (
     <>
-      {!isCoach && <div className="banner"><Lock size={15} /><span>Switch to coach mode from the Viewing as chip to edit team details and manage data.</span></div>}
+      {!isCoach && <div className="banner"><Lock size={15} /><span>Only a coach can edit team details and manage data.</span></div>}
       <div className="card">
         <div className="label" style={{ marginBottom: 12 }}>Team details</div>
         <div className="field"><label>Team name</label><input className="inp" disabled={!isCoach} value={t.name} onChange={e => setT({ ...t, name: e.target.value })} /></div>
@@ -3232,7 +3510,6 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
         {isCoach ? <>
           <div className="label" style={{ marginBottom: 12 }}>Sharing & access</div>
           <div className="field"><label>WhatsApp group invite link</label><input className="inp" value={t.whatsapp || ""} onChange={e => setT({ ...t, whatsapp: e.target.value })} placeholder="https://chat.whatsapp.com/…" /></div>
-          {!account && <div className="field"><label>Coach PIN (guards editing)</label><input className="inp" value={t.coachPin} onChange={e => setT({ ...t, coachPin: e.target.value })} placeholder="e.g. 1234 — leave blank for none" /></div>}
           <button className="btn" onClick={save}>Save team details</button>
         </> : <div className="note">Parent contact details for each player are kept in the Squad list, visible to coaches only.</div>}
       </div>
@@ -3249,9 +3526,7 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
       <div className="card">
         <div className="label" style={{ marginBottom: 8 }}>How sharing works</div>
         <div className="note">
-          Everyone who opens this dashboard sees the same data, and it's saved automatically. {account
-            ? "Sign-in decides who can edit: coaches and staff with an email on the team, parents for their own child's replies, and players with their own login for theirs."
-            : <>Only people in <b>Coach mode</b> should make changes — set a PIN above so parents can't edit by accident (it's a courtesy guard, not real security).</>} Squadi stays your source of truth: after each game, jump into Coach mode and pop the score in.
+          Everyone who opens this dashboard sees the same data, and it's saved automatically. Sign-in decides who can edit: coaches and staff with an email on the team, parents for their own child's replies, and players with their own login for theirs. Squadi stays your source of truth: after each game, a coach pops the score in.
         </div>
       </div>
 
@@ -3329,10 +3604,46 @@ function KitCard({ team, patchLocal }) {
     }
   };
   const pick = (strip) => { if (strip !== cur) save({ strip }); };
-  // A side's colour: the other side's is sent with it, as the team has it.
+  // A kit's colour: only that kit's is sent (kitChanges), and the server puts
+  // it over the team's as stored, so the other kit keeps a colour another
+  // coach has given it since this page loaded. The answer is both as stored.
+  // Each kit's taps are counted: while one is on its way, the coach's latest
+  // colour stays on the screen, and once the last of them is answered (or
+  // fails) the kit shows what the server last said it has. A kit with nothing
+  // on its way takes its colour from any answer.
+  const taps = useRef({});
+  const setSide = (side, colour) => patchLocal((d) => {
+    const kit = { ...sanitizeKit(d.team?.kit) };
+    if (colour) kit[side] = colour; else delete kit[side];
+    return { ...d, team: { ...d.team, kit } };
+  });
   const paint = (side, key) => {
-    const kit = { ...sanitizeKit(team?.kit), [side]: key };
-    save({ kit });
+    const t = taps.current[side] || (taps.current[side] = { n: 0, out: 0, stored: "" });
+    if (!t.out) t.stored = sanitizeKit(team?.kit)[side] || "";
+    const me = ++t.n;
+    t.out += 1;
+    setErr("");
+    setSide(side, key);
+    (async () => {
+      try {
+        const res = await fetchJson("/api/team-settings", { kitChanges: { [side]: key } }, { named });
+        const answered = res?.team && "kit" in res.team ? sanitizeKit(res.team.kit) : null;
+        if (answered) {
+          t.stored = answered[side] || "";
+          if (me === t.n || t.out === 1) setSide(side, t.stored);
+          for (const other of ["home", "away"]) {
+            if (other === side || taps.current[other]?.out) continue;
+            if (taps.current[other]) taps.current[other].stored = answered[other] || "";
+            setSide(other, answered[other] || "");
+          }
+        } else t.stored = key; // saved, the answer saying no more
+      } catch (e) {
+        if (me === t.n || t.out === 1) setSide(side, t.stored);
+        setErr(saveErrorText(e));
+      } finally {
+        t.out -= 1;
+      }
+    })();
   };
   const k = kits.find((x) => x.strip === cur);
   const same = kits[0].colour === kits[1].colour;
@@ -3538,7 +3849,15 @@ function CompetitionSquadsCard({ data, patchLocal, saves }) {
   if (!comps || comps.length === 0) return null;
 
   const players = [...(data.players || [])].sort((a, b) => (a.number || 0) - (b.number || 0) || String(a.name).localeCompare(String(b.name)));
-  const squadIn = (comp) => competitionSquad(data, comp);
+  // A competition with a write on its way shows the coach's switches in it,
+  // also on a hub opened again since, whose document was read without them.
+  const squadIn = (comp) => {
+    const w = writes[comp];
+    if (!w?.busy) return competitionSquad(data, comp);
+    const squads = { ...(data.competitionSquads || {}) };
+    if (w.want === null) delete squads[comp]; else squads[comp] = w.want;
+    return competitionSquad({ ...data, competitionSquads: squads }, comp);
+  };
   const setSquad = (comp, ids) => patchLocal((d) => {
     const next = { ...(d.competitionSquads || {}) };
     if (ids === null) delete next[comp]; else next[comp] = ids;
@@ -3576,12 +3895,14 @@ function CompetitionSquadsCard({ data, patchLocal, saves }) {
         // With newer switches waiting, their own answer is the one to show
         // and to explain.
         if (!w.changes.length) {
+          w.want = w.stored;
           setSquad(comp, w.stored);
           const note = squadSaveNote(asked, w.stored, known(), { onTeam: res?.onTeam, emptied: !!res?.emptied });
           say(comp, note && { ...note, at: w.at });
         }
       } catch (e) {
         w.changes = [];
+        w.want = w.stored;
         setSquad(comp, w.stored);
         // The route's two 409s (the players switched in have all left the
         // team; no team is chosen any more) each carry a sentence for the
@@ -3702,7 +4023,7 @@ function ParentsSeeCard({ team, patchLocal, queueFor }) {
   return (
     <div className="card">
       <div className="label" style={{ marginBottom: 4 }}>Parents can see</div>
-      {PARENTS_SEE_GROUPS.map((g) => (
+      {parentsSeeGroups(team.features).map((g) => (
         <div key={g.title} style={{ marginTop: 10 }}>
           <div className="note" style={{ fontWeight: 700, color: "var(--ink)" }}>{g.title}</div>
           {g.keys.map((k) => (
@@ -3781,6 +4102,20 @@ function FormatNumber({ value, min, max, onCommit, own }) {
 // Leaving Team settings inside the half second after a change sends it at once.
 // A last word that comes while Team settings is closed and isn't "Saved" (a
 // failure, or a shape not kept) is said by the card drawn next.
+// A hub opened again joins its tab's saves (lib/tabSaves.js), but what those
+// remember about a visit with nothing still out is that visit's, older than
+// the document this hub has just read: the last value kept, and what was said
+// about the last save. Those go, as for a hub opened for the first time.
+function idleAsNew(set) {
+  for (const q of set.queues.values()) if (!q.pending()) q.kept = undefined;
+  const f = set.formatSaves;
+  if (!f.busy && !f.pending && !f.timer) { f.kept = null; f.said = ""; f.shape = ""; }
+  const sq = set.squadSaves;
+  const said = { ...sq.said };
+  for (const comp of Object.keys(said)) if (!sq.writes[comp]?.busy) delete said[comp];
+  sq.said = said;
+}
+
 function formatSaveQueue(patchLocal, named) {
   const q = {
     busy: false,   // a save is out
@@ -4193,22 +4528,25 @@ function LineupRulesCard({ team, patchLocal, queueFor }) {
 /* ============================================================
    MODALS
 ============================================================ */
-function Modal({ modal, setModal, data, persist, patchLocal, isCoach, setIsCoach, viewer, setViewer, me, hatSheet, showToast, openMatch, openPlayer, onOpen }) {
+function Modal({ modal, setModal, data, persist, patchLocal, isCoach, setIsCoach, me, hatSheet, showToast, openMatch, openPlayer, onOpen }) {
   const close = () => setModal(null);
+  const named = useContext(PageNamed);
   // A reply sheet opened from another sheet goes back to it once the reply is sent.
   const closeReply = () => (modal.payload?.returnTo ? setModal(modal.payload.returnTo) : close());
   return (
     <div className="ov" onClick={(e) => { if (e.target.classList.contains("ov")) close(); }}>
       <div className="sheet">
         <div className="grab" />
-        {modal.type === "hats" && <HatsSheet {...hatSheet} {...{ data, me, isCoach, viewer, close }} />}
-        {modal.type === "pin" && <PinSheet {...{ data, setIsCoach, close }} />}
-        {modal.type === "signin" && !me && <SignInSheet {...{ data, viewer, setViewer, close }} />}
+        {modal.type === "hats" && <HatsSheet {...hatSheet} {...{ data, me, isCoach, close }} />}
         {modal.type === "fixture" && <FixtureSheet {...{ data, persist, payload: modal.payload, close }} />}
-        {modal.type === "reply" && <ReplySheet {...{ data, payload: modal.payload, isCoach, viewer, me, patchLocal, showToast, close: closeReply }} />}
-        {modal.type === "duty" && <DutySheet {...{ data, payload: modal.payload, isCoach, viewer, me, patchLocal, showToast, close }} />}
-        {modal.type === "day" && <DaySheet {...{ data, iso: modal.payload?.iso, isCoach, viewer, me, setModal, openMatch, openPlayer, close }} />}
-        {modal.type === "session" && <SessionSheet {...{ data, persist, payload: modal.payload, occ: modal.occ, isCoach, viewer, me, setModal, onOpen, openMatch, close }} />}
+        {modal.type === "reply" && <ReplySheet {...{ data, payload: modal.payload, isCoach, me, patchLocal, showToast, close: closeReply }} />}
+        {modal.type === "duty" && <DutySheet {...{ data, payload: modal.payload, isCoach, me, patchLocal, showToast, close }} />}
+        {modal.type === "day" && <DaySheet {...{ data, iso: modal.payload?.iso, isCoach, me, setModal, openMatch, openPlayer, close }} />}
+        {modal.type === "session" && <SessionSheet {...{ data, persist, patchLocal, showToast, payload: modal.payload, occ: modal.occ, isCoach, me, setModal, onOpen, openMatch, close }} />}
+        {modal.type === "sessionPlans" && isCoach && teamFeatures(data.team).sessionPlans && (
+          <SessionPlansSheet {...{ data, payload: modal.payload, named, setModal, patchLocal, showToast, loadPdf: ensurePdfjs }}
+            close={() => { const t = (data.sessions || []).find((x) => x.id === modal.payload?.sessionId); setModal(t ? { type: "session", payload: t, occ: modal.payload.occ } : null); }} />
+        )}
         {modal.type === "sessionEdit" && <SessionEditSheet {...{ data, persist, payload: modal.payload, close }} />}
         {modal.type === "player" && <PlayerSheet {...{ data, persist, payload: modal.payload, me, close }} />}
         {modal.type === "import" && <ImportSheet {...{ data, persist, close }} />}
@@ -4223,12 +4561,11 @@ function Modal({ modal, setModal, data, persist, patchLocal, isCoach, setIsCoach
 
 // Viewing-as sheet (header hat chip). Account mode: the person's roles on
 // this team (tap one to wear it), then "This team" (Team settings, for a
-// coach) and "You" (Switch team back to My teams, Club admin for the people
+// coach) and "You" (Switch team back to My teams, the AI assistant page
+// (/connect, when AI connections are on), Club admin for the people
 // who run the club), and Sign out. Other teams are not listed here: My teams
 // is the one place for that, and it shows only the teams the person is on.
-// Legacy team-code mode: Coach mode / Leave coach mode and the per-device
-// "who's responding" identity instead of roles.
-function HatsSheet({ data, me, isCoach, viewer, isAdmin, wear, signOut, openSettings, toggleCoach, openSignin }) {
+function HatsSheet({ data, me, isCoach, isAdmin, wear, signOut, openSettings, aiWaiting = null }) {
   const hats = me ? (me.hats || []) : [];
   const hatInitials = (h) => {
     if (h.role === "coach") return "C";
@@ -4245,7 +4582,7 @@ function HatsSheet({ data, me, isCoach, viewer, isAdmin, wear, signOut, openSett
   const mine = me ? (me.teams || []).filter((t) => t.mine) : [];
   const onOwnTeam = mine.some((t) => t.teamSlug === me?.teamSlug);
   const canSwitch = onOwnTeam ? mine.length > 1 : mine.length > 0;
-  const sub = !me ? "Coach mode, and who replies from this device."
+  const sub = !me ? ""
     : hats.some((h) => !h.club) ? (hats.length > 1 ? "Your roles on this team. Tap one to switch." : "Your role on this team.")
     : me.admin ? "You're not on this team yourself. You're here as the club's super admin."
     : "You're not on this team yourself. You're here as a club admin, view only.";
@@ -4265,25 +4602,19 @@ function HatsSheet({ data, me, isCoach, viewer, isAdmin, wear, signOut, openSett
           title={hatLabel(h)} sub={hatSub(h)}
           right={worn ? <Check size={18} color="var(--pitch)" strokeWidth={2.5} aria-label="Current role" /> : null} />;
       })}
-      {me === null && (<>
-        <Row onClick={toggleCoach} lead={<span className="ico">{isCoach ? <Unlock size={16} /> : <Lock size={16} />}</span>}
-          title={isCoach ? "Leave coach mode" : "Coach mode"}
-          sub={isCoach ? "Back to the parent view" : (data.team.coachPin ? "Needs the coach PIN" : "Edit fixtures, scores and duties")} />
-        {!isCoach && <Row onClick={openSignin} lead={<span className="ico"><User size={16} /></span>}
-          title={viewer.kind === "parent" ? `Responding as ${viewer.label}` : "Sign in to respond"}
-          sub={viewer.kind === "parent" ? "Tap to change who replies from this device" : "Pick your child so replies are recorded as you"} />}
-      </>)}
       {isCoach && (<>
         <div className="label hs-label">This team</div>
         <Row onClick={openSettings} lead={<span className="ico"><SettingsIcon size={16} /></span>} title="Team settings"
           sub="Details, match format, duties and what parents can see" right={chevron} />
       </>)}
-      {(canSwitch || isAdmin) && (<>
+      {(canSwitch || isAdmin || aiWaiting !== null) && (<>
         <div className="label hs-label">You</div>
         {canSwitch && <Row href="/teams" lead={<span className="ico"><ArrowLeftRight size={16} /></span>} title="Switch team"
           sub={`My teams: ${mine.length}`} right={chevron} />}
         {isAdmin && <Row href="/admin" lead={<span className="ico"><ShieldCheck size={16} /></span>} title="Club admin"
           sub={me.admin ? "Every team, and who can do what" : "Every team"} right={chevron} />}
+        {aiWaiting !== null && <Row href={aiWaiting > 0 ? "/connect#approve" : "/connect"} lead={<span className="ico"><Bot size={16} /></span>} title="AI assistant"
+          sub={aiWaiting > 0 ? `${aiWaiting === 1 ? "A change is" : `${aiWaiting} changes are`} waiting for your approval` : "Connect Claude, ChatGPT or another assistant"} right={chevron} />}
       </>)}
     </div>
     <button className="hs-out" onClick={signOut}><LogOut size={15} />Sign out</button>
@@ -4325,65 +4656,6 @@ function CalAdd({ ev, icsText, label = "Add to your calendar", style = { marginT
     </div>
   );
 }
-
-function PinSheet({ data, setIsCoach, close }) {
-  const [v, setV] = useState(""); const [err, setErr] = useState(false);
-  const go = () => { if (v === data.team.coachPin) { setIsCoach(true); close(); } else setErr(true); };
-  return (<>
-    <SheetHead title="Coach PIN" close={close} />
-    <div className="field"><label>Enter PIN to edit</label>
-      <input className="inp" type="tel" value={v} autoFocus onChange={e => { setV(e.target.value); setErr(false); }} />
-    </div>
-    {err && <div className="note" style={{ color: "var(--red)", marginBottom: 8 }}>Incorrect PIN.</div>}
-    <button className="btn" onClick={go}>Unlock</button>
-  </>);
-}
-
-function SignInSheet({ data, viewer, setViewer, close }) {
-  const [pinFor, setPinFor] = useState(null); // player awaiting PIN
-  const [pin, setPin] = useState(""); const [err, setErr] = useState(false);
-  const players = [...data.players].sort((a, b) => a.number - b.number);
-
-  const pick = (p) => {
-    if (p.pin) { setPinFor(p); setPin(""); setErr(false); }
-    else { setViewer({ kind: "parent", pid: p.id, label: p.name }); close(); }
-  };
-  const confirmPin = () => {
-    if (pin === pinFor.pin) { setViewer({ kind: "parent", pid: pinFor.id, label: pinFor.name }); close(); }
-    else setErr(true);
-  };
-
-  if (pinFor) return (<>
-    <SheetHead title={`Sign in as ${pinFor.name}'s parent`} close={close} />
-    <div className="field"><label>Family PIN</label>
-      <input className="inp" type="tel" value={pin} autoFocus onChange={e => { setPin(e.target.value); setErr(false); }} />
-    </div>
-    {err && <div className="note" style={{ color: "var(--red)", marginBottom: 8 }}>Incorrect PIN — check with the coach.</div>}
-    <button className="btn" onClick={confirmPin}>Sign in</button>
-    <button className="btn ghost" style={{ marginTop: 8 }} onClick={() => setPinFor(null)}>Back</button>
-  </>);
-
-  return (<>
-    <SheetHead title="Who's responding?" close={close} />
-    <div className="note" style={{ marginBottom: 12 }}>
-      Tap your child so your availability replies are recorded as you — and so you can only mark your own player. Remembered on this device.
-    </div>
-    {viewer.kind === "parent" && (
-      <button className="btn ghost" style={{ marginBottom: 12 }} onClick={() => { setViewer({ kind: "guest" }); close(); }}>
-        Sign out ({viewer.label})
-      </button>
-    )}
-    <div className="card" style={{ padding: "4px 12px" }}>
-      {players.map(p => (
-        <div key={p.id} className="pickrow" onClick={() => pick(p)}>
-          <div className="pickname">{p.name}{p.pin && <Lock size={11} style={{ marginLeft: 6, opacity: .5 }} />}</div>
-          {viewer.pid === p.id ? <Check size={16} color="#1E9E57" /> : <ChevronRight size={15} color="var(--muted)" />}
-        </div>
-      ))}
-    </div>
-  </>);
-}
-
 
 // Duties (fruit, gk, jersey) are not edited here: they are written through
 // /api/duty from the Duties screen (or the planner's keeper write-back) and
@@ -4576,7 +4848,7 @@ function VideoEditor({ f, setF }) {
 /* ---------------- MATCH DETAIL (S3, Direction C) ---------------- */
 // A pushed screen. `f` is the fixture read live from data by App, so RSVPs
 // and plan saves show without reopening.
-function MatchScreen({ data, f, persist, patchLocal, isCoach, viewer, me, setModal, onOpen, showToast, openPlayer }) {
+function MatchScreen({ data, f, persist, patchLocal, isCoach, me, setModal, onOpen, showToast, openPlayer }) {
   const [seek, setSeek] = useState(null);
   const kind = videoKind(f.video);
   const ytid = ytId(f.video);
@@ -4601,10 +4873,9 @@ function MatchScreen({ data, f, persist, patchLocal, isCoach, viewer, me, setMod
   // The game is for its competition's squad: counts are over those players
   // and a family is asked only about a child who is in it.
   const counts = replyCounts(playersFor(data, f), f.availability, f.dateISO);
-  const ownAll = ownPlayers(data, { isCoach, me, viewer });
+  const ownAll = ownPlayers(data, { isCoach, me });
   const own = ownAll.filter(p => inSquad(data, f, p.id));
   const squadNote = notInSquadNote(data, f, ownAll);
-  const guest = !me && !isCoach && viewer?.kind !== "parent";
   const scorers = (f.goals || []).map(g => ({ p: data.players.find(x => x.id === g.pid), name: pname(g.pid), n: g.n }));
   const staff = getStaff(data.team);
   const headCoach = staff.find(s => /head coach/i.test(s.role || "")) || staff[0];
@@ -4735,7 +5006,6 @@ function MatchScreen({ data, f, persist, patchLocal, isCoach, viewer, me, setMod
           </div>
         )}
         {squadNote && <div className="note squadnote">{squadNote}</div>}
-        {guest && <button className="btn" style={{ marginTop: 10 }} onClick={() => setModal({ type: "signin" })}>Sign in to respond</button>}
         <button className="softbtn" onClick={() => onOpen("whosin", { kind: "game", fixtureId: f.id })}>See everyone's replies</button>
       </div>
     )}
@@ -4818,7 +5088,7 @@ function MatchScreen({ data, f, persist, patchLocal, isCoach, viewer, me, setMod
 // Permission mirror of /api/rsvp: the coach marks anyone (inline In / Out,
 // D1 1b); a parent only their own children (the reply sheet, D1 1a); viewers
 // nobody. Past events are read-only.
-function WhosInScreen({ data, events, setShow, isCoach, viewer, me, setModal, patchLocal, showToast }) {
+function WhosInScreen({ data, events, setShow, isCoach, me, setModal, patchLocal, showToast }) {
   const named = useContext(PageNamed);
   const { game, session, show } = events;
   const isSession = show === "session";
@@ -4829,9 +5099,8 @@ function WhosInScreen({ data, events, setShow, isCoach, viewer, me, setModal, pa
   const todayISO = isoLocal(new Date());
   const past = isSession ? occ < todayISO : fixtureState(f).past;
   const account = !!me;
-  const guest = !me && !isCoach && viewer?.kind !== "parent";
-  const ownIds = account ? (me.role === "parent" ? (me.playerIds || []) : []) : (viewer?.kind === "parent" && viewer.pid ? [viewer.pid] : []);
-  const ownNames = account ? (me.playerNames || []) : (viewer?.label ? [viewer.label] : []);
+  const ownIds = account && me.role === "parent" ? (me.playerIds || []) : [];
+  const ownNames = account ? (me.playerNames || []) : [];
   // In the footnote a signed-in player is "yourself"; their children go by name.
   const selfIds = isCoach ? [] : selfIdsOf(me);
 
@@ -4844,19 +5113,19 @@ function WhosInScreen({ data, events, setShow, isCoach, viewer, me, setModal, pa
   const noReply = rows.filter(p => !avail[p.id]?.status);
 
   const target = isSession ? { kind: "session", session: s, occ } : { kind: "game", fixture: f };
-  const mark = (p, status, reason, quiet) => sendReply({ ...target, playerId: p.id, status, reason, by: "Coach", first: firstName(p.name), patchLocal, showToast, quiet, named });
+  const mark = (p, status, reason, quiet) => sendReply({ ...target, playerId: p.id, status, reason, by: "Coach", first: firstName(p.name), players: data.players, patchLocal, showToast, quiet, named });
   const openSheet = (p) => setModal({ type: "reply", payload: { ...target, playerId: p.id } });
 
   // D7: nothing is sent from here. The reminder is copied and WhatsApp opened
   // with it; the toast says exactly that.
   const eventName = isSession ? s.title : `${roundLabel(f) ? `${roundLabel(f)} ` : ""}vs ${f.opponent}`;
-  const reminder = `${eventName}, ${nudgeDate(dateISO)}${time ? " " + time : ""}. Still need In or Out from ${listNames(noReply)}. Reply on the team page please.`;
+  const reminder = `${eventName}, ${nudgeDate(dateISO)}${time ? " " + time : ""}. Still need In or Out from ${listNames(noReply)}. Reply in the app please: ${appLink()}`;
   const nudge = () => {
     try { const c = navigator.clipboard; if (c?.writeText) Promise.resolve(c.writeText(reminder)).catch(() => {}); } catch {}
     window.open("https://wa.me/?text=" + encodeURIComponent(reminder), "_blank", "noopener");
     showToast("Reminder copied — paste it in the group");
   };
-  const familyText = (p, parent) => `Hi${parent ? " " + parent : ""}, could you mark ${firstName(p.name)} In or Out for ${eventName} (${nudgeDate(dateISO)}) on the team page? Thanks.`;
+  const familyText = (p, parent) => `Hi${parent ? " " + parent : ""}, could you mark ${firstName(p.name)} In or Out for ${eventName} (${nudgeDate(dateISO)}) in the app? ${appLink()} Thanks.`;
   const n = noReply.length;
 
   // A family replies for its players who are on this list: all of them for
@@ -4867,8 +5136,8 @@ function WhosInScreen({ data, events, setShow, isCoach, viewer, me, setModal, pa
   const foot = past ? `This ${isSession ? "session" : "game"} has passed.`
     : isCoach ? "As coach you can reply for anyone."
     : hereIds.length ? `You can reply for ${youAnd(selfHere, kidsHere)}. Coaches can reply for anyone.`
-    : ownIds.length ? notInSquadNote(data, f, ownPlayers(data, { isCoach, me, viewer }))
-    : guest ? null : "Only coaches and families can reply.";
+    : ownIds.length ? notInSquadNote(data, f, ownPlayers(data, { isCoach, me }))
+    : "Only coaches and families can reply.";
 
   return (
     <div className="wi-screen">
@@ -4948,8 +5217,7 @@ function WhosInScreen({ data, events, setShow, isCoach, viewer, me, setModal, pa
         </details>
       </>)}
 
-      {foot ? <div className="wi-foot">{foot}</div>
-        : <button className="btn" onClick={() => setModal({ type: "signin" })}>Sign in to respond</button>}
+      <div className="wi-foot">{foot}</div>
     </div>
   );
 }
@@ -4974,7 +5242,7 @@ function PlayerSheet({ data, persist, payload, me, close }) {
   const save = () => {
     if (!p.name) return;
     const guardians = (p.guardians || []).filter(g => g.name || g.mobile || g.email);
-    // The player's own email is their own login (account mode), so it has to
+    // The player's own email is their own login so it has to
     // be an address, and one login cannot be two players. Blank removes it.
     const ownEmail = String(p.email || "").trim().toLowerCase();
     if (me && ownEmail) {
@@ -5038,12 +5306,6 @@ function PlayerSheet({ data, persist, payload, me, close }) {
         onChange={e => { setP({ ...p, email: e.target.value }); setEmailErr(""); }} />
       {emailErr && <div className="note" role="alert" style={{ color: "var(--red)", marginTop: 6 }}>{emailErr}</div>}
       <div className="note" id="pl-email-note" style={{ marginTop: 6 }}>For adult teams and older players. With it they sign in as themselves and reply for themselves. Leave it blank for a young player, whose parents reply for them. Only the coaches and this player's family can see it.</div>
-    </div>}
-
-    {!me && <div className="field">
-      <label>Family PIN (optional)</label>
-      <input className="inp" type="tel" value={p.pin || ""} onChange={e => setP({ ...p, pin: e.target.value.replace(/\D/g, "").slice(0, 6) })} placeholder="e.g. 1234 — only needed if you want sign-in protected" />
-      <div className="note" style={{ marginTop: 4 }}>If set, this family must enter it to sign in and respond as themselves. Leave blank for one-tap sign-in.</div>
     </div>}
 
     <div className="field" style={{ borderTop: "1px solid var(--line)", paddingTop: 12 }}>
@@ -5175,18 +5437,17 @@ function birthdayText(dob, fromISO) {
 // guardians, this mirrors it) or the privacy line, and the coach's Ratings card.
 // The Family card also carries the player's own email when they have their
 // own login, and a player signed in as themselves is asked "Are you playing?".
-function PlayerScreen({ data, p, next, persist, patchLocal, isCoach, viewer, me, setModal, queueFor }) {
+function PlayerScreen({ data, p, next, persist, patchLocal, isCoach, me, setModal, queueFor }) {
   const todayISO = isoLocal(new Date());
-  const ownIds = ownPlayers(data, { isCoach, me, viewer }).map(x => x.id);
+  const ownIds = ownPlayers(data, { isCoach, me }).map(x => x.id);
   const own = ownIds.includes(p.id);
   // The signed-in player looking at their own page.
   const self = !isCoach && selfIdsOf(me).includes(p.id);
   const canSeeContacts = isCoach || own;
   const canReply = !!next && (isCoach || own) && inSquad(data, next, p.id);
   // Photos still go through the whole-document write, which the server only
-  // accepts from a coach — so account-mode parents don't get a button that
-  // would be refused. Legacy devices keep the per-child identity check.
-  const canEditPhoto = isCoach || (!me && viewer?.kind === "parent" && viewer.pid === p.id);
+  // accepts from a coach — so parents don't get a button that would be refused.
+  const canEditPhoto = isCoach;
 
   const played = data.fixtures.filter(f => f.status === "played");
   let goals = 0, assists = 0;
@@ -5652,12 +5913,13 @@ function ResetSheet({ data, persist, close }) {
   return (<>
     <SheetHead title="Start fresh?" close={close} />
     <div className="note" style={{ marginBottom: 16 }}>This wipes all players, fixtures, training and duties for everyone using this dashboard and gives you an empty team to set up. This can't be undone.</div>
-    <button className="btn danger" onClick={() => { persist({ team: { ...data.team, name: "Your Team Name" }, players: [], fixtures: [], sessions: [], isSample: false }); close(); }}>Yes, clear everything</button>
+    <button className="btn danger" onClick={() => { persist({ ...(Number.isInteger(data._rev) ? { _rev: data._rev } : {}), team: { ...data.team, name: "Your Team Name" }, players: [], fixtures: [], sessions: [], isSample: false }); close(); }}>Yes, clear everything</button>
     <button className="btn ghost" style={{ marginTop: 8 }} onClick={close}>Cancel</button>
   </>);
 }
 
-function SessionSheet({ data, persist, payload, occ, isCoach, viewer, me, setModal, onOpen, openMatch, close }) {
+function SessionSheet({ data, persist, patchLocal, showToast, payload, occ, isCoach, me, setModal, onOpen, openMatch, close }) {
+  const named = useContext(PageNamed);
   // Read the session live from data so a reply sent from here shows at once.
   const s = (data.sessions || []).find(x => x.id === payload.id) || payload;
   const showISO = occ || s.dateISO;
@@ -5678,8 +5940,7 @@ function SessionSheet({ data, persist, payload, occ, isCoach, viewer, me, setMod
   // counts, the parent's own-child reply rows, and the full list on Who's in.
   const past = !!showISO && showISO < isoLocal(new Date());
   const avail = (s.availability && s.availability[showISO]) || {};
-  const own = ownPlayers(data, { isCoach, me, viewer }).filter(p => activeOn(p, showISO));
-  const guest = !me && !isCoach && viewer?.kind !== "parent";
+  const own = ownPlayers(data, { isCoach, me }).filter(p => activeOn(p, showISO));
   const aplayers = data.players.filter(p => activeOn(p, showISO));
   const counts = replyCounts(data.players, avail, showISO);
   const self = { type: "session", payload: s, occ };
@@ -5696,7 +5957,7 @@ function SessionSheet({ data, persist, payload, occ, isCoach, viewer, me, setMod
       <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 10 }}><CalendarDays size={15} color="var(--pitch)" /><b>{fmtDate(showISO)}</b></div>
       <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 10 }}><Clock size={15} color="var(--pitch)" />{s.time}{s.endTime ? ` – ${s.endTime}` : ""}</div>
       <div style={{ display: "flex", alignItems: "center", gap: 9 }}><MapPin size={15} color="var(--pitch)" />{s.location
-        ? <a href={mapsUrl(s.location)} target="_blank" rel="noopener noreferrer" style={{ color: "var(--pitch)", fontWeight: 700, textDecoration: "underline" }}>{s.location}</a>
+        ? <a href={placeUrl(s.location, s.mapUrl)} target="_blank" rel="noopener noreferrer" style={{ color: "var(--pitch)", fontWeight: 700, textDecoration: "underline" }}>{s.location}</a>
         : "—"}</div>
       {s.recur === "weekly" && (
         <div className="recur-line"><Repeat size={14} />Every {FULLDAYS[s.weekday]} during the season</div>
@@ -5728,6 +5989,18 @@ function SessionSheet({ data, persist, payload, occ, isCoach, viewer, me, setMod
       </div>
     )}
 
+    {/* The session plan (coach only), for a training with a date: not an activity or a carnival. */}
+    {isCoach && showISO && !carnival && (s.kind || "training") === "training" && teamFeatures(data.team).sessionPlans && (
+      <SessionPlanCard {...{ data, s, occ: showISO, named, setModal, patchLocal, showToast }} />
+    )}
+
+    {/* The Unity Cup, on the same kind of training: the coach's, and to look
+        at for parents and players once the coach has switched that on and
+        there are games to show. */}
+    {showISO && !carnival && (s.kind || "training") === "training" && (isCoach ? teamFeatures(data.team).unityTrophy : parentsSeeUnity(data.team) && unityDays(data).length > 0) && (
+      <UnityCard {...{ data, s, occ: showISO, setModal, readOnly: !isCoach }} />
+    )}
+
     {showISO && aplayers.length > 0 && (
       <div className="card whosin">
         <div className="wi-head">
@@ -5739,7 +6012,6 @@ function SessionSheet({ data, persist, payload, occ, isCoach, viewer, me, setMod
             {own.map(p => <ReplyRow key={p.id} p={p} status={avail[p.id]?.status || null} onTap={() => openReply(p)} />)}
           </div>
         )}
-        {!past && guest && <button className="btn" style={{ marginTop: 10 }} onClick={() => setModal({ type: "signin" })}>Sign in to respond</button>}
         <button className="softbtn" onClick={seeAll}>See everyone's replies</button>
       </div>
     )}
@@ -5762,7 +6034,7 @@ function SessionSheet({ data, persist, payload, occ, isCoach, viewer, me, setMod
 
 function SessionEditSheet({ data, persist, payload, close }) {
   // Blank From/Until means "the whole season": the team's window bounds every weekly session.
-  const blank = { id: uid(), title: "Training", kind: "training", recur: "weekly", weekday: 2, startISO: "", untilISO: "", dateISO: "", time: "17:30", endTime: "19:00", location: "", notes: "" };
+  const blank = { id: uid(), title: "Training", kind: "training", recur: "weekly", weekday: 2, startISO: "", untilISO: "", dateISO: "", time: "17:30", endTime: "19:00", location: "", mapUrl: "", notes: "" };
   const [s, setS] = useState(payload ? { ...blank, ...payload } : blank);
   const carnival = isCarnival(s);
   // Default titles follow the kind until the coach types their own.
@@ -5777,7 +6049,10 @@ function SessionEditSheet({ data, persist, payload, close }) {
   // list on an existing carnival passes through untouched (it still shows
   // until games are linked); a new carnival never gets one.
   const save = () => {
-    const out = carnival ? { ...s, recur: "once" } : s;
+    // A Google Maps link is kept only when it is one (lib/dashboardData.js mapLink).
+    const base = { ...s, mapUrl: mapLink(s.mapUrl) };
+    if (!base.mapUrl) delete base.mapUrl;
+    const out = carnival ? { ...base, recur: "once" } : base;
     const exists = (data.sessions || []).some(x => x.id === out.id);
     const sessions = exists ? data.sessions.map(x => x.id === out.id ? out : x) : [...(data.sessions || []), out];
     persist({ ...data, sessions, isSample: false }); close();
@@ -5797,6 +6072,13 @@ function SessionEditSheet({ data, persist, payload, close }) {
     {/* A carnival can fall outside the season (pre-season, end-of-season), so its date isn't bound to the window. */}
     {carnival && <div className="field"><label>Date</label><input className="inp" type="date" aria-label="Carnival date" value={s.dateISO} onChange={e => setS({ ...s, dateISO: e.target.value })} /></div>}
     <div className="field"><label>Location</label><input className="inp" value={s.location} onChange={e => setS({ ...s, location: e.target.value })} /></div>
+    <div className="field"><label>Google Maps link (optional)</label>
+      <input className="inp" type="url" inputMode="url" placeholder="https://maps.app.goo.gl/…" aria-label="Google Maps link"
+        value={s.mapUrl || ""} onChange={e => setS({ ...s, mapUrl: e.target.value })} />
+    </div>
+    {String(s.mapUrl || "").trim() && !mapLink(s.mapUrl)
+      ? <div className="note bad" style={{ marginTop: -4, marginBottom: 12 }}>That isn't a Google Maps link. In Google Maps, open the place, tap Share and copy the link.</div>
+      : <div className="note" style={{ marginTop: -4, marginBottom: 12 }}>{s.location.trim() ? `Tapping "${s.location.trim()}" opens ${mapLink(s.mapUrl) ? "this link" : "a Google Maps search for it"}.` : "Paste the place's link from Google Maps (Share → Copy link) so parents land on the right ground."}</div>}
     <div className="row2">
       <div className="field"><label>Start time</label><input className="inp" type="time" value={s.time} onChange={e => setS({ ...s, time: e.target.value })} /></div>
       <div className="field"><label>End time</label><input className="inp" type="time" value={s.endTime} onChange={e => setS({ ...s, endTime: e.target.value })} /></div>

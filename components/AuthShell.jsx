@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { OUR_CREST } from "@/lib/clubs";
+import { useClub } from "@/components/ClubContext";
 import { signOutClean } from "@/lib/signOut";
 
 // The shell My teams and club admin share (S10, Direction C). Same tokens
@@ -16,7 +17,7 @@ export const FONT_HREF = "https://fonts.googleapis.com/css2?family=Anton&family=
 export const AUTH_CSS = `
 .auth{
   --pitch:#C8102E; --pitch-d:#7A0A1B; --ink:#1A1012; --muted:#6B5A5D; --paper:#F4F4F3; --card:#ffffff;
-  --soft:#F1EDEE; --line:#E7E3E3; --red:#E5484D; --red-tint:#FDEAEC;
+  --soft:#F1EDEE; --line:#E7E3E3; --red:#E5484D; --red-tint:#FDEAEC; --pitch-tint:#FDEAEC;
   --green-tint:#E6F6EC; --green-strong:#1F8A4C; --blue-tint:#E6F0FF; --blue-strong:#2563A8;
   --r-card:18px; --r-btn:13px; --r-input:11px; --hit-lg:48px;
   --shadow-card:0 1px 2px rgba(10,30,18,.04);
@@ -94,7 +95,7 @@ export const AUTH_CSS = `
 .auth-none{margin-bottom:12px;}
 .auth-club-label{margin-top:18px;}
 .auth-club{text-decoration:none;padding:4px 16px;min-height:64px;border-bottom:1px solid var(--line);}
-.auth-club .ico{width:36px;height:36px;border-radius:11px;background:var(--red-tint);color:var(--pitch);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
+.auth-club .ico{width:36px;height:36px;border-radius:11px;background:var(--pitch-tint);color:var(--pitch);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;}
 .auth-team-btn:focus-visible,.auth-club:focus-visible{outline:2px solid var(--pitch);outline-offset:2px;}
 .auth-out{margin-top:2px;}
 /* My teams: both teams together (components/FamilyWeek.jsx). The dashboard's
@@ -114,7 +115,7 @@ export const AUTH_CSS = `
 .auth-day-head + .auth-ev{border-top:none;padding-top:10px;}
 .auth-ev-top{display:flex;gap:12px;align-items:flex-start;}
 .auth-ev-ic{width:32px;height:32px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
-  background:var(--red-tint);color:var(--pitch);}
+  background:var(--pitch-tint);color:var(--pitch);}
 .auth-ev-ic.training{background:#FFF1DA;color:#B3760A;}
 .auth-ev-ic.event{background:var(--blue-tint);color:var(--blue-strong);}
 .auth-ev-ic.opp{background:none;border-radius:0;}
@@ -190,21 +191,32 @@ export function AuthStyle() {
   </>);
 }
 
+// The club these pages are for (components/ClubContext.jsx, from app/layout.jsx):
+// its name and crest, or Olympic FC's, the app's own.
+const OUR_CLUB = { name: "Olympic FC", crest: OUR_CREST };
+const useOurClub = () => {
+  const c = useClub();
+  return c && c.name ? { name: c.name, crest: c.crest || "" } : OUR_CLUB;
+};
+const clubInitials = (name) => String(name).replace(/\b(FC|SC)\b/g, "").trim().split(/\s+/).map((w) => w[0]).slice(0, 3).join("").toUpperCase();
+
 // 84 px club crest; when the file is missing the fallback is an initials
 // disc, never an emoji.
 export function AuthCrest() {
-  const [ok, setOk] = useState(true);
-  return ok
-    ? <img className="auth-crest" src={OUR_CREST} alt="" onError={() => setOk(false)} />
-    : <div className="auth-disc" aria-hidden="true">OFC</div>;
+  const club = useOurClub();
+  const [failed, setFailed] = useState("");
+  return club.crest && failed !== club.crest
+    ? <img className="auth-crest" src={club.crest} alt="" onError={() => setFailed(club.crest)} />
+    : <div className="auth-disc" aria-hidden="true">{club === OUR_CLUB ? "OFC" : clubInitials(club.name)}</div>;
 }
 
 // Header block: crest, 22/800 title (two lines by default), 14 muted sub.
 export function AuthHeader({ title, sub }) {
+  const club = useOurClub();
   return (
     <div className="auth-head">
       <AuthCrest />
-      <div className="auth-title">{title || <>Olympic FC<br />Team hub</>}</div>
+      <div className="auth-title">{title || <>{club.name}<br />Team hub</>}</div>
       {sub && <div className="auth-sub">{sub}</div>}
     </div>
   );
@@ -221,7 +233,7 @@ export function AuthPage({ children }) {
 }
 
 export function AuthFooter() {
-  return <div className="auth-foot">Olympic FC team hub · footballmgr.au</div>;
+  return <div className="auth-foot">{useOurClub().name} team hub · footballmgr.au</div>;
 }
 
 // Account-mode sign out: drop the team / hat cookies the browser set so the

@@ -3,11 +3,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 // app/page.jsx is an async server component: call the default export and
 // inspect what it returns. Whether it renders DashboardHost or sends the
 // person to My teams (/teams) is the whole which-team routing decision.
-const { auth, membershipsForEmail, isAdminEmail, isClubAdminEmail, redirect, cookieJar, asked, teamFromCookieHeader } = vi.hoisted(() => ({
+const { auth, membershipsForEmail, isAdminEmail, isClubAdminEmail, redirect, cookieJar, asked } = vi.hoisted(() => ({
   auth: vi.fn(), membershipsForEmail: vi.fn(), isAdminEmail: vi.fn(), isClubAdminEmail: vi.fn(), redirect: vi.fn(), cookieJar: { values: {} },
-  asked: { headers: {} }, teamFromCookieHeader: vi.fn()
+  asked: { headers: {} }
 }));
-vi.mock("@/lib/teams", () => ({ teamFromCookieHeader }));
+vi.mock("@/lib/teams", () => ({}));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, isAdminEmail, isClubAdminEmail }));
 vi.mock("next/navigation", () => ({ redirect }));
@@ -197,23 +197,14 @@ describe("app/page (account mode)", () => {
   });
 });
 
-describe("app/page (legacy team-code mode)", () => {
-  it("renders DashboardHost without touching auth or the directory", async () => {
-    const Page = await loadPage({ authOn: false });
-    const el = await Page();
-    expect(el.type).toBe(DashboardHostStub);
-    expect(el.props.canSwitch).toBeUndefined();
-    expect(auth).not.toHaveBeenCalled();
-    expect(membershipsForEmail).not.toHaveBeenCalled();
-  });
-
-  it("the page is for the team whose code was entered, and says so on every request", async () => {
-    teamFromCookieHeader.mockImplementation(async (cookie) => (/site_auth=code-a/.test(cookie || "") ? { slug: "a", name: "Team A" } : null));
+describe("app/page with no AUTH_SECRET: nobody can be signed in", () => {
+  it("goes to the sign-in page: there is no team code to let anyone in", async () => {
+    auth.mockResolvedValue(null);
     asked.headers = { cookie: "site_auth=code-a" };
     const Page = await loadPage({ authOn: false });
-    expect((await Page()).props.view).toEqual({ team: "a" });
-    asked.headers = {};
-    expect((await Page()).props.view).toBeUndefined();
+    await Promise.resolve(Page()).catch(() => {}); // the redirect, thrown or returned by the stub
+    expect(redirect).toHaveBeenCalledWith("/login");
+    expect(membershipsForEmail).not.toHaveBeenCalled();
   });
 });
 

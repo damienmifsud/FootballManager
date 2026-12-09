@@ -18,24 +18,25 @@ The colour scheme is set with the CSS variables at the top of `components/Dashbo
 
 ## Access model
 
-The site runs in one of two modes, chosen by whether `AUTH_SECRET` is set.
-
-**Team-code mode (default — `AUTH_SECRET` not set).** One shared code per team
-(`SITE_PASSWORD`, or each team's `password` in `TEAMS`) — everyone types the same thing
-to get in. There are **no accounts and no roles**: everyone with the code reads and
-writes everything. The **Coach PIN** in the in-app Settings only hides the edit controls
-behind a PIN in the browser — it is a client-side courtesy toggle, not access control.
-Rotate the code any time by changing the env var.
-
-**Account mode (`AUTH_SECRET` set + at least one sign-in provider).** People sign in
-with Google, Microsoft or a magic link, and what they can see and do depends on their
-role: super admin, club admin, coach, parent or player, with optional per-person overrides. The
-full ladder, how each role is assigned and what it can do is in
+Everyone signs in with their own email: Google, Microsoft or a magic link. What they can
+see and do depends on their role: super admin, club admin, coach, parent or player, with
+optional per-person overrides. The full ladder, how each role is assigned and what it
+can do is in
 [Account login and roles](#account-login-and-roles-google--microsoft--magic-link)
-below. **Set `ADMIN_EMAILS` before you enable `AUTH_SECRET`** — it is the only way to
-reach `/admin`; without it the site has no super admin.
+below.
 
-In both modes the **calendar feed** uses its own secret key in the URL (calendar apps
+It needs `AUTH_SECRET` and at least one sign-in provider. Until `AUTH_SECRET` is set
+nobody can sign in: every page goes to the sign-in page, which says sign-in isn't
+available. **Set `ADMIN_EMAILS` too**: it is the only way to reach `/admin`; without it
+the site has no super admin.
+
+There is no shared team code. Teams once had one (`SITE_PASSWORD`, or a `password` on
+each team in `TEAMS`), with a Coach PIN and family PINs in the app; all of that is gone.
+A `password` still on a team is ignored, and dropped the next time the team is saved.
+A site set up before `TEAMS`, with one team named by its own settings, keeps that team
+while `CALENDAR_KEY` (or the old `SITE_PASSWORD`) is set; the code itself opens nothing.
+
+The **calendar feed** uses its own secret key in the URL (calendar apps
 can't send the login cookie), so the feed works without anyone logging in.
 
 ---
@@ -46,8 +47,8 @@ Requires Node 20+.
 
 ```bash
 cp .env.example .env.local      # then edit it
-#   SITE_PASSWORD  = the team code
-#   CALENDAR_KEY   = a long random string
+#   AUTH_SECRET    = a long random string, and one sign-in provider's keys
+#   ADMIN_EMAILS   = your own email
 npm install
 npm run dev                     # http://localhost:3000  ->  redirects to /login
 ```
@@ -65,12 +66,12 @@ Redis** database (1 minute to create).
 2. In [Upstash](https://upstash.com) create a Redis database → copy its **REST URL** and
    **REST TOKEN**.
 3. In [Vercel](https://vercel.com) → New Project → import the repo. Add environment variables:
-   - `SITE_PASSWORD` = the team code
-   - `CALENDAR_KEY` = a long random string
+   - `AUTH_SECRET` = a long random string, one sign-in provider's keys, and `ADMIN_EMAILS`
+     (see "Account login and roles")
    - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from Upstash
 4. Deploy, add a custom domain if you like.
 
-First visit: enter the team code, then make any edit so the data is written to the store.
+First visit: sign in as a super admin and set a team up from Club admin.
 
 ---
 
@@ -380,7 +381,7 @@ the card in `SignInCard.jsx`). Which one shows depends only on the address
   `www.footballmgr.au/login`; on a development site both stay on it.
 
 The card shows the sign-in form (Google and Microsoft when they're set up, and the email
-link; the team code in team-code mode), then "Check your email" once a link is sent.
+link), then "Check your email" once a link is sent.
 A sign-in link used or out of date comes back as `/login?error=Verification`
 (`pages.error` in `auth.config.js`), which shows "That link has expired", and "Send a new
 link" goes back to the form. Any other `?error=` shows the form with "That sign-in didn't
@@ -497,26 +498,6 @@ keeps its secret.
 
 ---
 
-## Team-code mode vs. account mode
-
-Both are built in; `AUTH_SECRET` picks between them.
-
-| | Team-code mode | Account mode |
-|---|---|---|
-| Parent effort | type one code | sign in with Google / Microsoft, or click a magic link |
-| Roles | none — everyone reads and writes everything | super admin, club admin, coach, parent, player, plus per-person overrides |
-| Revoking access | rotate the code (everyone re-enters it) | remove the email from the roster, staff list or `/admin`; or block it with an override |
-| Per-parent features | no | yes — bound to their own children for RSVPs, redacted view, "Viewing as" hats |
-| Club-wide view | no | yes — club admins see every team, super admins coach every team |
-| Setup | 1 env var | `AUTH_SECRET`, one provider's keys, `ADMIN_EMAILS`, emails on player records |
-
-Recommendation: the shared code is enough for a single junior team where everyone is
-trusted to edit. Switch to account mode when you need to allow or deny individuals, keep
-ratings and coach notes away from parents, or run several teams under one club login.
-The switch is one env var and is reversible — until `AUTH_SECRET` is set nothing changes.
-
----
-
 ## League fixtures (Squadi embed)
 
 `/league` embeds the same Squadi widget the FQ website uses, pre-filtered via URL
@@ -587,8 +568,8 @@ couldn't answer, and a quick question tapped from the chips, which is answered o
 phone. Each entry is:
 
 - the question;
-- the sign-in that asked it (in team-code mode nobody is signed in, so it reads
-  "Someone with the team code");
+- the sign-in that asked it (a question kept from when teams had a shared code has
+  none, and reads "Someone with the team code");
 - what they were on the team at the time, as the Viewing-as chip says it ("Parent of
   Sam", "Head coach", "Player");
 - the team and the time;
@@ -622,15 +603,38 @@ login can't do on the site. A parent can answer only for their own child.
 arrive-by, venue, kit, result, duties, who's in), duties, the squad, season stats, the
 team overview and the team's documents. Changes: replies (in or out, with a reason) and
 duties (taking or handing back fruit and jersey washing; coaches also assign duties and
-goalkeeper). Adding or changing games, training and players, lineups and match day, and
-club admin are still done on the site.
+goalkeeper). A coach can also add a game, change or cancel one (a game from the league's
+draw keeps the draw's day, time, opponent and venue), record a result with scorers,
+assists and a report, add a player or change a name, number or position, change the
+division or WhatsApp link, rate players and write their private note, pick who is in a
+competition's squad, change team settings (what parents see, the match format, the season,
+the usual kit), set the league page's draw link and fetch the fixtures again. Adding or
+changing training sessions, lineups and match day, and club admin are still done on the
+site.
+
+**Deleting, and sign-in emails, wait for you on the site.** A coach's assistant can ask
+to delete a game, a training (a weekly one goes for every week) or a player, or to add or
+remove a parent's email or set a player's own, since those decide who can sign in. It
+never does these from the chat: they wait, for 30 minutes, under "Waiting for you" on
+/connect, and are made only when you choose Approve there, signed in as yourself. Text
+other people wrote reaches an assistant, and a model can be talked into things, so the
+yes for these comes from you on the site, not from the chat. If the game, training or
+player has changed since it was asked, or the connection that asked has ended, nothing
+is changed. A game from the league's draw can't be deleted (the next fetch would bring it
+back): it can be cancelled.
+
+These changes save the team's whole record, as the dashboard does, with its save number:
+a dashboard page opened before the assistant's change can't then undo it. Its next save
+is refused, the page reloads with the change, and the coach makes theirs again.
 
 Nothing is changed straight from what you say: the assistant first says the change back
 to you (the child, and the game or event with its day and time) and saves it only once
-you say that's the one.
+you say that's the one. A coach's change is read back with what it changes from and to,
+and a short code: the assistant sends the code back, with the same details, only after
+you say yes. If the details differ, or another coach has changed the same thing since, the
+code no longer matches and the change is read back again instead of saved.
 
-**Switching it on.** It needs account sign-in (`AUTH_SECRET`); with only a team code it
-stays off, since a shared code says nothing about who is asking. Then:
+**Switching it on.**
 
 - `MCP_ENABLED` = `true` turns it on, `false` turns it off. Left unset, it is **on for
   the development site only** (`APP_ENV=development`), so the real site sends nothing
@@ -837,10 +841,9 @@ The code is in `app/api/mcp` (the endpoint), `lib/mcp/tools` (what an assistant 
 
 ## Account login and roles (Google / Microsoft / magic-link)
 
-Set `AUTH_SECRET` to switch the site from team-code mode to account login. Each
-provider activates only when its keys are present, so you can start with one. Until
-`AUTH_SECRET` is set, nothing changes — the team-code login stays. This is a beta of
-Auth.js v5; test on a preview deploy before switching the live site.
+`AUTH_SECRET` switches sign-in on, and the site needs it: until it is set nobody can
+sign in. Each provider activates only when its keys are present, so you can start with
+one. This is a beta of Auth.js v5; test a change to it on the development site first.
 
 ### Providers
 
@@ -859,7 +862,7 @@ Requires the Upstash adapter (already wired) to store the one-time tokens.
 
 ### Roles
 
-Roles exist only in account mode. They are resolved from the signed-in email in
+Roles are resolved from the signed-in email in
 `lib/directory.js`, from most to least access:
 
 - **Super admin** — the emails in `ADMIN_EMAILS` (comma-separated, no quotes). A super
@@ -868,8 +871,7 @@ Roles exist only in account mode. They are resolved from the signed-in email in
   that can open `/admin`: club access control, the team wizard, league sync, managing
   club admins, setting per-person per-team overrides, and **View as** any user
   (read-only, marked by an orange banner). Super admins are immune to overrides.
-  **Set this before enabling `AUTH_SECRET`** — with no `ADMIN_EMAILS` nobody can
-  reach `/admin`.
+  **Set this first** — with no `ADMIN_EMAILS` nobody can reach `/admin`.
 - **Club admin** — the emails in `CLUB_ADMIN_EMAILS`, or added at `/admin`. View-only
   on every team (opened from club admin): reads everything, writes nothing to team
   data. Can open `/admin` to
@@ -900,40 +902,42 @@ Roles exist only in account mode. They are resolved from the signed-in email in
 The same table is shown on `/admin` (data in `lib/roleMatrix.js`). "Coach" covers
 assistant coaches and managers on the staff list too. A player signed in with their own
 email is the same column as a parent, for their own record: "Own family" means a
-parent's children and, for a player, themselves. The last column is team-code mode,
-where there are no accounts.
+parent's children and, for a player, themselves.
 
-| Feature | Super admin | Club admin | Coach | Parent or player | Team code |
-|---|---|---|---|---|---|
-| **See** | | | | | |
-| Fixtures, results, calendar, training, duties | Yes | Yes | Yes | Yes | Yes |
-| Squad list, positions, photos, goals and assists | Yes | Yes | Yes | Yes | Yes |
-| Parents' contact details and family PINs | Yes | No | Yes | Own family | Yes |
-| Player ratings and coach notes | Yes | No | Yes | No | Yes |
-| Lineup rules and the coach PIN | Yes | No | Yes | No | Yes |
-| Game plan before kick-off | Yes | If the coach allows | Yes | If the coach allows | Yes |
-| Live lineup and clock on game day | Yes | If the coach allows | Yes | If the coach allows | Yes |
-| Match record and minutes played | Yes | If the coach allows | Yes | If the coach allows | Yes |
-| Ask the team assistant | Yes | Yes | Yes | Yes | Yes |
-| Calendar subscribe link | Yes | Yes | Yes | Yes | Yes |
-| **Do** | | | | | |
-| Reply In or Out for games and training | Anyone | No | Anyone | Own family | Anyone |
-| Duties: fruit, jerseys and the goalkeeper | Yes | No | Yes | Own family | Yes |
-| Edit fixtures, scores, squad, staff, team details | Yes | No | Yes | No | Yes |
-| Set the game plan and run the live match | Yes | No | Yes | No | Yes |
-| Settings: parents can see, match format, home shape, lineup rules | Yes | No | Yes | No | Yes |
-| Rate players and write coach notes | Yes | No | Yes | No | Yes |
-| Sync fixtures now | Yes | No | Yes | No | Yes |
-| Add web pages and PDFs to the assistant's knowledge | Yes | No | Yes | No | Yes |
-| League page setup | Yes | No | Yes | No | Yes |
-| Switch team or role, sign out | Yes | Yes | Yes | Yes | Yes |
-| **Club** | | | | | |
-| Open `/admin` | Yes | Yes (wizard and this table) | No | No | Not available |
-| Create and edit teams (the wizard) | Yes | Yes | No | No | Not available |
-| People: every login and what it is attached to | Yes | No | No | No | Not available |
-| Add or remove club admins | Yes | No | No | No | Not available |
-| Per-person per-team overrides | Yes | No | No | No | Not available |
-| View as any user (read only) | Yes | No | No | No | Not available |
+| Feature | Super admin | Club admin | Coach | Parent or player |
+|---|---|---|---|---|
+| **See** | | | | |
+| Fixtures, results, calendar, training, duties | Yes | Yes | Yes | Yes |
+| Squad list, positions, photos, goals and assists | Yes | Yes | Yes | Yes |
+| Parents' contact details | Yes | No | Yes | Own family |
+| Player ratings and coach notes | Yes | No | Yes | No |
+| Lineup rules | Yes | No | Yes | No |
+| Game plan before kick-off | Yes | If the coach allows | Yes | If the coach allows |
+| Live lineup and clock on game day | Yes | If the coach allows | Yes | If the coach allows |
+| Match record and minutes played | Yes | If the coach allows | Yes | If the coach allows |
+| Session plans on a training | Yes | No | Yes | No |
+| Ask the team assistant | Yes | Yes | Yes | Yes |
+| Calendar subscribe link | Yes | Yes | Yes | Yes |
+| **Do** | | | | |
+| Reply In or Out for games and training | Anyone | No | Anyone | Own family |
+| Duties: fruit, jerseys and the goalkeeper | Yes | No | Yes | Own family |
+| Edit fixtures, scores, squad, staff, team details | Yes | No | Yes | No |
+| Set the game plan and run the live match | Yes | No | Yes | No |
+| Settings: parents can see, match format, home shape, lineup rules | Yes | No | Yes | No |
+| Rate players and write coach notes | Yes | No | Yes | No |
+| Put a session plan on a training, choose the week's focus, add a session of their own | Yes | No | Yes | No |
+| Sync fixtures now | Yes | No | Yes | No |
+| Add web pages and PDFs to the assistant's knowledge | Yes | No | Yes | No |
+| League page setup | Yes | No | Yes | No |
+| Switch team or role, sign out | Yes | Yes | Yes | Yes |
+| **Club** | | | | |
+| Open `/admin` | Yes | Yes (wizard and this table) | No | No |
+| Create and edit teams (the wizard) | Yes | Yes | No | No |
+| Add, hide and delete the club's session plans | Yes | Yes | No | No |
+| People: every login and what it is attached to | Yes | No | No | No |
+| Add or remove club admins | Yes | No | No | No |
+| Per-person per-team overrides | Yes | No | No | No |
+| View as any user (read only) | Yes | No | No | No |
 
 "If the coach allows" follows the team's **Parents can see** switches in Settings. A
 coach who is also a parent gets exactly the Parent or player column while wearing the
@@ -942,6 +946,35 @@ Every visit still refreshes Squadi and Majestri fixtures quietly for everyone (a
 Dribl is refreshed when a coach visits); only the manual "sync now" is coach-level. Duties: coaches assign or clear any duty; parents and players claim fruit or
 jersey duty for their own family (never the goalkeeper) and can hand it back. Every duty write goes
 through its own narrow route (`/api/duty`), so a claim never touches the rest of the fixture.
+
+**Auto-assign.** On the Duties screen a coach has an Auto-assign button for each duty
+that's on. It fills every empty slot in the games still to come, down the squad in
+shirt-number order (players with no number last), wrapping round, carrying on from
+whoever had that duty last. It skips a player who replied Out, a guest outside their
+dates, and anyone not in that game's competition squad. Slots already taken stay as
+they are (`lib/dutyRotation.js`).
+
+**Auto-assign or volunteers.** For each duty the coach chooses, on the Duties screen,
+how it is filled: Auto-assign (above), or Volunteers. A duty asked of volunteers shows on
+the In / Out sheet for each game: "We'll do it" (or, for in goal, "Sam will") while
+nobody has it, which claims it and replies In; once someone has, the others see who has
+volunteered and can't take it; the family that has it can hand it back there. With in goal
+asked of volunteers, a family may put its own player in goal (otherwise only a coach
+picks the keeper). The choice is kept in `team.dutyModes` through `/api/team-settings`.
+
+**When someone on duty replies Out.** An Out reply for a game still to come hands on any
+duty that player holds there, without moving anyone else's planned turn: the stand-in is
+the player due at the end of the rotation (next in squad order after whoever has the
+last planned game), brought forward early. A later auto-assign passes over them once, so
+the rotation stays even. The Duties screen flags the slot ("Moved from Sam S.'s family,
+who replied Out") and a coach sees a banner on Home until they set that duty
+themselves. If nobody can take it, the slot is left empty and flagged for the coach. A
+duty asked of volunteers isn't handed to anyone: it is freed for the next volunteer and
+flagged the same way.
+The site emails the family now holding the duty, the family who replied Out, and the
+coaches (`coachEmails` and staff with an email), through the site's email settings
+(`lib/dutyNotify.js`). A development site never emails, so on dev the flag, the banner
+and the toast show it.
 
 ### My teams, roles, and running the club
 
@@ -1098,19 +1131,16 @@ was read from (a link kept when its read failed, or a club admin's Dribl link wh
 couldn't be read): **Edit** and **Read link**, or the site's owner entering the draw by
 hand, connect it.
 
-The team code (only used in team-code mode) is shown to nobody in the setup, the site's
-owner included: the server makes one up for a new team, and an edit leaves it as it is.
-Some of the rest is for the site's owner only, so a club admin never sees it: the team's
+Some of the setup is for the site's owner only, so a club admin never sees it: the team's
 ID and where it is defined, **Remove**, the calendar link and key, **Suggest** (the AI lineup, which the
 owner pays for), a draw's IDs or Dribl request typed by hand, and what a Dribl link says
 about the opposition's logos (the club logo library, below) and the shape of Dribl's
-answer. The server holds the same lines: a club admin's request can't set a team code
-or calendar key, turn Suggest on or choose who has it, and the team list sent to a club
-admin carries no codes or keys. (A club admin who opens a team can still copy its
+answer. The server holds the same lines: a club admin's request can't set a
+calendar key, turn Suggest on or choose who has it, and the team list sent to a club
+admin carries no keys. (A club admin who opens a team can still copy its
 calendar subscribe link from the team itself, as anyone in the team can.) Nor can the
 whole-document save behind the team's own pages (`/api/data`) change who has Suggest:
-that is only ever set here. In team-code mode a **Coach PIN** is set in the team's own
-Team settings; with accounts there is none.
+that is only ever set here.
 
 A team's ID is made from its name when it is created (cut to 40 characters), and never
 changes. When a team set up under another name already has that ID (one renamed since,
@@ -1772,7 +1802,7 @@ crest here and the team has no logo of its own: there is nothing to choose.
   back to the club's crest (or the initials, as above).
 - **Who can.** Reading a website needs someone signed in: the team's coaches, club admins
   and the super admin (`/api/logo-site`), not while viewing as someone else, and each
-  sign-in gets 30 reads in ten minutes. In team-code mode only an upload is offered.
+  sign-in gets 30 reads in ten minutes.
 
 Messages that leave the site (the WhatsApp reminder, a shared game, the calendar feed)
 and the Ask tab's answers are plain text, so they name the opposition without a crest.
@@ -1805,6 +1835,280 @@ own `strip`: those were the two kits' colours when the app was one club's, and e
 game already saved holds them.
 
 ---
+
+## Session plans on a training
+
+A session plan on the coach's phone at training: the club's weekly plan, or one of the
+coach's own. It is off until **Session plans** is switched on for a team: Club admin →
+the team → **Edit** → **Extras** → **Duties and features**. Only coaches see any of it.
+A parent's browser is never sent a plan, a page of one, which plan is on a training or
+the focus chosen for a week (`lib/visibility.js` takes `plans` off every training and
+`planFocus` off the team for anyone who is not a coach, and every route below answers
+403 to them).
+
+**Whose plans they are.** The library is one for the whole site and holds two kinds:
+
+- **The club's plans** are looked after by a club admin or super admin, in **Club admin
+  → Session plans** (a club admin sees it under their teams): **Add a club plan** takes
+  the plan as the club sent it (a PDF), and reads the plan from it for the admin to
+  check ("Adding a club plan from its PDF", below); **Hide** takes a plan
+  away from coaches without deleting it, and **Show** brings it back; **Delete** asks
+  first. A coach uses the club's plans and cannot add, change, hide or delete one. A
+  club admin who also coaches gets **Add a club plan** on a training too.
+- **Coaches' own** are added by a coach and shared with every team's coaches. A coach
+  deletes only what they added; a club admin can delete any.
+
+**What a coach does.** On a training, the **Session plan** card sits above "Who's
+training?" and opens the library for that training:
+
+1. **Focus for the week.** The focuses are those of the club's plans (each plan's
+   skill, such as "Passing & receiving"). The one for the club's plan that week is
+   chosen to begin with; the coach can pick another, and it is kept for that week.
+2. **The club's sessions** for that focus, the one for this week first. On a training
+   in a club plan's week the card offers the session that falls to it when the week's
+   trainings are put in date order (the first training gets Session 1, and so on), and
+   one tap puts it on. Nothing goes on a training by itself. A week with more trainings
+   than the plan has sessions is offered nothing, and neither is a week where the coach
+   chose another focus: the coach picks in the library.
+3. **Coaches' own** for that focus, from any team.
+4. **Make my own.** A few questions (the focus, how many players, how long, the space,
+   the kit, the group, anything else) and the assistant drafts a session: three or four
+   blocks with an area, how it works, coaching points, a question, easier and harder.
+   The coach reads it, changes any line, and **Save and use** keeps it and puts it on
+   the training. It has no diagrams, and it is marked as drafted with the assistant and
+   not the club's plan wherever it is shown. It can be changed again afterwards: **Edit**
+   on the plan screen, or **Edit this session** in the library, opens the same form. Only
+   the coach who added it (or a club admin) can, and the changes show for every coach
+   who uses it, on every training it is on.
+5. **Add a PDF for reference.** A session the coach already has as a PDF, kept as its
+   pages with a title and a focus. Nothing is read out of it: on the training it is
+   shown as the pages themselves.
+
+Once a plan is on, the card opens it: the session's blocks and minutes, then each block
+with a **Set up** tab (the plan's own diagram, the area and players, how it works) and a
+**Coach** tab (a countdown for the block, the coaching points, the question to ask,
+easier and harder). A club plan's diagram is a crop of the page as it was sent, and a
+tap shows the whole page. Where a plan gives sizes by age ("U9–U10: 25 × 20m"), the
+team's age group picks the one shown.
+
+**The club's own words.** Nothing in a club plan is rewritten, summarised or generated:
+every line on the screen is a line from the plan's data, and every diagram is the
+club's own page. Where the data was copied from the PDF by the assistant (next), every
+line was checked against the PDF's own words before the plan was added.
+
+**Adding a club plan from its PDF.** A club admin chooses the PDF. For the five plans
+of Cycle 1 the site already has the data (it knows them by the PDF's name) and nothing
+more is needed. For any other PDF, **Read the plan from this PDF** sends the PDF and
+the words on each page to the assistant, which copies the plan into the site's format
+(`/api/session-plan/convert`; it can take a minute or two). Nothing is saved yet. The
+copy comes back as a form:
+
+- Every line of the plan is a box that can be changed. The site looks for each line on
+  the page of the PDF it came from, comparing letters and digits only (capitals,
+  spacing and punctuation don't count, and "&" is read as "and"). A line that is not
+  there as written is tinted amber, with "Not on page 2 as written. Check it." This is
+  what stops a reworded sentence or a changed size getting through: the admin reads
+  the PDF and puts the line right, and the amber goes when it matches
+  (`asWritten` in `lib/sessionPlanCheck.js`).
+- **Week beginning** is worked out from the week the plan prints ("11 Jan" becomes the
+  nearest 11 January that is a Monday, within six months) and can be changed.
+- Each diagram's crop is shown. The assistant's box is rough, so the browser moves each
+  edge onto the diagram panel's edge (`snapBox`); **Use the whole page instead** shows
+  the page uncropped.
+
+**Add plan** then saves it the same way as a plan with a data file. With lines still
+amber it says how many and asks for a second tap, for a line the check has wrong. The check proves
+each line is the PDF's; it cannot prove nothing was left out, or that a line sits under
+the right heading, so the admin should look through the form against the PDF. A PDF
+over 3.5 MB, or a scan with no words in it, can't be read this way. The site reads at
+most 10 plans a day. **Have a plan data file?** under the PDF still takes a data file
+made outside the site.
+
+**Session plans by email.** With the site sending through Microsoft 365 ("Email from
+Microsoft 365") and `PLANS_INBOX_ADDRESS` set (the mailbox the site sends from, like
+`hello@footballmgr.au`, or a shared mailbox of its own), a plan's PDF can be emailed to that address instead of being
+chosen at Club admin. The site reads it as **Read the plan from this PDF** does, and it
+waits under **Received by email** in Club admin → Session plans.
+
+- **Nothing that arrives is in the library until a club admin adds it.** They open the
+  item, answer what the site couldn't settle by itself, look it over and tap **Add to
+  the library**. The questions: the plan's week, when it wasn't found, isn't a Monday
+  or is over six months away; lines that are not on their page of the PDF as written
+  (corrected there, or marked right as written); and a plan of the same title and week
+  already in the library (replace it in its place, or dismiss this one). A plan with
+  nothing to settle says "Nothing to answer. Look it over and add it."
+- **Who may send.** A super admin or club admin, or a coach of a team with Session
+  plans on, from the address they sign in with, and only when the mail server vouches
+  for that address (a DMARC pass, or SPF and DKIM passes for its domain; mail from
+  inside the same Microsoft 365 organisation counts). A coach's plan waits for a club
+  admin like any other. Nothing of anyone else's is kept.
+- **The reply.** The sender is told what arrived: the plan's title, week, sessions and
+  blocks, and for a club admin the link to review it; or what couldn't be read.
+- **The email's words are never read.** Its PDFs are the plans (up to 5 an email,
+  3.5 MB and 20 pages each). The message itself is not read, kept, shown or
+  sent to the assistant.
+- **In the mailbox the site sends from** (`PLANS_INBOX_ADDRESS` the same as
+  `M365_MAILBOX`), the only mail touched is an unread email with a PDF from someone
+  who may send plans: it is read, marked read and moved to the mailbox's "Session
+  plans" folder, once. Every other email is left as it was, unread and unmoved, and
+  nobody else is answered. **Check for new email** says how many PDFs it left alone
+  and why. The site can read that mailbox's other mail (Exchange has no narrower
+  permission), though it doesn't.
+- **In a mailbox of its own** (any other address), all its mail is plans mail, a
+  stranger gets the one reply a day, and the site can't read the mailbox it sends
+  from. The plans address is never an alias: Exchange shows mail sent to an alias
+  from inside the organisation as sent to the main address.
+- **What is kept.** The PDF, until its plan is added (its pages are then pictures, as
+  for any plan) or dismissed, and for 30 days at most. A dismissed item keeps nothing.
+- **Setting it up.** Run `scripts/m365/setup-mail.ps1` again with `-PlansAddress`
+  added, in PowerShell 7 on a computer or in Azure Cloud Shell. With the same address
+  as `-Mailbox` it lets the app read that mailbox as well as send from it; with
+  another address it makes that a shared mailbox of its own and lets the app read
+  that one only (Exchange's "Application Mail.ReadWrite" role over a one-mailbox
+  scope either way; without the switch the script goes on refusing anything but
+  sending). Set `PLANS_INBOX_ADDRESS` on the host, then
+  tap **Check for new email** once at Club admin → Session plans: that also asks
+  Microsoft to tell the site when mail arrives (a subscription, which lasts under a week and is renewed by the
+  scheduled sync, `/api/sync` with `CRON_SECRET`; it needs `AUTH_URL` to be the site's
+  https address). If a notification is missed, the scheduled sync or the button finds
+  the mail.
+  Exchange can take up to two hours to apply the new permission.
+- A site sending through Resend has no mailbox to read, so no plans by email.
+
+**What the assistant is sent.** For **Make my own**, when the coach taps **Draft my
+session**: the coach's answers and the team's age group (`buildDraftPrompt` in
+`lib/sessionPlan.js`). For **Read the plan from this PDF**, when a club admin taps it:
+the club's plan (the PDF and its words) and nothing about any team. A plan that
+arrives by email is sent the same way when it arrives, never with the email's words. Both go to
+Anthropic's Claude with the site's `ANTHROPIC_API_KEY` (model `ANTHROPIC_PLAN_MODEL`,
+by default the one Suggest uses). No player's name or details are sent by either.
+Without the key the buttons say the assistant isn't configured; everything else works.
+
+**The clock** counts down on that phone only. It is not saved or shared, and it starts
+again from the block's minutes when the coach leaves the block. While it runs the
+screen is kept awake where the browser can do that (Screen Wake Lock: Chrome, Edge, and
+Safari from 16.4); elsewhere the phone's own auto-lock still applies.
+
+**The data file** for a club plan is JSON in the format `footballmgr-session-plan`,
+version 1: the plan's title, week (`weekOf`, a Monday), ages, kit and focus, then its
+sessions and each session's blocks (name, minutes, set-up facts, rules, coaching points,
+and `page` and `box`, which say where on which page the block's diagram is). The five
+plans of Cycle 1 are in `lib/sessionPlans/`, and the site finds one of them by its PDF's
+name ("Cycle 1 Week 3 ….pdf"), so adding those takes only the PDF; any other plan is
+read from its PDF (above) or added with a data file. `scripts/session-plan-reader/` is
+a reader that makes a data file from one of the club's PDFs outside the site, without
+retyping a word and without the assistant, and checks every string against the page;
+its README says how to run it. The site keeps only the keys it knows (`sanitizePlan`), and refuses a data file
+that names a page the PDF does not have. A coach's own is kept in the same format: a
+drafted session with no pages, a reference PDF with `reference: true` and no blocks.
+
+**Where it is kept.** In Redis: `club:plans` (the list: each row says whose the plan is,
+who added it, and whether it is hidden), `club:plan:{id}` (one plan's data) and
+`club:plan:{id}:page:{n}` (one page as a JPEG, 1600 pixels wide, under 350 KB); on a
+computer with no Redis, the same under `.data/`. A PDF itself is not kept: the browser
+turns each page into a picture and sends the pictures one at a time. A five-page plan
+takes up to about 2.3 MB, so a 40-week season of club plans is 60 to 95 MB: inside
+Upstash's free 256 MB, but by far the largest thing the site stores, and coaches'
+reference PDFs add to it (20 pages at most each), so delete what is no longer used. The
+library holds at most 200 plans. On the team's own document: which plan is on which
+training, on the training (`plans: { "2027-01-12": { plan, session } }`), and the focus
+chosen for a week (`planFocus: { "2027-01-11": "Dribbling" }`, by the week's Monday).
+
+**Honest limits.** A plan is offered only on trainings inside the team's season, so a
+plan for next January is offered once the team's season covers January. A plan's pages
+need a connection when the plan is opened; after that the session runs without one,
+until the page is reloaded. Hiding or deleting a plan takes it off every training it
+was on: the card there goes back to "No plan yet". A drafted session is a draft: the
+assistant can get an area or a number wrong, which is why the coach is shown it to
+change before it is kept and can edit it afterwards. An edit is not drafted again by
+the assistant: to start over from new answers, make another.
+
+The routes, each its own narrow write: `/api/session-plan` (the list, one plan, put on
+or take off one training, the week's focus, hide and show, delete),
+`/api/session-plan/add` (a new plan's data, or a coach's drafted session saved over), `/api/session-plan/page` (one page, in or
+out), `/api/session-plan/draft` (a session drafted from a coach's answers; it saves
+nothing) and `/api/session-plan/convert` (a club plan copied from its PDF, for a club
+admin; it saves nothing).
+
+## The Unity Cup on a training
+
+The club's in-house small-sided games, run from the coach's phone at training: teams
+that change every round, a result per game, and each player earning their own points
+(win 3, draw 1, loss 0). It is off until **Unity Cup** is switched on for a team:
+Club admin → the team → **Edit** → **Extras** → **Duties and features**.
+
+**Who sees it.** Coaches, to begin with: a parent's or player's browser is not sent the
+games, the results or the leaderboard (`lib/visibility.js` takes `unity` off the
+document for anyone who is not a coach). A coach can let them look: **Team settings** →
+**Parents can see** → **At training** → **The Unity Cup's games and leaderboard**
+(`team.parentsSee.unityTrophy`, off by default, offered only while the team uses the
+trophy; a club admin has the same switch under *What parents see*). With it on, a
+training shows parents and players the Unity Cup card once any games have been made,
+and it opens the same three tabs to look at only: the teams and each game's result in
+words, the leaderboards, the rules. Nothing there can be changed, set pairings are not
+sent, and `/api/unity` still answers 403 to anyone who is not a coach. Switching it off
+takes it away again at their next load.
+
+**From a session plan.** On a team that also uses Session plans, a plan's **Game day**
+session has a **Unity Cup** button under **Start session**: it opens the cup for that
+training, and Back returns to the plan.
+
+**What a coach does.** On a training, the **Unity Cup** card sits under the session
+plan and opens the cup for that training, full screen, with three tabs:
+
+1. **Games.** *Who's here* starts with everyone ticked except those who replied that
+   they are out. Choose the games at once (one pitch each), the rounds and each game's
+   two bib colours (blue, green, white, orange, yellow, red), then **Make the teams**.
+   Each round shows every game's two sides by bib colour and first name, with
+   *[colour] win / Draw / [colour] win* under it; a second tap on a result takes it
+   off. With exactly 12, 16 or 24 players the club deck's own fixture table can be
+   used instead (**Deck table**), with numbers handed out at random.
+2. **Leaderboard.** **One session** (points per round) or **Running total** (a column
+   for each session that has a result; a blank is a session the player missed). Level
+   on points share a place: the deck names no tie-breaker. **Copy the results** gives
+   text for a message.
+3. **Rules.** The deck's purpose, format, restarts, scoring and coach notes.
+
+Mid-session, under **Changes**: **Change who's playing** (a late arrival or someone
+leaving: rounds with a result stay, and those from the round chosen under *New teams
+from* are drawn again for the new group; if a round is being played, start from the one
+after it), **Reshuffle round N** (always different teams), **Add a round** (up to 8),
+**Remove round N** (the last round, while it has no result, for a session that stops
+early) and **Delete this session** (two taps; it takes the day's results with it).
+Tapping a bib changes its colour for the whole session; picking the other side's
+colour swaps the two.
+
+**How the teams are picked** (`makeRounds` in `lib/unity.js`). Round by round it takes
+the teams that repeat the fewest team-mates, then the fewest opponents, keeps players
+moving between pitches, and shares out the extra-player side of an uneven game (nobody
+sits out: 19 players is 4v3, 3v3 and 3v3). Rounds played on earlier days count, so a
+new session favours players who have not been team-mates yet; rounds drawn but never
+played do not. The draw is made in the browser; the server checks what it is sent
+(only this team's players, nobody twice in a round, no round with a result changed).
+
+**Names.** First names, with the first letter of the last name where two players share
+one ("Leo G", "Leo K").
+
+**Results from the page this came from.** The cup began as a page outside the site.
+**Bring in results from the old Unity Cup page**, under *Other sessions*, takes that
+page's data as a file (`footballmgr-unity-trophy`: its players' names and its
+sessions), matches each name to one of the team's players for the coach to check, and
+adds the sessions with their own dates and results. A session already here is left
+alone, so bringing the same file in twice adds nothing. A name matched to nobody comes
+out of the games it was in.
+
+**Where it is kept.** On the team's own document, as `unity: { days: [...] }`: one day
+for each training's games, with its date, the training it was made on, who was there,
+the rounds, the results and the bibs. A day is not on the training itself, so deleting
+a training leaves its results on the leaderboard. `/api/unity` is its only writer, one
+narrow write per action (make, result, redraw, bibs, delete, import), each made over
+the document as stored, so two coaches entering results at once both land; the
+whole-document save never writes it (`lib/protect.js`). At most 120 days are kept.
+
+**Honest limits.** A training has one set of games. A player can't be moved from one
+team to another by hand: draw the round again. A set pairing (one player kept with
+some team-mates and away from others) that a brought-in session carries is shown and
+kept when that session's rounds are drawn again, but one can't be made in the site.
 
 ## Saving on a slow connection
 
@@ -1860,13 +2164,26 @@ phone's back gesture and reloading.
 
 ## Children's data
 
-This site holds kids' names, locations, schedules and video links. The shared code keeps it
-off the open web, but anyone with the code (or the calendar key) can see everything. Keep
-both to the team, don't index the site publicly, and align with your club's consent policy.
-For revocable per-person access and parent redactions, use account mode (see
-"Account login and roles" above).
+This site holds kids' names, locations, schedules and video links. Each person signs in
+with their own email and sees what their role allows (see "Account login and roles"
+above); taking their email off the team takes their access away. The calendar key is the
+one shared secret: anyone with a team's calendar link can see its schedule. Keep it to
+the team, don't index the site publicly, and align with your club's consent policy.
 
-In account mode a child can be given a login of their own (see "Player logins"). It is
+A child can be given a login of their own (see "Player logins"). It is
 off unless a coach types the child's own email onto their record, it shows the child
 nothing a parent would not see, and clearing the field removes it. Decide with the
 family before adding one.
+
+The Unity Cup (see "The Unity Cup on a training") keeps each child's points from
+the club's in-house games. Only coaches are sent them, unless the team's coach switches
+on *The Unity Cup's games and leaderboard* under *Parents can see*: then the team's
+parents and players see every player's first name and points.
+
+A session plan (see "Session plans on a training") holds no child's details: it is
+coaching material. Nothing about a child is stored with a plan. When a coach asks the
+assistant to draft a session, their answers and the team's age group are sent to
+Anthropic, and nothing about a child is: the form asks for numbers, not names, and
+tells the coach not to name players in the free-text box. When a club admin has the
+site read a club plan from its PDF, the PDF is sent to Anthropic: a plan that names
+children should not be added this way.

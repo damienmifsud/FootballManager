@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 const { getData, setData, getMeta, setMeta, takeLock, dropLock, learnLogos } = vi.hoisted(() => ({
   getData: vi.fn(), setData: vi.fn(), getMeta: vi.fn(), setMeta: vi.fn(), takeLock: vi.fn(), dropLock: vi.fn(), learnLogos: vi.fn()
 }));
-vi.mock("@/lib/store", () => ({ getData, setData, getMeta, setMeta, takeLock, dropLock }));
+vi.mock("@/lib/store", async () => ({ getData, setData, getMeta, setMeta, takeLock, dropLock, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
 vi.mock("@/lib/clubLogoStore", () => ({ learnLogos }));
 import { normalize, applySync } from "@/lib/squadiSync";
 import { applyDraws } from "@/lib/applyDraws";

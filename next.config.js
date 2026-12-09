@@ -1,6 +1,11 @@
 /** @type {import('next').NextConfig} */
 module.exports = {
   reactStrictMode: true,
+  // pdf.js reads an emailed plan's words on the server (lib/pdfText.js). It
+  // loads its worker file by itself at run time, so it is left as it is in
+  // node_modules, and the self-contained build is told to take all of it.
+  serverExternalPackages: ["pdfjs-dist"],
+  outputFileTracingIncludes: { "/api/session-plan/inbox": ["./node_modules/pdfjs-dist/legacy/build/*.mjs"], "/api/session-plan/inbox/notify": ["./node_modules/pdfjs-dist/legacy/build/*.mjs"], "/api/sync": ["./node_modules/pdfjs-dist/legacy/build/*.mjs"] },
   // Azure App Service (the development site, .github/workflows/azure-dev.yml)
   // runs a self-contained build: .next/standalone holds server.js and only
   // the node_modules the site uses, so the upload is small and starts fast.

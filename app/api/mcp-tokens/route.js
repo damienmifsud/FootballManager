@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { mcpEnabled, publicOrigin, MCP_PATH } from "@/lib/mcp/oauth";
 import { listGrants, createPersonalToken, revokeGrant, revokeAll, TOKEN_DAYS } from "@/lib/mcp/grants";
 import { pageVisitor, grantView, fromOurPage } from "@/lib/mcp/people";
+import { listApprovals } from "@/lib/mcp/approvals";
 
 export const dynamic = "force-dynamic";
 
@@ -15,14 +16,16 @@ async function visitor(req) {
   return { v };
 }
 
-// /connect's list: this person's AI connections (apps and personal tokens).
+// /connect's list: this person's AI connections (apps and personal tokens)
+// and the changes their assistants have asked them to approve.
 export async function GET(req) {
   const { v, res } = await visitor(req);
   if (res) return res;
-  const grants = await listGrants(v.identity);
+  const [grants, approvals] = await Promise.all([listGrants(v.identity), listApprovals(v.identity)]);
   return json({
     mcpUrl: publicOrigin(req) + MCP_PATH,
     connections: grants.map(grantView),
+    approvals,
     canWrite: v.canWrite,
     canAdmin: v.canAdmin,
     superAdmin: v.superAdmin,

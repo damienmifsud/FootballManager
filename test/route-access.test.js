@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { fakeRequest } from "./helpers/fakeRequest";
 
 // /api/access is the super-admin management surface for the role hierarchy.
-// It only exists in account mode. isAdminEmail/OVERRIDE_ROLES come from the
+// isAdminEmail/OVERRIDE_ROLES come from the
 // real directory module (driven by ADMIN_EMAILS), teams from the real teams
 // module (driven by TEAMS); the store and session are mocked.
 const { auth, getClubAccess, setClubAccess, getData, getStoredTeams } = vi.hoisted(() => ({  auth: vi.fn(), getClubAccess: vi.fn(), setClubAccess: vi.fn(), getData: vi.fn(), getStoredTeams: vi.fn()
@@ -36,13 +36,6 @@ async function loadRoute({ authOn = true, admin = "boss@dam.fund" } = {}) {
 }
 
 describe("gates", () => {
-  it("400s in legacy team-code mode (roles need identities)", async () => {
-    const { GET } = await loadRoute({ authOn: false });
-    const res = await GET();
-    expect(res.status).toBe(400);
-    expect((await res.json()).error).toMatch(/account login/i);
-  });
-
   it("401s when not signed in, 403s a non-admin", async () => {
     const { GET } = await loadRoute();
     auth.mockResolvedValue(null);

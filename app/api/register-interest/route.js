@@ -118,7 +118,6 @@ export async function POST(req) {
 }
 
 export async function GET() {
-  if (!process.env.AUTH_SECRET) return json({ error: "The entries need account login (set AUTH_SECRET)." }, 400);
   const session = await auth();
   const email = session?.user?.email;
   if (!email) return json({ error: "unauthorized" }, 401);

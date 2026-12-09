@@ -21,9 +21,7 @@
 // Remove, Suggest (the AI lineup, which the owner pays for), a draw's IDs and
 // requests entered by hand, and what a Dribl link says about the opposition's
 // logos (the club logo library) and the shape of Dribl's answer. The server
-// holds the same lines (app/api/teams/route.js). The team code is shown to
-// nobody and never sent: the server makes one up for a new team and leaves an
-// edited team's as it is.
+// holds the same lines (app/api/teams/route.js).
 //
 // Direction C: one hairline card in the AdminShell, team rows split by
 // hairlines, numbered steps (Anton numerals), switches for on/off choices,
@@ -31,7 +29,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useId } from "react";
 import { Plus, RefreshCw, X, Check, ExternalLink, ChevronLeft, ChevronRight, AlertTriangle } from "lucide-react";
 import { parsePlayerImport, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib/majestri";
-import { DEFAULT_FEATURES, FEATURE_LABELS, DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, PARENTS_SEE_GROUPS, STAFF_ROLES, STAFF_MAX, seasonLabel, teamKits, sanitizeKit, SEASON_YEAR } from "@/lib/teamSetup";
+import { DEFAULT_FEATURES, FEATURE_LABELS, DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, parentsSeeGroups, STAFF_ROLES, STAFF_MAX, seasonLabel, teamKits, sanitizeKit, SEASON_YEAR } from "@/lib/teamSetup";
 import { KIT_COLOURS, searchClubs, clubEntry, clubName, clubCrest } from "@/lib/clubDirectory";
 import { clubCrestOrOurs } from "@/lib/clubs";
 import { MAX_COMPETITIONS, websiteLink, websiteLinkProblem, SEASON_NAME_MAX, GROUND_MAX, formatWords, squadiReady } from "@/lib/competitions";
@@ -338,8 +336,7 @@ const formShape = (f) => JSON.stringify({
 // What a save of the form sends. `editSlug` is the team being edited (none
 // for a new team); `imported` is the player list read for a new team; and
 // `superAdmin` says whether the site's owner is saving: who may use Suggest
-// is theirs to send. The team code is never sent (the server makes one up for
-// a new team and leaves an edited team's as it is).
+// is theirs to send.
 function teamPayload(form, { editSlug = null, imported = null, superAdmin = false } = {}) {
   // One filled row is sent as the single feed it always was; two filled
   // rows as the labelled pair. A label on a lone row is not sent.
@@ -413,6 +410,13 @@ function editPayload(form, opened, editSlug, { superAdmin = false } = {}) {
     if (JSON.stringify(value) !== JSON.stringify(was[key])) sent[key] = value;
   }
   if ("logo" in sent) { sent.logoFill = now.logoFill; sent.logoSite = now.logoSite; }
+  // The kits' colours go kit by kit (kitChanges): only a kit whose colour was
+  // changed here ("" where it was taken away), so a kit a coach has given a
+  // colour since keeps it.
+  if ("kit" in sent) {
+    delete sent.kit;
+    sent.kitChanges = Object.fromEntries(["home", "away"].filter((k) => (now.kit[k] || "") !== (was.kit?.[k] || "")).map((k) => [k, now.kit[k] || ""]));
+  }
   // What parents see and the features go switch by switch: only those
   // switched here, so one a coach has switched since stays as they left it.
   for (const key of ["parentsSee", "features"]) {
@@ -1709,7 +1713,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
               <div className="adm-note">What this team uses: anything off is hidden for everyone on the team. Only club admins can change these later.</div>
             </Sub>
             <Sub title="What parents see">
-              {PARENTS_SEE_GROUPS.flatMap((g) => g.keys).map((k) => {
+              {parentsSeeGroups(form.features).flatMap((g) => g.keys).map((k) => {
                 const on = !!form.parentsSee[k];
                 return (
                   <div key={k} className="adm-swrow">
@@ -1718,7 +1722,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                   </div>
                 );
               })}
-              <div className="adm-note">What families see of match day. The coach can change these any time in Team settings.</div>
+              <div className="adm-note">What families see of match day{form.features.unityTrophy ? " and the Unity Cup" : ""}. The coach can change these any time in Team settings.</div>
             </Sub>
             {/* With the club's crest built in and no logo of the team's own, there is nothing to choose: the team shows the crest. */}
             {!logoFromClub && (

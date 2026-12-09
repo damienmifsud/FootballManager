@@ -4,15 +4,14 @@ import { resolveViewer, viewerError } from "@/lib/viewer";
 export const dynamic = "force-dynamic";
 
 // Who may make the server fetch a URL on their behalf? This is a proxy, so it
-// is gated like a write: in account mode it needs the WORN coach hat on a
-// team (a signed-in account with no team, or a parent/viewer hat, is refused
-// — 401 / 403); a super admin "viewing as" someone is refused; legacy
-// team-code mode trusts anyone holding the code, as it always has. Returns
-// the viewer, or { error, message } to send back.
+// is gated like a write: it needs the WORN coach hat on a team (a signed-in
+// account with no team, or a parent/viewer hat, is refused — 401 / 403), and
+// a super admin "viewing as" someone is refused. Returns the viewer, or
+// { error, message } to send back.
 async function authorized(req) {
   const v = await resolveViewer(req, { write: true });
   if (v.error) return v;
-  if (v.mode === "account" && v.hat?.role !== "coach") return { error: 403, message: "forbidden" };
+  if (v.hat?.role !== "coach") return { error: 403, message: "forbidden" };
   return v;
 }
 

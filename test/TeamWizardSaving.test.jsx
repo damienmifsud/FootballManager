@@ -16,7 +16,7 @@ import TeamWizard from "@/components/TeamWizard";
 // The form is a run of steps, one showing at a time (an edit has Team,
 // Coaches, Fixtures and Extras, with Save changes on every one), reached here
 // as a person reaches them: through the step list. Most tests are the site's
-// owner (scope "super"), who also has the team code, Rotate calendar key and
+// owner (scope "super"), who also has Rotate calendar key and
 // Remove; a club admin (the wizard's default) is locked the same way.
 // Everyone and everything is made up.
 const { fitLogo, fileToDataUrl } = vi.hoisted(() => ({ fitLogo: vi.fn(), fileToDataUrl: vi.fn() }));

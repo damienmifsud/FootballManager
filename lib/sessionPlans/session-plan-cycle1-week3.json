@@ -1,0 +1,509 @@
+{
+  "format": "footballmgr-session-plan",
+  "version": 1,
+  "title": "Cycle 1 · Week 3",
+  "cycle": 1,
+  "week": 3,
+  "weekOf": "2027-01-25",
+  "ages": "U9–U12",
+  "writtenFor": 12,
+  "kit": [
+    "Balls",
+    "Bibs",
+    "Cones",
+    "Poles",
+    "Goals"
+  ],
+  "source": {
+    "file": "cycle_1_week_3_session_plans.pdf",
+    "pages": 5,
+    "from": "Olympic FC Technical Director"
+  },
+  "focus": {
+    "moment": "In possession · opposition half",
+    "momentLine": "We attack with purpose in the opposition half: take players on, create overloads and finish. Players are brave on the ball close to goal.",
+    "skill": "Dribbling",
+    "secondary": "Finishing",
+    "principle": "Be brave to take players on",
+    "principleLine": "When you're 1v1 with space in front of you, take your player on. Mistakes are fine — we want players who try.",
+    "points": [
+      {
+        "word": "Dribble",
+        "title": "Close control · change of speed and direction",
+        "line": "Keep the ball close with small touches, then use a change of speed or direction to get past your player."
+      },
+      {
+        "word": "Decide",
+        "title": "Take them on, or use the support player",
+        "line": "If there's space behind the defender, go. If they close you down and a teammate is free, pass."
+      },
+      {
+        "word": "Finish",
+        "title": "Composure · body shape · execution",
+        "line": "Head over the ball, pick your spot and strike through it — calm, not rushed."
+      }
+    ]
+  },
+  "sessions": [
+    {
+      "n": 1,
+      "kind": "Play – Practice – Play",
+      "title": "Dribbling · Be brave to take players on",
+      "mins": 75,
+      "blocks": [
+        {
+          "n": 1,
+          "tag": "Play",
+          "name": "Dribble the Gates · 2 × 3v3",
+          "mins": 15,
+          "page": 1,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "2 pitches · 3v3 · dribble through a gate",
+          "setup": [
+            {
+              "k": "Area",
+              "v": {
+                "U9–U10": "25 × 20m",
+                "U11–U12": "30 × 25m"
+              }
+            },
+            {
+              "k": "Players",
+              "v": "2 pitches of 3v3"
+            },
+            {
+              "k": "Mark out",
+              "v": "5 gates, 2–3m wide"
+            }
+          ],
+          "rules": [
+            "Start as soon as players arrive.",
+            "Score by dribbling through any gate under control (not the same gate twice in a row).",
+            "Five passes in a row also scores, so defenders have to press.",
+            "Early arrivals start 2v1 and build up.",
+            "3-minute games, then swap opponents."
+          ],
+          "points": [
+            {
+              "word": "Scan",
+              "line": "Look up between touches — which gate is open?"
+            },
+            {
+              "word": "Attack",
+              "line": "Drive at the open gate with speed; don't wait for the defender to arrive."
+            },
+            {
+              "word": "Change",
+              "line": "If a defender blocks it, change direction and go for another gate."
+            }
+          ],
+          "link": "In the opposition half we want players to carry the ball forward and commit defenders.",
+          "ask": "Which gate was free — and how did you get there?",
+          "easier": "4v2 overload to the dribblers",
+          "harder": "Fewer gates · gate only counts after beating a player"
+        },
+        {
+          "n": 2,
+          "tag": "Practice",
+          "name": "Beat Your Player & Finish",
+          "mins": 30,
+          "page": 2,
+          "box": [
+            0.075,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "1v1 in the middle zone · finish past the GK",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "30 × 20m in 3 zones"
+            },
+            {
+              "k": "Players",
+              "v": "2 grids of 6 · per grid: 1 GK, 1 defender, 4 attackers"
+            },
+            {
+              "k": "Mark out",
+              "v": "full-size goal"
+            }
+          ],
+          "rules": [
+            "An attacker dribbles out of the start zone and takes on the defender in the middle zone.",
+            "Beat them, get into the end zone and finish past the goalkeeper.",
+            "If the defender wins it, they dribble back over the start line.",
+            "The next attacker goes when the shot is taken.",
+            "Rotate the defender and GK every 3 minutes."
+          ],
+          "points": [
+            {
+              "word": "Dribble · close control & pace",
+              "line": "Small touches as you approach, then a burst of pace past the defender."
+            },
+            {
+              "word": "Decide · go or use support",
+              "line": "If the defender is flat-footed, go. In 2v1 (step it), draw the defender, then pass."
+            },
+            {
+              "word": "Finish · composure",
+              "line": "Look up, pick a corner, strike low and across the keeper."
+            }
+          ],
+          "link": "Beating a player in the opposition half creates a chance — this is where we want brave dribblers.",
+          "ask": "What made the defender move — and when did you go?",
+          "easier": "2v1 with a support attacker",
+          "harder": "1v2 · finish within 5 seconds"
+        },
+        {
+          "n": 3,
+          "tag": "Play again",
+          "name": "End-Zone Dribble & Finish · 2 × 3v3",
+          "mins": 25,
+          "page": 2,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "2 pitches · 3v3 · end zones · mini goal in each",
+          "setup": [
+            {
+              "k": "Area",
+              "v": {
+                "U9–U10": "25 × 20m",
+                "default": "30 × 20m"
+              }
+            },
+            {
+              "k": "Players",
+              "v": "2 pitches of 3v3"
+            },
+            {
+              "k": "Mark out",
+              "v": "4m end zone at each end · a mini goal in each end zone"
+            }
+          ],
+          "rules": [
+            "1 point for dribbling into the end zone under control.",
+            "From the zone, a finish into the mini goal earns a bonus point.",
+            "A goal scored after beating a player counts double.",
+            "4-minute games, then rotate opponents.",
+            "Players' Lounge at halfway."
+          ],
+          "points": [
+            {
+              "word": "Be brave",
+              "line": "Take players on in the opposition half — every attempt is praised."
+            },
+            {
+              "word": "Attack the space",
+              "line": "Drive into the space in front of you, not sideways."
+            },
+            {
+              "word": "Finish",
+              "line": "Once in the zone, shoot quickly."
+            }
+          ],
+          "link": "Small 3v3 games give every player lots of 1v1s and chances to take players on.",
+          "ask": "How many players did you beat today?",
+          "easier": "3v2 · one defender rests",
+          "harder": "Dribble into the zone only after beating a player"
+        }
+      ]
+    },
+    {
+      "n": 2,
+      "kind": "Individual skills & ball mastery",
+      "title": "Olympic Five, evasion & duels",
+      "mins": 75,
+      "blocks": [
+        {
+          "n": 1,
+          "tag": "Ball mastery",
+          "name": "Olympic Five · Gates",
+          "mins": 10,
+          "page": 3,
+          "box": [
+            0.075,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "20 × 20m · 6 gates · a ball each",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "20 × 20m"
+            },
+            {
+              "k": "Players",
+              "v": "a ball each"
+            },
+            {
+              "k": "Mark out",
+              "v": "6 gates scattered"
+            }
+          ],
+          "rules": [
+            "Dribble through as many gates as possible in 60 seconds, performing a move before each gate.",
+            "Rest 30 seconds, then go again.",
+            "Round 3: race a partner — most gates wins.",
+            "Focus moves this week: Drop of the Shoulder and Cruyff Turn."
+          ],
+          "points": [
+            {
+              "word": "Sell the fake",
+              "line": "Drop the shoulder low and lean — make the 'defender' believe you're going the other way."
+            },
+            {
+              "word": "Cruyff",
+              "line": "Fake to pass or shoot, then drag the ball behind your standing leg and go."
+            },
+            {
+              "word": "Eyes up",
+              "line": "Look for the next free gate while you dribble."
+            }
+          ],
+          "link": "Players with a range of moves are braver in the opposition half.",
+          "ask": "Which move worked best for you?",
+          "easier": "Walk the moves first",
+          "harder": "A gate only counts after a move"
+        },
+        {
+          "n": 2,
+          "tag": "Athletic dev.",
+          "name": "Individual Evasion · Tails",
+          "mins": 15,
+          "page": 3,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "20 × 20m · a ball and a bib tail each",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "20 × 20m"
+            },
+            {
+              "k": "Players",
+              "v": "a ball each · a bib tucked into the back of everyone's shorts"
+            }
+          ],
+          "rules": [
+            "Everyone dribbles, keeping their own ball and tail while trying to steal other players' tails.",
+            "Lose your tail: 3 Olympic Five moves outside, then back in.",
+            "3 × 2-minute rounds; most tails wins.",
+            "Athletic focus: agility, balance and changes of direction."
+          ],
+          "points": [
+            {
+              "word": "Protect",
+              "line": "Keep your body between the ball and the player chasing you."
+            },
+            {
+              "word": "Change",
+              "line": "Sharp turns and accelerations to get away."
+            },
+            {
+              "word": "Eyes up",
+              "line": "Scan for tails to steal and players coming for yours."
+            }
+          ],
+          "link": "Protecting the ball and escaping pressure lets us keep it in the opposition half.",
+          "ask": "How did you keep your tail?",
+          "easier": "No ball",
+          "harder": "Smaller square"
+        },
+        {
+          "n": 3,
+          "tag": "Duel boxes",
+          "name": "Opponent Behind",
+          "mins": 25,
+          "page": 4,
+          "box": [
+            0.075,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "Server · attacker · defender behind · gate",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "15 × 12m"
+            },
+            {
+              "k": "Players",
+              "v": "3 boxes of 4 · server (S), attacker, defender and next attacker"
+            },
+            {
+              "k": "Mark out",
+              "v": "a gate at the far end"
+            }
+          ],
+          "rules": [
+            "The server plays into the attacker, who has a defender behind them.",
+            "The attacker turns, beats the defender and dribbles through the gate.",
+            "If the defender wins it, they pass back to the server.",
+            "Rounds of 45–90 seconds, then rotate roles."
+          ],
+          "points": [
+            {
+              "word": "Receive",
+              "line": "Check away, then come short to receive — feel where the defender is."
+            },
+            {
+              "word": "Turn",
+              "line": "Defender loose: turn with a Cruyff or Drop of the Shoulder. Defender tight: protect and spin."
+            },
+            {
+              "word": "Attack",
+              "line": "Once turned, drive at the gate with speed."
+            },
+            {
+              "word": "Defender",
+              "line": "Stay tight, don't let them turn, don't dive in from behind."
+            }
+          ],
+          "link": "Receiving and turning to face goal is how we beat players in the opposition half.",
+          "ask": "Was the defender tight — or could you turn?",
+          "easier": "Server joins in (2v1)",
+          "harder": "1v2 · two defenders"
+        },
+        {
+          "n": 4,
+          "tag": "Game",
+          "name": "4-Gate Game · 2 × 3v3",
+          "mins": 20,
+          "page": 4,
+          "box": [
+            0.5131,
+            0.36,
+            0.2281,
+            0.2867
+          ],
+          "caption": "2 pitches · 3v3 · dribble through a gate",
+          "setup": [
+            {
+              "k": "Area",
+              "v": "25 × 20m"
+            },
+            {
+              "k": "Players",
+              "v": "2 pitches of 3v3"
+            },
+            {
+              "k": "Mark out",
+              "v": "5 gates"
+            }
+          ],
+          "rules": [
+            "Score by dribbling through a gate.",
+            "Beat a player with an Olympic Five move first = double point.",
+            "4-minute games, then rotate opponents."
+          ],
+          "points": [
+            {
+              "word": "Be brave",
+              "line": "Take players on every time you're 1v1."
+            },
+            {
+              "word": "Use your moves",
+              "line": "Drop of the Shoulder and Cruyff Turn."
+            },
+            {
+              "word": "Coach",
+              "line": "Praise every attempt to beat a player."
+            }
+          ],
+          "link": "Sessions 1 and 2 come together: brave dribbling in the opposition half.",
+          "ask": "Who used a Cruyff Turn in the game?",
+          "easier": "Bigger gates",
+          "harder": "Only 2 gates"
+        }
+      ]
+    },
+    {
+      "n": 3,
+      "kind": "Game day",
+      "title": "Game day · Use it",
+      "mins": 75,
+      "blocks": [
+        {
+          "n": 1,
+          "tag": "",
+          "name": "Skill carousel",
+          "mins": 15,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "Three short stations: Olympic Five gates · opponent-behind 1v1s · dribble and finish on a full goal"
+          ]
+        },
+        {
+          "n": 2,
+          "tag": "",
+          "name": "Fun competition",
+          "mins": 10,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "Tails: last player with their tail and ball wins · three rounds"
+          ]
+        },
+        {
+          "n": 3,
+          "tag": "",
+          "name": "Internal games",
+          "mins": 35,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "Two games of 3v3 (or 6v6 with another squad).",
+            "A goal after beating a player counts double"
+          ]
+        },
+        {
+          "n": 4,
+          "tag": "",
+          "name": "Tournament finish",
+          "mins": 15,
+          "page": 5,
+          "box": null,
+          "rules": [
+            "3v3 round robin · every player plays · players make their own decisions"
+          ]
+        }
+      ],
+      "lookFor": [
+        "Players taking defenders on in the opposition half",
+        "Close control, then a change of speed or direction",
+        "Good decisions: dribble when there's space, pass when it closes",
+        "Composed finishes after beating a player"
+      ],
+      "conditions": [
+        "A goal after beating a player counts double",
+        "Two games of 3v3 for more 1v1s",
+        "Bigger pitch to give dribblers space to attack",
+        "Underload the defending team if dribbles aren't happening"
+      ],
+      "style": [
+        "Minimal intervention — let players solve problems",
+        "Praise the behaviour we're looking for, not only goals",
+        "One message at each Players' Lounge break",
+        "Note examples for player reviews and focus cards"
+      ],
+      "note": "Not a game for a game's sake. Every game is set up so players replicate this week's work: be brave, take players on and finish with composure."
+    }
+  ]
+}

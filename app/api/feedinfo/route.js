@@ -4,10 +4,9 @@ import { resolveViewer, viewerError } from "@/lib/viewer";
 export const dynamic = "force-dynamic";
 
 // Returns the calendar feed URL for the logged-in user's team. A read: any
-// hat may subscribe (parents, viewers and club admins included). Works in
-// both modes: account login resolves the team via lib/viewer (memberships +
-// the team_slug cookie; 409 when several teams and none chosen), legacy
-// team-code mode via the site_auth cookie.
+// hat may subscribe (parents, viewers and club admins included). The team is
+// resolved by lib/viewer (memberships + the team_slug cookie; 409 when
+// several teams and none chosen).
 export async function GET(req) {
   const v = await resolveViewer(req);
   if (v.error) return viewerError(v);

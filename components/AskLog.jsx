@@ -45,7 +45,7 @@ export default function AskLog() {
   useEffect(() => { load(team); }, [load, team]);
 
   const questions = rep?.questions || [];
-  const people = new Set(questions.map((q) => q.who?.email || "code")).size;
+  const people = new Set(questions.map((q) => q.who?.email || "")).size;
   return (
     <section className="adm-card" aria-labelledby="adm-asklog">
       <style>{CSS}</style>

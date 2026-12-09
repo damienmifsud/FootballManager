@@ -47,7 +47,7 @@ describe("lib/pageView", () => {
       pv.setPageView(bad);
       expect(pv.pageHeaders()).toEqual({});
     }
-    pv.setPageView({ team: "a" }); // team-code mode: no hats
+    pv.setPageView({ team: "a" }); // no hat named
     expect(pv.pageHeaders()).toEqual({ "X-Page-Team": "a" });
   });
 
