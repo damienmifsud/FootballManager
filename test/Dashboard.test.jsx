@@ -3595,7 +3595,7 @@ describe("S4 Calendar — Direction C", () => {
     expect(await screen.findByText("Add training / activity", { selector: ".sheet h2" })).toBeTruthy();
   });
 
-  it("Add to your calendar: Google / Apple / Outlook links from the feed, Copy link flips to Copied, and the one-off download stays", async () => {
+  it("Add to your calendar: Google / Apple / Outlook links from the feed, Copy link flips to Copied, and there is no one-off download", async () => {
     const feed = "https://footballmgr.au/api/calendar?key=abc123";
     const webcal = "webcal://footballmgr.au/api/calendar?key=abc123";
     meFetch(parentOf(["p1"], ["Sam Smith"]), feed);
@@ -3608,19 +3608,19 @@ describe("S4 Calendar — Direction C", () => {
     expect(screen.getByText("Apple").getAttribute("href")).toBe(webcal);
     expect(screen.getByText("Outlook").getAttribute("href")).toBe("https://outlook.office.com/calendar/0/addfromweb?url=" + encodeURIComponent(feed) + "&name=Team%20Calendar");
     expect(screen.getByText("Add to your calendar").className).toBe("label");
-    expect(screen.getByText("Subscribe once and it stays in sync when a game moves — better than importing.")).toBeTruthy();
+    expect(screen.getByText("Subscribe once and it stays in sync when a game moves.")).toBeTruthy();
     expect(screen.getByText("Calendars refresh on their own schedule. Treat the link as team-private.")).toBeTruthy();
     fireEvent.click(screen.getByText("Copy link"));
     expect(screen.getByText("Copied")).toBeTruthy();
-    expect(screen.getByText("Download a one-off .ics instead")).toBeTruthy();
+    expect(screen.queryByText(/one-off \.ics/)).toBeNull();
     expect(screen.queryByText("Subscribe to the team calendar")).toBeNull();
   });
 
-  it("without /api/feedinfo the card keeps only the one-off download", async () => {
+  it("without /api/feedinfo there is no Add to your calendar card, and no one-off download", async () => {
     await load(makeData());
     toCalendar();
-    expect(screen.getByText("Add to your calendar")).toBeTruthy();
-    expect(screen.getByText("Download a one-off .ics instead")).toBeTruthy();
+    expect(screen.queryByText("Add to your calendar")).toBeNull();
+    expect(screen.queryByText(/one-off \.ics/)).toBeNull();
     expect(screen.queryByText("Google")).toBeNull();
     expect(screen.queryByText("Apple")).toBeNull();
     expect(screen.queryByText("Outlook")).toBeNull();

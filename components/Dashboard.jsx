@@ -27,7 +27,6 @@ import { parsePlayerImport, mergeImportedPlayers, mergeImportedStaff, PLAYER_FIL
 import { parseScheduleImport, onlyGroups, mergeSchedule, scheduleTemplate, stampImport, importBatches, removeImport } from "@/lib/scheduleImport";
 import { planResults, applyResults } from "@/lib/resultsImport";
 import { teamFeatures, teamParentsSee, PARENTS_SEE_LABELS, parentsSeeGroups, parentsSeeUnity, teamRules, ruleLabel, canSuggest, teamSeason, sanitizeSeason, seasonLabel, seasonYears, seasonMonths, sanitizeStrip, sanitizeKit, gameKit, teamKits, kitLabel, getStaff, STAFF_MAX } from "@/lib/teamSetup";
-import { seasonICS } from "@/lib/ics";
 // Competitions (a team's draws beyond its season): labels, list order and
 // what counts toward the season. On a line of its own so the long import
 // above is not a meeting point for every change to this file.
@@ -215,7 +214,6 @@ function veventWeekly(s, season) {
 }
 const wrapICS = (name, body) => ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//FQ Team Dashboard//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", `X-WR-CALNAME:${esc(name)}`, `X-WR-TIMEZONE:${TZ}`, ...body, "END:VCALENDAR"].join("\r\n");
 const singleICS = (ev) => wrapICS(ev.title, vevent(ev));
-// seasonICS (the whole-season export) is shared with the feed route: lib/ics.js.
 // Hand the browser a small text file to save.
 function downloadText(filename, text, type) {
   try {
@@ -2564,10 +2562,10 @@ function VolunteerDuties({ data, fixture, player, cur, self, isCoach, patchLocal
 
 /* ---------------- CALENDAR (S4, Direction C) ---------------- */
 // Add to your calendar: one-tap subscription to the website's feed (Google /
-// Apple / Outlook soft buttons, copy link) plus the one-off .ics download. The
-// feed URL comes from /api/feedinfo; without it (e.g. the chat artifact) the
-// card keeps only the one-off download.
-function AddToCalendarCard({ data }) {
+// Apple / Outlook soft buttons, copy link). There is no whole-season .ics
+// download: a copy never updates, and people expect it to. The feed URL comes
+// from /api/feedinfo; without it (e.g. the chat artifact) there is no card.
+function AddToCalendarCard() {
   const named = useContext(PageNamed);
   const [feed, setFeed] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -2579,30 +2577,21 @@ function AddToCalendarCard({ data }) {
   }, []);
   const webcal = feed ? feed.replace(/^https?:/, "webcal:") : null;
   const copy = () => { navigator.clipboard?.writeText(feed); setCopied(true); setTimeout(() => setCopied(false), 2000); };
-  const download = () => downloadICS(`${data.team.name}-${seasonLabel(teamSeason(data.team))}-season.ics`, seasonICS(data));
+  if (!feed) return null;
   return (
     <div className="card subcard">
       <div className="label">Add to your calendar</div>
-      {feed ? (
-        <>
-          <div className="sub-text">Subscribe once and it stays in sync when a game moves — better than importing.</div>
-          <div className="sub-btns">
-            <a className="softbtn" target="_blank" rel="noopener noreferrer" href={"https://calendar.google.com/calendar/render?cid=" + encodeURIComponent(webcal)}>Google</a>
-            <a className="softbtn" href={webcal}>Apple</a>
-            <a className="softbtn" target="_blank" rel="noopener noreferrer"
-              href={"https://outlook.office.com/calendar/0/addfromweb?url=" + encodeURIComponent(feed) + "&name=" + encodeURIComponent("Team Calendar")}>Outlook</a>
-          </div>
-          <div className="sub-fine">Calendars refresh on their own schedule. Treat the link as team-private.</div>
-          <div className="sub-links">
-            <button className="ghostlink" onClick={copy}>{copied ? "Copied" : "Copy link"}</button>
-            <button className="ghostlink" onClick={download}>Download a one-off .ics instead</button>
-          </div>
-        </>
-      ) : (
-        <div className="sub-links">
-          <button className="ghostlink" onClick={download}><Download size={13} />Download a one-off .ics instead</button>
-        </div>
-      )}
+      <div className="sub-text">Subscribe once and it stays in sync when a game moves.</div>
+      <div className="sub-btns">
+        <a className="softbtn" target="_blank" rel="noopener noreferrer" href={"https://calendar.google.com/calendar/render?cid=" + encodeURIComponent(webcal)}>Google</a>
+        <a className="softbtn" href={webcal}>Apple</a>
+        <a className="softbtn" target="_blank" rel="noopener noreferrer"
+          href={"https://outlook.office.com/calendar/0/addfromweb?url=" + encodeURIComponent(feed) + "&name=" + encodeURIComponent("Team Calendar")}>Outlook</a>
+      </div>
+      <div className="sub-fine">Calendars refresh on their own schedule. Treat the link as team-private.</div>
+      <div className="sub-links">
+        <button className="ghostlink" onClick={copy}>{copied ? "Copied" : "Copy link"}</button>
+      </div>
     </div>
   );
 }
@@ -2705,7 +2694,7 @@ function CalendarTab({ data, isCoach, me, setModal, openMatch, openPlayer, seaso
         )}
       </div>
 
-      <AddToCalendarCard data={data} />
+      <AddToCalendarCard />
     </>
   );
 }
@@ -3624,13 +3613,9 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
       <div className="card">
         <div className="label" style={{ marginBottom: 8 }}>Sync with Gmail / Microsoft 365</div>
         <div className="note">
-          Each game and training has <b>Add to Google / Outlook / .ics</b> buttons, and you can export the whole season below. These drop events straight into a parent's calendar — but they're a <b>one-time copy</b>, not a live link, so a later time change won't follow.<br /><br />
-          For a calendar that stays in sync for everyone, keep one <b>shared Google Calendar</b> as the master: Gmail parents add it directly, and Outlook/Microsoft 365 parents use <b>Add calendar → Subscribe from web</b> with its internet (ICS) address. Both then auto-update from the one calendar. Use this dashboard as the front-end and the buttons as the on-ramp.
+          For a calendar that stays in sync, open the <b>Calendar</b> tab and use <b>Add to your calendar</b>: Google, Apple and Outlook each subscribe to the team's live calendar, so a changed time or a new game follows on its own.<br /><br />
+          Each game and training also has <b>Add to Google / Outlook / .ics</b> buttons. Those add a <b>one-time copy</b> of that one event, so a later time change won't follow.
         </div>
-        <button className="btn ghost" style={{ marginTop: 12, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
-          onClick={() => downloadICS(`${data.team.name}-${seasonLabel(teamSeason(data.team))}-season.ics`, seasonICS(data))}>
-          <Download size={16} />Export full {seasonLabel(teamSeason(data.team))} season (.ics)
-        </button>
       </div>
     </>
   );
