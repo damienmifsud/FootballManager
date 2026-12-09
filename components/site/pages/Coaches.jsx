@@ -2,6 +2,7 @@
 // change the canvas, export it into design/public-site-2026-12 and run the script.
 
 import Icon from "@/components/site/Icon";
+import { CARD } from "@/components/site/card";
 import Planner from "@/components/site/phones/Planner";
 import WhosIn from "@/components/site/phones/WhosIn";
 import Ratings from "@/components/site/phones/Ratings";
@@ -67,9 +68,9 @@ export default function CoachesPage({ priced = false, home = "/" }) {
             <div className="fm-eyebrow">
               <i />For coaches
             </div>
-            <h1 className="fm-h1 l">{"Plan Saturday on Thursday night. "}
+            <h1 className="fm-h1 l">{"Plan game day on Thursday night. "}
               <em>Run it from the sideline.</em></h1>
-            <p className="fm-sub">Fair minutes worked out for you, lineups that follow your rules, and the game clock in your hand. Your ratings and notes stay yours.</p>
+            <p className="fm-sub">The club's session plan on every training, fair minutes worked out for you, lineups that follow your rules, and the game clock in your hand. Your ratings and notes stay yours.</p>
             <div className="fm-cta-row">
               <a className="fm-btn fm-btn-hi" href="#register">Register interest</a>
               <a className="fm-btn fm-btn-line" href="#plan">Try the planner</a>
@@ -119,33 +120,209 @@ export default function CoachesPage({ priced = false, home = "/" }) {
             <div className="fm-eyebrow">
               <i />Your week
             </div>
-            <h2 className="fm-h2">{"How Saturday "}
+            <h2 className="fm-h2">{"How the week "}
               <em>comes together.</em></h2>
             <p className="fm-lead">Three steps, most of them done for you.</p>
           </div>
           <div className="fm-cards">
             <div className="fm-card">
               <span className="fm-num gk" aria-hidden="true">1</span>
-              <span className="fm-step-day">Thursday</span>
-              <h3 className="fm-h3">See who's in</h3>
-              <p>Replies land in one place, and anyone who hasn't replied gets a reminder 3 days before.</p>
+              <span className="fm-step-day">Training</span>
+              <h3 className="fm-h3">Run the club's session</h3>
+              <p>The week's plan sits on each training, block by block, with a timer for each one.</p>
             </div>
             <div className="fm-card">
               <span className="fm-num" aria-hidden="true">2</span>
-              <span className="fm-step-day">Friday</span>
+              <span className="fm-step-day">Before the game</span>
               <h3 className="fm-h3">Auto-fill the plan</h3>
-              <p>Pick how strong the other team is, tap Auto-fill, and every block gets a fair lineup.</p>
+              <p>See who's in, pick how strong the other team is, tap Auto-fill, and every block gets a fair lineup.</p>
             </div>
             <div className="fm-card">
               <span className="fm-num" aria-hidden="true">3</span>
-              <span className="fm-step-day">Saturday</span>
+              <span className="fm-step-day">Game day</span>
               <h3 className="fm-h3">Run the clock</h3>
               <p>Start the clock at kick-off. It counts down to each change and shows who comes on and off.</p>
             </div>
           </div>
         </div>
       </section>
-      <section id="plan" className="fm-sec white">
+      <section id="sessions" className="fm-sec white">
+        <div className="fm-wrap fm-feat rev">
+          <div className="fm-feat-copy">
+            <div className="fm-eyebrow">
+              <i />Session plans
+            </div>
+            <h2 className="fm-h2">{"The club's session plan, "}
+              <em>on every training.</em></h2>
+            <p className="fm-lead">Open a training and the week's plan is there, cut down to what you need at each moment: the set-up, how it works, what to say, and a timer for each block.</p>
+            <ul className="fm-points">
+              <li>
+                <span className="fm-disc">
+                  <Icon name="clipboard-list" size={20} />
+                </span>
+                <div>
+                  <b>The club's plan, as written</b>
+                  <p>Every line is the club's own, with its diagrams, and easier and harder versions where the plan has them.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10" />
+                    <circle cx="12" cy="12" r="6" />
+                    <circle cx="12" cy="12" r="2" />
+                  </svg>
+                </span>
+                <div>
+                  <b>Start from the week's focus</b>
+                  <p>Pick the focus for the week from the club's list, then one of the club's sessions for it.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <Icon name="sparkles" size={20} />
+                </span>
+                <div>
+                  <b>Or draft your own</b>
+                  <p>Tell it the focus, how many are coming, the time, space and kit you have. The assistant drafts a session, marked as drafted, for you to edit.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <Icon name="trophy" size={20} />
+                </span>
+                <div>
+                  <b>The Unity Cup</b>
+                  <p>Small-sided games where every player earns their own points, in teams that change every round, with a leaderboard.</p>
+                </div>
+              </li>
+            </ul>
+          </div>
+          <div className="fm-stage">
+            <div className="fm-picture">
+              <figure aria-label="A training's session plan: the week's focus, the block that's running with its timer, diagram, set-up and coaching points, and the next block" style={{ position: "relative", margin: "0", flex: "0 0 auto", zoom: "var(--fm-ps,.8)" }}>
+                <div style={{ width: "410px", padding: "10px", borderRadius: "56px", background: "#1A1012", boxShadow: "0 50px 100px -40px rgba(6,20,13,.45),0 18px 40px rgba(6,20,13,.12),inset 0 0 0 1px rgba(255,255,255,.08)" }}>
+                  <div style={{ position: "relative", height: "844px", overflow: "hidden", borderRadius: "46px", background: "#F4F4F3", textAlign: "left" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "26px 18px 12px", background: "rgba(255,255,255,.96)", borderBottom: "1px solid #E7E3E3" }}>
+                      <button type="button" aria-label="Back" style={{ width: "36px", height: "36px", borderRadius: "12px", border: "none", background: "#F1EDEE", color: "#1A1012", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: "0", padding: "0", cursor: "pointer" }}>
+                        <Icon name="chevron-left" size={18} />
+                      </button>
+                      <div style={{ flex: "1", minWidth: "0" }}>
+                        <div style={{ fontSize: "15px", fontWeight: "800", lineHeight: "1.2", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Training · Tue 4 May</div>
+                        <div style={{ marginTop: "2px", fontSize: "11px", fontWeight: "600", color: "#6B5A5D", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>Olympic FC U9 Reds · 16:30, Oakwood Park</div>
+                      </div>
+                    </div>
+                    <div style={{ padding: "14px 16px 0" }}>
+                      <div className="card" style={CARD}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "11px" }}>
+                          <span style={{ width: "34px", height: "34px", borderRadius: "10px", background: "#FDEAEC", color: "#C8102E", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <circle cx="12" cy="12" r="10" />
+                              <circle cx="12" cy="12" r="6" />
+                              <circle cx="12" cy="12" r="2" />
+                            </svg>
+                          </span>
+                          <div style={{ flex: "1", minWidth: "0" }}>
+                            <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: ".14em", textTransform: "uppercase", color: "#6B5A5D" }}>Focus for the week</div>
+                            <div style={{ marginTop: "3px", fontSize: "16px", fontWeight: "800" }}>Passing and receiving</div>
+                          </div>
+                          <span style={{ display: "inline-flex", alignItems: "center", flexShrink: "0", padding: "6px 11px", borderRadius: "999px", background: "#E6F6EC", color: "#17703D", fontSize: "11px", fontWeight: "800", lineHeight: "1.2" }}>Club plan</span>
+                        </div>
+                      </div>
+                      <div className="card" style={CARD}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                          <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: ".14em", textTransform: "uppercase", color: "#6B5A5D" }}>Block 2 of 4 · 15 min</div>
+                          <span style={{ marginLeft: "auto" }}>
+                            <span style={{ display: "inline-flex", alignItems: "center", flexShrink: "0", padding: "6px 11px", borderRadius: "999px", background: "#FDEAEC", color: "#C8102E", fontSize: "11px", fontWeight: "800", lineHeight: "1.2" }}>Running</span>
+                          </span>
+                        </div>
+                        <div style={{ marginTop: "4px", fontSize: "19px", fontWeight: "800", lineHeight: "1.2" }}>Rondo: 4 v 1</div>
+                        <div style={{ display: "flex", alignItems: "center", gap: "12px", marginTop: "10px" }}>
+                          <span style={{ fontFamily: "Anton,'Arial Narrow',sans-serif", fontWeight: "400", fontSize: "42px", lineHeight: "1", color: "#1A1012" }}>08:42</span>
+                          <span style={{ flex: "1", fontSize: "12px", fontWeight: "700", color: "#6B5A5D", lineHeight: "1.3" }}>Time left in this block</span>
+                          <span style={{ width: "40px", height: "40px", borderRadius: "12px", background: "#1A1012", color: "#FFFFFF", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <rect x="14" y="4" width="4" height="16" rx="1" />
+                              <rect x="6" y="4" width="4" height="16" rx="1" />
+                            </svg>
+                          </span>
+                        </div>
+                        <div style={{ height: "6px", marginTop: "10px", borderRadius: "999px", background: "#F1EDEE", overflow: "hidden" }}>
+                          <div style={{ width: "42%", height: "100%", background: "#C8102E" }} />
+                        </div>
+                        <svg viewBox="0 0 326 112" width="100%" height="112" aria-hidden="true" style={{ display: "block", marginTop: "12px", borderRadius: "12px" }}>
+                          <rect width="326" height="112" fill="#2E8B57" />
+                          <rect x="0" y="0" width="20" height="112" fill="#FFFFFF" opacity=".07" />
+                          <rect x="40" y="0" width="20" height="112" fill="#FFFFFF" opacity=".07" />
+                          <rect x="80" y="0" width="20" height="112" fill="#FFFFFF" opacity=".07" />
+                          <rect x="120" y="0" width="20" height="112" fill="#FFFFFF" opacity=".07" />
+                          <rect x="160" y="0" width="20" height="112" fill="#FFFFFF" opacity=".07" />
+                          <rect x="200" y="0" width="20" height="112" fill="#FFFFFF" opacity=".07" />
+                          <rect x="240" y="0" width="20" height="112" fill="#FFFFFF" opacity=".07" />
+                          <rect x="280" y="0" width="20" height="112" fill="#FFFFFF" opacity=".07" />
+                          <rect x="320" y="0" width="20" height="112" fill="#FFFFFF" opacity=".07" />
+                          <rect x="108" y="11" width="110" height="90" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeDasharray="6 5" opacity=".9" />
+                          <path d="M103 15 L108 6 L113 15 Z" fill="#F2C43D" />
+                          <path d="M213 15 L218 6 L223 15 Z" fill="#F2C43D" />
+                          <path d="M103 105 L108 96 L113 105 Z" fill="#F2C43D" />
+                          <path d="M213 105 L218 96 L223 105 Z" fill="#F2C43D" />
+                          <circle cx="163" cy="20" r="7.5" fill="#C8102E" stroke="#FFFFFF" strokeWidth="2" />
+                          <circle cx="210" cy="56" r="7.5" fill="#C8102E" stroke="#FFFFFF" strokeWidth="2" />
+                          <circle cx="163" cy="92" r="7.5" fill="#C8102E" stroke="#FFFFFF" strokeWidth="2" />
+                          <circle cx="116" cy="56" r="7.5" fill="#C8102E" stroke="#FFFFFF" strokeWidth="2" />
+                          <circle cx="163" cy="56" r="7.5" fill="#1F4FD1" stroke="#FFFFFF" strokeWidth="2" />
+                          <circle cx="178" cy="26" r="4" fill="#FFFFFF" />
+                          <path d="M174 30 L205 52" stroke="#FFFFFF" strokeWidth="1.6" strokeDasharray="3 3" />
+                        </svg>
+                        <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: ".14em", textTransform: "uppercase", fontSize: "10px", color: "#6B5A5D", margin: "12px 0 5px" }}>Set up</div>
+                        <div style={{ display: "flex", gap: "8px", fontSize: "13px", lineHeight: "1.4", color: "#1A1012", marginTop: "3px" }}>
+                          <span style={{ width: "5px", height: "5px", marginTop: "7px", borderRadius: "50%", background: "#6B5A5D", flexShrink: "0" }} />
+                          <span>A 10 × 10 m square, a cone at each corner</span>
+                        </div>
+                        <div style={{ display: "flex", gap: "8px", fontSize: "13px", lineHeight: "1.4", color: "#1A1012", marginTop: "3px" }}>
+                          <span style={{ width: "5px", height: "5px", marginTop: "7px", borderRadius: "50%", background: "#6B5A5D", flexShrink: "0" }} />
+                          <span>Four on the outside, one defender in the middle</span>
+                        </div>
+                        <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: ".14em", textTransform: "uppercase", fontSize: "10px", color: "#6B5A5D", margin: "12px 0 5px" }}>Coaching points</div>
+                        <div style={{ fontSize: "13px", lineHeight: "1.4", marginTop: "4px" }}>
+                          <b style={{ color: "#C8102E" }}>Open up:</b>{" face the play before the ball arrives"}
+                        </div>
+                        <div style={{ fontSize: "13px", lineHeight: "1.4", marginTop: "4px" }}>
+                          <b style={{ color: "#C8102E" }}>Scan:</b>{" look before it comes to you"}
+                        </div>
+                        <div style={{ display: "flex", gap: "8px", marginTop: "12px" }}>
+                          <span style={{ padding: "6px 12px", borderRadius: "999px", background: "#E6F6EC", color: "#17703D", fontSize: "12px", fontWeight: "800" }}>Easier: 5 v 1</span>
+                          <span style={{ padding: "6px 12px", borderRadius: "999px", background: "#FFF1DA", color: "#8A5A06", fontSize: "12px", fontWeight: "800" }}>Harder: two touches</span>
+                        </div>
+                      </div>
+                      <div className="card" style={CARD}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "11px" }}>
+                          <span style={{ width: "32px", height: "32px", borderRadius: "9px", background: "#F1EDEE", color: "#1A1012", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <circle cx="12" cy="12" r="10" />
+                              <circle cx="12" cy="12" r="6" />
+                              <circle cx="12" cy="12" r="2" />
+                            </svg>
+                          </span>
+                          <div style={{ flex: "1", minWidth: "0" }}>
+                            <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: ".14em", textTransform: "uppercase", color: "#6B5A5D" }}>Next</div>
+                            <div style={{ marginTop: "2px", fontSize: "14px", fontWeight: "800" }}>Small-sided game · 20 min</div>
+                          </div>
+                          <span style={{ color: "#6B5A5D" }}>
+                            <Icon name="chevron-right" size={18} />
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </figure>
+            </div>
+            <p className="fm-stage-note">Block 2 is running: the timer, the drill and what to say.</p>
+          </div>
+        </div>
+      </section>
+      <section id="plan" className="fm-sec">
         <div className="fm-wrap fm-feat">
           <div className="fm-feat-copy">
             <div className="fm-eyebrow">
@@ -203,7 +380,7 @@ export default function CoachesPage({ priced = false, home = "/" }) {
           </div>
         </div>
       </section>
-      <section id="shape" className="fm-sec">
+      <section id="shape" className="fm-sec white">
         <div className="fm-wrap fm-feat rev">
           <div className="fm-feat-copy">
             <div className="fm-eyebrow">
@@ -265,7 +442,7 @@ export default function CoachesPage({ priced = false, home = "/" }) {
           </div>
         </div>
       </section>
-      <section id="live" className="fm-sec white">
+      <section id="live" className="fm-sec">
         <div className="fm-wrap fm-feat">
           <div className="fm-feat-copy">
             <div className="fm-eyebrow">
@@ -322,7 +499,7 @@ export default function CoachesPage({ priced = false, home = "/" }) {
           </div>
         </div>
       </section>
-      <section id="replies" className="fm-sec">
+      <section id="replies" className="fm-sec white">
         <div className="fm-wrap fm-feat rev">
           <div className="fm-feat-copy">
             <div className="fm-eyebrow">
@@ -391,7 +568,7 @@ export default function CoachesPage({ priced = false, home = "/" }) {
           </div>
         </div>
       </section>
-      <section id="notes" className="fm-sec white">
+      <section id="notes" className="fm-sec">
         <div className="fm-wrap fm-feat">
           <div className="fm-feat-copy">
             <div className="fm-eyebrow">
@@ -451,6 +628,141 @@ export default function CoachesPage({ priced = false, home = "/" }) {
           <div className="fm-stage">
             <Ratings />
             <p className="fm-stage-note">Mia's page, as her coach sees it. Tap a dot.</p>
+          </div>
+        </div>
+      </section>
+      <section id="ai" className="fm-sec white">
+        <div className="fm-wrap fm-feat rev">
+          <div className="fm-feat-copy">
+            <div className="fm-eyebrow">
+              <i />AI assistants
+            </div>
+            <h2 className="fm-h2">{"Your AI, "}
+              <em>on the sideline.</em></h2>
+            <p className="fm-lead">Link ChatGPT, Claude, Grok or Microsoft Copilot, then tell it the score or ask who's coming, typed or out loud.</p>
+            <ul className="fm-points">
+              <li>
+                <span className="fm-disc">
+                  <Icon name="check" size={20} />
+                </span>
+                <div>
+                  <b>Tell it what happened</b>
+                  <p>The score with the scorers, a new game or a new player. It reads it back and saves on your yes.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+                  </svg>
+                </span>
+                <div>
+                  <b>Ask it anything</b>
+                  <p>Who's in for training, who hasn't replied, the season so far: it answers from your team.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" x2="12" y1="19" y2="22" />
+                  </svg>
+                </span>
+                <div>
+                  <b>Hands full? Say it</b>
+                  <p>Talk instead of typing, with your assistant's mic or Claude's voice mode.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                </span>
+                <div>
+                  <b>Your access, nothing more</b>
+                  <p>It changes only what you can, and deleting a game, training or player waits for your OK in the app.</p>
+                </div>
+              </li>
+            </ul>
+          </div>
+          <div className="fm-stage">
+            <div className="fm-picture">
+              <figure aria-label="A coach talking to their own AI assistant, linked to FootballMGR: recording a 3–1 win with the scorers, then asking who hasn't replied for training" style={{ position: "relative", margin: "0", flex: "0 0 auto", zoom: "var(--fm-ps,.8)" }}>
+                <div style={{ width: "410px", padding: "10px", borderRadius: "56px", background: "#1A1012", boxShadow: "0 50px 100px -40px rgba(6,20,13,.45),0 18px 40px rgba(6,20,13,.12),inset 0 0 0 1px rgba(255,255,255,.08)" }}>
+                  <div style={{ position: "relative", height: "844px", overflow: "hidden", borderRadius: "46px", background: "#F4F4F3", textAlign: "left" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "26px 18px 12px", background: "rgba(255,255,255,.96)", borderBottom: "1px solid #E7E3E3" }}>
+                      <span style={{ width: "36px", height: "36px", borderRadius: "12px", background: "#1A1012", color: "#FFFFFF", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
+                        <Icon name="sparkles" size={17} />
+                      </span>
+                      <div style={{ flex: "1", minWidth: "0" }}>
+                        <div style={{ fontSize: "15px", fontWeight: "800", lineHeight: "1.2" }}>Your AI assistant</div>
+                        <div style={{ marginTop: "2px", fontSize: "11px", fontWeight: "600", color: "#6B5A5D" }}>Linked to FootballMGR</div>
+                      </div>
+                      <span style={{ display: "inline-flex", alignItems: "center", flexShrink: "0", padding: "6px 11px", borderRadius: "999px", background: "#E6F6EC", color: "#17703D", fontSize: "11px", fontWeight: "800", lineHeight: "1.2" }}>Connected</span>
+                    </div>
+                    <div style={{ padding: "4px 16px 0" }}>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", marginTop: "12px" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10.5px", fontWeight: "700", color: "#6B5A5D", marginBottom: "4px" }}>
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                            <line x1="12" x2="12" y1="19" y2="22" />
+                          </svg>Said out loud
+                        </span>
+                        <div style={{ maxWidth: "82%", padding: "10px 13px", borderRadius: "18px 18px 4px 18px", background: "#1A1012", color: "#FFFFFF", fontSize: "14px", lineHeight: "1.4" }}>We won 3–1. Mia scored two and Ava got one.</div>
+                      </div>
+                      <div style={{ marginTop: "12px", maxWidth: "88%", padding: "11px 13px", borderRadius: "18px 18px 18px 4px", background: "#FFFFFF", border: "1px solid #E7E3E3", fontSize: "14px", lineHeight: "1.45", color: "#1A1012" }}>Round 6 against Bayside Rovers: Olympic FC U9 Reds 3, Bayside Rovers 1. Goals: Mia K. 2, Ava R. 1. Save it?</div>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", marginTop: "12px" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10.5px", fontWeight: "700", color: "#6B5A5D", marginBottom: "4px" }}>
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                            <line x1="12" x2="12" y1="19" y2="22" />
+                          </svg>Said out loud
+                        </span>
+                        <div style={{ maxWidth: "82%", padding: "10px 13px", borderRadius: "18px 18px 4px 18px", background: "#1A1012", color: "#FFFFFF", fontSize: "14px", lineHeight: "1.4" }}>Yes, save it.</div>
+                      </div>
+                      <div style={{ marginTop: "12px", maxWidth: "88%", padding: "11px 13px", borderRadius: "18px 18px 18px 4px", background: "#FFFFFF", border: "1px solid #E7E3E3", fontSize: "14px", lineHeight: "1.45", color: "#1A1012" }}>Saved. It's on the game for the team to see.
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "9px", padding: "9px 10px", borderRadius: "12px", background: "#F1EDEE" }}>
+                          <span style={{ width: "30px", height: "30px", borderRadius: "9px", background: "#FFF1DA", color: "#B3760A", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
+                            <Icon name="trophy" size={15} />
+                          </span>
+                          <div style={{ flex: "1", minWidth: "0" }}>
+                            <div style={{ fontSize: "13px", fontWeight: "800" }}>Round 6 · Won 3–1</div>
+                            <div style={{ fontSize: "11.5px", color: "#6B5A5D" }}>Goals: Mia K. 2, Ava R. 1</div>
+                          </div>
+                          <span style={{ display: "inline-flex", alignItems: "center", flexShrink: "0", padding: "6px 11px", borderRadius: "999px", background: "#E6F6EC", color: "#17703D", fontSize: "11px", fontWeight: "800", lineHeight: "1.2" }}>Saved</span>
+                        </div></div>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", marginTop: "12px" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10.5px", fontWeight: "700", color: "#6B5A5D", marginBottom: "4px" }}>
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                            <line x1="12" x2="12" y1="19" y2="22" />
+                          </svg>Said out loud
+                        </span>
+                        <div style={{ maxWidth: "82%", padding: "10px 13px", borderRadius: "18px 18px 4px 18px", background: "#1A1012", color: "#FFFFFF", fontSize: "14px", lineHeight: "1.4" }}>Who hasn't replied for Thursday's training?</div>
+                      </div>
+                      <div style={{ marginTop: "12px", maxWidth: "88%", padding: "11px 13px", borderRadius: "18px 18px 18px 4px", background: "#FFFFFF", border: "1px solid #E7E3E3", fontSize: "14px", lineHeight: "1.45", color: "#1A1012" }}>Three still to reply: Leo P., Noah T. and Finn C.</div>
+                    </div>
+                    <div style={{ position: "absolute", left: "0", right: "0", bottom: "0", display: "flex", alignItems: "center", gap: "10px", padding: "12px 16px 26px", background: "#FFFFFF", borderTop: "1px solid #E7E3E3" }}>
+                      <div style={{ flex: "1", minHeight: "44px", display: "flex", alignItems: "center", padding: "0 16px", borderRadius: "999px", background: "#F1EDEE", fontSize: "14px", color: "#6B5A5D" }}>Ask about your team</div>
+                      <span style={{ width: "44px", height: "44px", borderRadius: "50%", background: "#C8102E", color: "#FFFFFF", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                          <line x1="12" x2="12" y1="19" y2="22" />
+                        </svg>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </figure>
+            </div>
+            <p className="fm-stage-note">A coach recording a win out loud, then checking replies.</p>
           </div>
         </div>
       </section>
@@ -530,7 +842,17 @@ export default function CoachesPage({ priced = false, home = "/" }) {
                 <li>
                   <span>
                     <Icon name="check" size={18} />
+                  </span>The club's session plans on every training
+                </li>
+                <li>
+                  <span>
+                    <Icon name="check" size={18} />
                   </span>Duties, calendar and Ask
+                </li>
+                <li>
+                  <span>
+                    <Icon name="check" size={18} />
+                  </span>Link ChatGPT, Claude, Grok or Copilot
                 </li>
                 <li>
                   <span>
@@ -610,7 +932,14 @@ export default function CoachesPage({ priced = false, home = "/" }) {
                 <span>
                   <Icon name="plus" size={18} />
                 </span></summary>
-              <p>It starts from the age group: 4-a-side with no keeper at U6 and U7, 7-a-side at U8 and U9, and 9-a-side at U10 and U11. You can change the players on the pitch, the periods, the length and the sub interval for the team or for one game.</p>
+              <p>It starts from the age group: 7-a-side at U8 and U9, 9-a-side from U10 to U12, and 11-a-side from U13 to U16. You can change the players on the pitch, the periods, the length and the sub interval for the team or for one game.</p>
+            </details>
+            <details>
+              <summary>Where do the session plans come from?
+                <span>
+                  <Icon name="plus" size={18} />
+                </span></summary>
+              <p>From your club: each plan is emailed in and checked by a club admin before it reaches you. You can also draft your own with the assistant, and it's marked as drafted, not as the club's.</p>
             </details>
             <details>
               <summary>Can my assistant coach use it too?
@@ -648,7 +977,7 @@ export default function CoachesPage({ priced = false, home = "/" }) {
       </section>
       <section className="fm-close">
         <div className="fm-wrap fm-close-in">
-          <h2 className="fm-h2">{"Spend Saturday coaching, "}
+          <h2 className="fm-h2">{"Spend game day coaching, "}
             <br />not counting minutes.</h2>
           <p>Register your interest and you'll hear first when FootballMGR opens to new teams.</p>
           <div className="fm-cta-row">
