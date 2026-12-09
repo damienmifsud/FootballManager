@@ -16,8 +16,8 @@ import { normaliseMobile, showMobile } from "@/lib/mobile";
 //    list): "Send me a code on WhatsApp", then the code, which signs the
 //    person in as the email beside that mobile on their record
 //    (lib/mobileSignIn.js). It isn't on the canvas yet, so it is drawn with
-//    the card's own fields and buttons. It becomes the card's main button,
-//    and the email link's is outlined. At an address sign-in doesn't finish
+//    the card's own fields and buttons. It comes first and is the card's
+//    main button; the other ways in follow it, the email link's outlined. At an address sign-in doesn't finish
 //    at (`finishAt`, www), the number is taken there first, to /login?mobile=;
 //  - ?error=: "That link has expired" for a sign-in link used or out of date
 //    (`error` "expired"), whose "Send a new link" returns to the form; for any
@@ -173,13 +173,6 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
           {loading && <p className="fm-form-fine">Loading…</p>}
 
           {accounts && (<>
-            {sso && (
-              <div className="fm-si-sso">
-                {has("google") && <button type="button" className="fm-btn fm-btn-out fm-btn-block" onClick={() => signIn("google", { callbackUrl })}>Continue with Google</button>}
-                {has("microsoft-entra-id") && <button type="button" className="fm-btn fm-btn-out fm-btn-block" onClick={() => signIn("microsoft-entra-id", { callbackUrl })}>Continue with Microsoft</button>}
-              </div>
-            )}
-            {sso && (magic || whatsapp) && <div className="fm-si-or" aria-hidden="true">or</div>}
             {whatsapp && (<>
               <label className="fm-field"><span>Your mobile</span><input type="tel" value={mobile} onChange={(e) => { setMobile(e.target.value); setMobileErr(""); }}
                 onKeyDown={(e) => e.key === "Enter" && sendCode()} placeholder="0412 345 678" autoComplete="tel" inputMode="tel" /></label>
@@ -188,7 +181,14 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
               <button type="button" className={`fm-btn fm-btn-hi fm-btn-block fm-si-send ${mobile.trim() && !busy ? "ready" : "wait"}`} onClick={sendCode} disabled={!mobile.trim() || busy}>Send me a code on WhatsApp</button>
               {!magic && <p className="fm-form-fine">No password. Use the mobile <span>{club ? club.name : "the club or coach"}</span> has for you, and we&apos;ll send a code to it on WhatsApp.</p>}
             </>)}
-            {whatsapp && magic && <div className="fm-si-or" aria-hidden="true">or</div>}
+            {whatsapp && (sso || magic) && <div className="fm-si-or" aria-hidden="true">or</div>}
+            {sso && (
+              <div className="fm-si-sso">
+                {has("google") && <button type="button" className="fm-btn fm-btn-out fm-btn-block" onClick={() => signIn("google", { callbackUrl })}>Continue with Google</button>}
+                {has("microsoft-entra-id") && <button type="button" className="fm-btn fm-btn-out fm-btn-block" onClick={() => signIn("microsoft-entra-id", { callbackUrl })}>Continue with Microsoft</button>}
+              </div>
+            )}
+            {sso && magic && <div className="fm-si-or" aria-hidden="true">or</div>}
             {magic ? (<>
               <label className="fm-field"><span>Your email</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && sendLink()} placeholder="you@example.com" autoComplete="email" inputMode="email" /></label>

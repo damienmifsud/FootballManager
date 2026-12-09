@@ -474,7 +474,7 @@ describe("what the old sign-in page did, kept", () => {
     afterEach(() => { vi.unstubAllGlobals(); });
     const sent = () => global.fetch.mock.calls.filter(([url]) => String(url).includes("/api/sign-in-code"));
 
-    it("is the card's main button, with the email link outlined under it", async () => {
+    it("comes first and is the card's main button, with the other ways in under it", async () => {
       show({ host: CLUB });
       const send = await screen.findByRole("button", { name: "Send me a code on WhatsApp" });
       expect(send.disabled).toBe(true);
@@ -483,7 +483,7 @@ describe("what the old sign-in page did, kept", () => {
       expect(document.querySelectorAll(".fm-si-or").length).toBe(2);
       expect(card().textContent).toContain("Use the mobile or email Olympic FC has for you, and we'll send a code on WhatsApp or a link by email that signs you in on this phone.");
       const order = [...card().querySelectorAll("button.fm-btn")].map((b) => b.textContent);
-      expect(order).toEqual(["Continue with Google", "Send me a code on WhatsApp", "Email me a sign-in link"]);
+      expect(order).toEqual(["Send me a code on WhatsApp", "Continue with Google", "Email me a sign-in link"]);
     });
 
     it("sends the code, then the code signs the person in and takes them on", async () => {
