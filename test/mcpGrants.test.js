@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // and address is made up.
 const { files, hooks } = vi.hoisted(() => ({ files: new Map(), hooks: { beforeRead: null } }));
 
+vi.mock("@/lib/mobileSignIn", () => ({ mobileStillBacks: vi.fn() }));
 vi.mock("fs", () => ({
   promises: {
     readFile: async (p) => {
@@ -56,6 +57,19 @@ describe("scopes and identities", () => {
     expect(g.cleanScopes("")).toEqual(["read"]);
     expect(g.cleanScopes(undefined)).toEqual(["read"]);
     expect(g.cleanScopes("WRITE")).toEqual(["read"]);
+  });
+
+  it("a session made with a mobile gives an identity that lasts only while the mobile still backs the email", async () => {
+    const identity = await g.identityFrom({ auth: async () => ({ user: { email: "Mum@Example.com" }, viaMobile: "+61412345678" }) });
+    expect(identity).toEqual({ ...MUM, mobile: "+61412345678" });
+    const { mobileStillBacks } = await import("@/lib/mobileSignIn");
+    const still = vi.mocked(mobileStillBacks);
+    still.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect(await g.identityStillValid(identity)).toBe(true);
+    expect(await g.identityStillValid(identity)).toBe(false);
+    expect(still).toHaveBeenCalledWith("+61412345678", MUM.email);
+    expect(await g.identityStillValid(MUM)).toBe(true);
+    expect((await g.createGrant({ identity, kind: "personal", scopes: ["read"], days: 30 })).identity).toEqual(identity);
   });
 
   it("identityFrom takes the session's email, lower-cased, only with account sign-in on", async () => {

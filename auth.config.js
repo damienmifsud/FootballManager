@@ -47,10 +47,14 @@ export const authConfig = {
     // Keep the email on the token/session so the resolver can map it to teams.
     async jwt({ token, user }) {
       if (user?.email) token.email = user.email;
+      // A sign-in with a mobile and a WhatsApp code (auth.js) says which
+      // mobile, so each read of the session can check it still backs the email.
+      if (user?.email) { if (user.mobile) token.mobile = user.mobile; else delete token.mobile; }
       return token;
     },
     async session({ session, token }) {
       if (session.user && token?.email) session.user.email = token.email;
+      if (token?.mobile) session.viaMobile = token.mobile;
       return session;
     }
   }

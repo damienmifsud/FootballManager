@@ -245,6 +245,9 @@ AUTH_APPLE_ID|Apple sign-in|0|0
 AUTH_APPLE_TEAM_ID|Apple sign-in|0|0
 AUTH_APPLE_KEY_ID|Apple sign-in|0|0
 AUTH_APPLE_PRIVATE_KEY|Apple sign-in|1|0
+WHATSAPP_TOKEN|sign-in codes on WhatsApp|1|0
+WHATSAPP_PHONE_NUMBER_ID|sign-in codes on WhatsApp|0|0
+WHATSAPP_TEMPLATE|sign-in codes on WhatsApp|0|0
 SITE_CLUB|olympic-fc, or none|0|0
 ANTHROPIC_API_KEY|for Ask|1|0
 REGISTER_INTEREST_EMAILS|to try the register interest emails|0|0

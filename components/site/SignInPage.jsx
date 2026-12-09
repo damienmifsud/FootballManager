@@ -3,7 +3,7 @@ import { FONT_VARIABLES } from "@/components/site/fonts";
 import { HIGHLIGHT } from "@/components/site/highlight";
 import SignInCard from "@/components/site/SignInCard";
 import { showPricing } from "@/lib/publicSite";
-import { signInSite } from "@/lib/signInSite";
+import { signInSite, finishAt } from "@/lib/signInSite";
 
 // FootballMGR's sign-in page, in the public site's look: the design canvas's
 // two sign-in artboards (design/public-site-2026-12), their markup and classes
@@ -22,7 +22,7 @@ import { signInSite } from "@/lib/signInSite";
 //            or super admin (`admin`: "club" or "super") of a club with no teams
 //   error  - from /login's ?error= (signInError, lib/signInSite.js)
 //   callbackUrl - where to go once signed in (returnTo, lib/signInSite.js)
-export default function SignInPage({ host, env = process.env, screen = "signin", error = null, email = "", viewAs = false, admin = null, callbackUrl = "/" }) {
+export default function SignInPage({ host, env = process.env, screen = "signin", error = null, email = "", viewAs = false, admin = null, callbackUrl = "/", mobile = "" }) {
   const site = signInSite({ host, env });
   const club = site.kind === "club" ? site.club : null;
   const priced = showPricing(env);
@@ -36,7 +36,7 @@ export default function SignInPage({ host, env = process.env, screen = "signin",
           <span className="fm-corner tr" aria-hidden="true" />
           <div className="fm-wrap fm-si-in">
             <SignInCard club={club} clubs={club ? [] : site.clubs} change={site.change} screen={screen} error={error}
-              email={email} viewAs={viewAs} admin={admin} callbackUrl={callbackUrl} />
+              email={email} viewAs={viewAs} admin={admin} callbackUrl={callbackUrl} mobile={mobile} finishAt={finishAt({ host, env })} />
             {club
               ? <p className="fm-si-more">Not on a team yet? Your coach or team manager adds your email to the team.</p>
               : <p className="fm-si-more">Not on FootballMGR yet? Your coach or team manager adds your email to the team. Running a team? <a href={site.home + "#register"}>Register interest</a></p>}

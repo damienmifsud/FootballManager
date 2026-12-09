@@ -489,6 +489,110 @@ describe("what the old sign-in page did, kept", () => {
     expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
   });
 
+  describe("a mobile and a code on WhatsApp", () => {
+    const WHATSAPP = { whatsapp: { id: "whatsapp", name: "WhatsApp" } };
+    let codeReply, assign;
+    beforeEach(() => {
+      providersReply = { ...GOOGLE, ...WHATSAPP, ...RESEND };
+      codeReply = { ok: true, status: 200 };
+      const providers = global.fetch;
+      global.fetch = vi.fn(async (url, opts) => (String(url).includes("/api/sign-in-code") ? codeReply : providers(url, opts)));
+      assign = vi.fn();
+      vi.stubGlobal("location", { ...window.location, origin: "https://olympicfc.footballmgr.au", href: "https://olympicfc.footballmgr.au/login", assign });
+    });
+    afterEach(() => { vi.unstubAllGlobals(); });
+    const sent = () => global.fetch.mock.calls.filter(([url]) => String(url).includes("/api/sign-in-code"));
+
+    it("is the card's main button, with the email link outlined under it", async () => {
+      show({ host: CLUB });
+      const send = await screen.findByRole("button", { name: "Send me a code on WhatsApp" });
+      expect(send.disabled).toBe(true);
+      expect(send.className).toBe("fm-btn fm-btn-hi fm-btn-block fm-si-send wait");
+      expect(screen.getByRole("button", { name: "Email me a sign-in link" }).className).toBe("fm-btn fm-btn-out fm-btn-block");
+      expect(document.querySelectorAll(".fm-si-or").length).toBe(2);
+      expect(card().textContent).toContain("Use the mobile or email Olympic FC has for you, and we'll send a code on WhatsApp or a link by email that signs you in on this phone.");
+      const order = [...card().querySelectorAll("button.fm-btn")].map((b) => b.textContent);
+      expect(order).toEqual(["Continue with Google", "Send me a code on WhatsApp", "Email me a sign-in link"]);
+    });
+
+    it("sends the code, then the code signs the person in and takes them on", async () => {
+      signIn.mockResolvedValue({ ok: true, error: undefined });
+      show({ host: CLUB });
+      fireEvent.change(await screen.findByLabelText("Your mobile"), { target: { value: "0412 345 678" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send me a code on WhatsApp" }));
+      const code = await screen.findByLabelText("Your code");
+      expect(JSON.parse(sent()[0][1].body)).toEqual({ mobile: "+61412345678" });
+      expect(screen.getByRole("status").textContent).toBe("If 0412 345 678 is on a team, we've sent it a 6-digit code on WhatsApp. It works once, for 10 minutes.");
+      expect(code.getAttribute("autocomplete")).toBe("one-time-code");
+      const go = screen.getByRole("button", { name: "Sign in" });
+      expect(go.disabled).toBe(true);
+      fireEvent.change(code, { target: { value: "042 917" } });
+      expect(code.value).toBe("042917");
+      fireEvent.click(go);
+      await waitFor(() => expect(assign).toHaveBeenCalledWith("/"));
+      expect(signIn).toHaveBeenCalledWith("whatsapp", { mobile: "+61412345678", code: "042917", callbackUrl: "/", redirect: false });
+    });
+
+    it("says a wrong code didn't work, and lets them go back", async () => {
+      signIn.mockResolvedValue({ ok: true, error: "CredentialsSignin" });
+      show({ host: CLUB });
+      fireEvent.change(await screen.findByLabelText("Your mobile"), { target: { value: "0412345678" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send me a code on WhatsApp" }));
+      fireEvent.change(await screen.findByLabelText("Your code"), { target: { value: "000000" } });
+      fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+      expect((await screen.findByRole("alert")).textContent).toBe("That code didn't work. Check it, or send a new one.");
+      expect(assign).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Use a different number" }));
+      expect(screen.getByLabelText("Your mobile").value).toBe("0412345678");
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("says so when the number isn't a mobile, when too many were asked for, and when it couldn't be sent", async () => {
+      show({ host: CLUB });
+      const input = await screen.findByLabelText("Your mobile");
+      const send = screen.getByRole("button", { name: "Send me a code on WhatsApp" });
+      fireEvent.change(input, { target: { value: "07 3123 4567" } });
+      fireEvent.click(send);
+      expect(screen.getByRole("alert").textContent).toBe("That doesn't look like a mobile number.");
+      expect(sent().length).toBe(0);
+      fireEvent.change(input, { target: { value: "0412 345 678" } });
+      expect(screen.queryByRole("alert")).toBeNull();
+      codeReply = { ok: false, status: 429 };
+      fireEvent.click(send);
+      expect((await screen.findByRole("alert")).textContent).toBe("Too many codes for now. Try again in 15 minutes, or use your email.");
+      codeReply = { ok: false, status: 503 };
+      fireEvent.click(send);
+      await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("We couldn't send a code. Sign in with your email instead."));
+      expect(screen.queryByLabelText("Your code")).toBeNull();
+    });
+
+    it("at www, takes the number to the address sign-in finishes at, where it arrives filled in", async () => {
+      vi.stubGlobal("location", { ...window.location, origin: "https://www.footballmgr.au", assign });
+      show({ host: WWW, env: { AUTH_URL: "https://olympicfc.footballmgr.au" }, callbackUrl: "/connect" });
+      fireEvent.change(await screen.findByLabelText("Your mobile"), { target: { value: "0412 345 678" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send me a code on WhatsApp" }));
+      expect(assign).toHaveBeenCalledWith("https://olympicfc.footballmgr.au/login?mobile=%2B61412345678&callbackUrl=%2Fconnect");
+      expect(sent().length).toBe(0);
+      cleanup();
+      asked.headers = { host: CLUB };
+      render(await LoginPage({ searchParams: Promise.resolve({ mobile: "+61412345678" }) }));
+      expect((await screen.findByLabelText("Your mobile")).value).toBe("0412 345 678");
+      cleanup();
+      render(await LoginPage({ searchParams: Promise.resolve({ mobile: "<script>" }) }));
+      expect((await screen.findByLabelText("Your mobile")).value).toBe("");
+    });
+
+    it("alone, is the whole form, with its own fine print", async () => {
+      providersReply = { ...WHATSAPP };
+      show({ host: CLUB, error: "failed" });
+      await screen.findByLabelText("Your mobile");
+      expect(document.querySelector(".fm-si-or")).toBeNull();
+      expect(screen.queryByLabelText("Your email")).toBeNull();
+      expect(screen.getByRole("alert").textContent).toBe("That sign-in didn't work. Try again.");
+      expect(card().textContent).toContain("Use the mobile Olympic FC has for you, and we'll send a code to it on WhatsApp.");
+    });
+  });
+
   it("Microsoft without Google shows only the Microsoft button", async () => {
     providersReply = { ...MICROSOFT, ...RESEND };
     show();
