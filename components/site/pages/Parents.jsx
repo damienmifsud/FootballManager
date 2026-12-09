@@ -132,8 +132,8 @@ export default function ParentsPage({ priced = false, home = "/" }) {
                   <Icon name="calendar-days" size={20} />
                 </span>
                 <div>
-                  <b>Busy Saturdays at a glance</b>
-                  <p>Two games on one Saturday sit on the same day, with each kick-off time and ground.</p>
+                  <b>Busy weekends at a glance</b>
+                  <p>Two games on one day sit together, with each kick-off time and ground.</p>
                 </div>
               </li>
               <li>
@@ -233,8 +233,8 @@ export default function ParentsPage({ priced = false, home = "/" }) {
                   </svg>
                 </span>
                 <div>
-                  <b>Directions to the ground</b>
-                  <p>Tap the ground for directions.</p>
+                  <b>Directions, one tap away</b>
+                  <p>Tap a game's ground or the training place for directions.</p>
                 </div>
               </li>
               <li>
@@ -263,6 +263,137 @@ export default function ParentsPage({ priced = false, home = "/" }) {
           <div className="fm-stage">
             <App tab="calendar" focus="calendar" />
             <p className="fm-stage-note">Tap a game day or a training day.</p>
+          </div>
+        </div>
+      </section>
+      <section id="ai" className="fm-sec">
+        <div className="fm-wrap fm-feat rev">
+          <div className="fm-feat-copy">
+            <div className="fm-eyebrow">
+              <i />AI assistants
+            </div>
+            <h2 className="fm-h2">{"Reply out loud, "}
+              <em>to your own AI.</em></h2>
+            <p className="fm-lead">Link ChatGPT, Claude, Grok or Microsoft Copilot, then reply for each of your kids, take a duty or ask what to bring, without opening the app.</p>
+            <ul className="fm-points">
+              <li>
+                <span className="fm-disc">
+                  <Icon name="check" size={20} />
+                </span>
+                <div>
+                  <b>In or Out, said once</b>
+                  <p>Tell it Mia's sick on Tuesday. It reads the training back and saves on your yes.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <Icon name="apple" size={20} />
+                </span>
+                <div>
+                  <b>Duties too</b>
+                  <p>Take an open fruit or jersey duty, or ask whose turn it is.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" x2="12" y1="19" y2="22" />
+                  </svg>
+                </span>
+                <div>
+                  <b>Typed or out loud</b>
+                  <p>Talk instead of typing, with your assistant's mic or Claude's voice mode.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                </span>
+                <div>
+                  <b>Only your family's</b>
+                  <p>It sees only what you can see in FootballMGR, and nothing more.</p>
+                </div>
+              </li>
+            </ul>
+          </div>
+          <div className="fm-stage">
+            <div className="fm-picture">
+              <figure aria-label="A parent talking to their own AI assistant, linked to FootballMGR: marking Mia out of training, then asking who's on fruit" style={{ position: "relative", margin: "0", flex: "0 0 auto", zoom: "var(--fm-ps,.8)" }}>
+                <div style={{ width: "410px", padding: "10px", borderRadius: "56px", background: "#1A1012", boxShadow: "0 50px 100px -40px rgba(6,20,13,.45),0 18px 40px rgba(6,20,13,.12),inset 0 0 0 1px rgba(255,255,255,.08)" }}>
+                  <div style={{ position: "relative", height: "844px", overflow: "hidden", borderRadius: "46px", background: "#F4F4F3", textAlign: "left" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "26px 18px 12px", background: "rgba(255,255,255,.96)", borderBottom: "1px solid #E7E3E3" }}>
+                      <span style={{ width: "36px", height: "36px", borderRadius: "12px", background: "#1A1012", color: "#FFFFFF", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
+                        <Icon name="sparkles" size={17} />
+                      </span>
+                      <div style={{ flex: "1", minWidth: "0" }}>
+                        <div style={{ fontSize: "15px", fontWeight: "800", lineHeight: "1.2" }}>Your AI assistant</div>
+                        <div style={{ marginTop: "2px", fontSize: "11px", fontWeight: "600", color: "#6B5A5D" }}>Linked to FootballMGR</div>
+                      </div>
+                      <span style={{ display: "inline-flex", alignItems: "center", flexShrink: "0", padding: "6px 11px", borderRadius: "999px", background: "#E6F6EC", color: "#17703D", fontSize: "11px", fontWeight: "800", lineHeight: "1.2" }}>Connected</span>
+                    </div>
+                    <div style={{ padding: "4px 16px 0" }}>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", marginTop: "12px" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10.5px", fontWeight: "700", color: "#6B5A5D", marginBottom: "4px" }}>
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                            <line x1="12" x2="12" y1="19" y2="22" />
+                          </svg>Said out loud
+                        </span>
+                        <div style={{ maxWidth: "82%", padding: "10px 13px", borderRadius: "18px 18px 4px 18px", background: "#1A1012", color: "#FFFFFF", fontSize: "14px", lineHeight: "1.4" }}>Mia can't make training on Tuesday. She's sick.</div>
+                      </div>
+                      <div style={{ marginTop: "12px", maxWidth: "88%", padding: "11px 13px", borderRadius: "18px 18px 18px 4px", background: "#FFFFFF", border: "1px solid #E7E3E3", fontSize: "14px", lineHeight: "1.45", color: "#1A1012" }}>Training on Tue 4 May, 16:30 at Oakwood Park: mark Mia Out, sick?</div>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", marginTop: "12px" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10.5px", fontWeight: "700", color: "#6B5A5D", marginBottom: "4px" }}>
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                            <line x1="12" x2="12" y1="19" y2="22" />
+                          </svg>Said out loud
+                        </span>
+                        <div style={{ maxWidth: "82%", padding: "10px 13px", borderRadius: "18px 18px 4px 18px", background: "#1A1012", color: "#FFFFFF", fontSize: "14px", lineHeight: "1.4" }}>Yes.</div>
+                      </div>
+                      <div style={{ marginTop: "12px", maxWidth: "88%", padding: "11px 13px", borderRadius: "18px 18px 18px 4px", background: "#FFFFFF", border: "1px solid #E7E3E3", fontSize: "14px", lineHeight: "1.45", color: "#1A1012" }}>Done. The coach can see it now.
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "9px", padding: "9px 10px", borderRadius: "12px", background: "#F1EDEE" }}>
+                          <span style={{ width: "30px", height: "30px", borderRadius: "50%", background: "#FDEAEC", color: "#C8102E", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: "11px", fontWeight: "800", flexShrink: "0" }}>MK</span>
+                          <div style={{ flex: "1", minWidth: "0" }}>
+                            <div style={{ fontSize: "13px", fontWeight: "800" }}>Mia K. · Training, Tue 4 May</div>
+                            <div style={{ fontSize: "11.5px", color: "#6B5A5D" }}>Sick</div>
+                          </div>
+                          <span style={{ display: "inline-flex", alignItems: "center", flexShrink: "0", padding: "6px 11px", borderRadius: "999px", background: "#FDEAEC", color: "#C8102E", fontSize: "11px", fontWeight: "800", lineHeight: "1.2" }}>Out</span>
+                        </div></div>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", marginTop: "12px" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10.5px", fontWeight: "700", color: "#6B5A5D", marginBottom: "4px" }}>
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                            <line x1="12" x2="12" y1="19" y2="22" />
+                          </svg>Said out loud
+                        </span>
+                        <div style={{ maxWidth: "82%", padding: "10px 13px", borderRadius: "18px 18px 4px 18px", background: "#1A1012", color: "#FFFFFF", fontSize: "14px", lineHeight: "1.4" }}>Who's on fruit this week?</div>
+                      </div>
+                      <div style={{ marginTop: "12px", maxWidth: "88%", padding: "11px 13px", borderRadius: "18px 18px 18px 4px", background: "#FFFFFF", border: "1px solid #E7E3E3", fontSize: "14px", lineHeight: "1.45", color: "#1A1012" }}>Ava R.'s family, for Round 6 against Bayside Rovers. Your family is next, for Round 8 on Sat 22 May.</div>
+                    </div>
+                    <div style={{ position: "absolute", left: "0", right: "0", bottom: "0", display: "flex", alignItems: "center", gap: "10px", padding: "12px 16px 26px", background: "#FFFFFF", borderTop: "1px solid #E7E3E3" }}>
+                      <div style={{ flex: "1", minHeight: "44px", display: "flex", alignItems: "center", padding: "0 16px", borderRadius: "999px", background: "#F1EDEE", fontSize: "14px", color: "#6B5A5D" }}>Ask about your team</div>
+                      <span style={{ width: "44px", height: "44px", borderRadius: "50%", background: "#C8102E", color: "#FFFFFF", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                          <line x1="12" x2="12" y1="19" y2="22" />
+                        </svg>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </figure>
+            </div>
+            <p className="fm-stage-note">Mia's family, replying out loud.</p>
           </div>
         </div>
       </section>
@@ -312,6 +443,20 @@ export default function ParentsPage({ priced = false, home = "/" }) {
                 <div>
                   <b>Change your mind</b>
                   <p>Can't do it after all? Hand it back and the slot opens up again.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+                    <path d="M21 3v5h-5" />
+                    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+                    <path d="M8 16H3v5" />
+                  </svg>
+                </span>
+                <div>
+                  <b>Handed on if you're out</b>
+                  <p>If your child is on a duty and you reply Out, it passes to the next in line.</p>
                 </div>
               </li>
               <li>
@@ -496,6 +641,13 @@ export default function ParentsPage({ priced = false, home = "/" }) {
                   <Icon name="plus" size={18} />
                 </span></summary>
               <p>Only the coaches and your own family.</p>
+            </details>
+            <details>
+              <summary>Can I reply from ChatGPT or Claude?
+                <span>
+                  <Icon name="plus" size={18} />
+                </span></summary>
+              <p>Yes. Link your own assistant from AI assistants in the app, then say or type your reply. It reads it back and waits for your yes, and it sees only what you can.</p>
             </details>
             <details>
               <summary>Who can see what I ask the assistant?

@@ -141,7 +141,7 @@ export default function TeamsPage({ priced = false, home = "/" }) {
                 <Icon name="apple" size={20} />
               </span>
               <h3 className="fm-h3">Duties</h3>
-              <p>Fruit, jerseys and who's in goal. Families put their hand up, and the coach fills the gaps.</p>
+              <p>Fruit, jerseys and who's in goal, assigned down the squad or claimed by families, and handed on if someone's out.</p>
             </div>
             <div className="fm-card">
               <span className="fm-disc">
@@ -163,6 +163,31 @@ export default function TeamsPage({ priced = false, home = "/" }) {
               </span>
               <h3 className="fm-h3">Ask, the team assistant</h3>
               <p>Answers about games, kit, duties and the rules, from the team's schedule and documents.</p>
+            </div>
+            <div className="fm-card">
+              <span className="fm-disc">
+                <Icon name="clipboard-list" size={20} />
+              </span>
+              <h3 className="fm-h3">Session plans</h3>
+              <p>The club's session plan on every training, or a session drafted for the players you have.</p>
+            </div>
+            <div className="fm-card">
+              <span className="fm-disc">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <line x1="12" x2="12" y1="19" y2="22" />
+                </svg>
+              </span>
+              <h3 className="fm-h3">Your own AI</h3>
+              <p>Link ChatGPT, Claude, Grok or Copilot, then ask about the team or reply, typed or out loud.</p>
+            </div>
+            <div className="fm-card">
+              <span className="fm-disc">
+                <Icon name="trophy" size={20} />
+              </span>
+              <h3 className="fm-h3">The Unity Cup</h3>
+              <p>Small-sided games at training where every player earns points, in teams that change each round.</p>
             </div>
           </div>
         </div>
@@ -236,7 +261,7 @@ export default function TeamsPage({ priced = false, home = "/" }) {
             <a className="fm-row" href="/for/coaches">
               <span className="fm-num gk" aria-hidden="true">1</span>
               <span className="fm-row-t">Coaches</span>
-              <span className="fm-row-d">Fair minutes, lineups that follow your rules and a game clock on your phone.</span>
+              <span className="fm-row-d">The club's session plans, fair minutes and a game clock on your phone.</span>
               <span className="fm-row-go">See the coach view
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M5 12h14" />
@@ -276,7 +301,7 @@ export default function TeamsPage({ priced = false, home = "/" }) {
             <a className="fm-row" href="/for/clubs">
               <span className="fm-num" aria-hidden="true">5</span>
               <span className="fm-row-t">Clubs</span>
-              <span className="fm-row-d">Every team set up with one wizard, and access that follows each roster.</span>
+              <span className="fm-row-d">One wizard for every team, the club's session plans for every coach, and access that follows the roster.</span>
               <span className="fm-row-go">See the club view
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M5 12h14" />
@@ -380,7 +405,17 @@ export default function TeamsPage({ priced = false, home = "/" }) {
                 <li>
                   <span>
                     <Icon name="check" size={18} />
+                  </span>The club's session plans on every training
+                </li>
+                <li>
+                  <span>
+                    <Icon name="check" size={18} />
                   </span>Duties, calendar and Ask
+                </li>
+                <li>
+                  <span>
+                    <Icon name="check" size={18} />
+                  </span>Link ChatGPT, Claude, Grok or Copilot
                 </li>
                 <li>
                   <span>

@@ -40,6 +40,33 @@ describe("interestEntry", () => {
   });
 });
 
+describe("the team on an entry", () => {
+  it("keeps a team found in the draws, or one described, and drops anything else in it", () => {
+    const found = { found: true, name: "Seaside FC U9 Sharks", club: "Seaside FC", age: "U9", gender: "Girls", extra: "x" };
+    expect(interestEntry({ ...FORM, team: found }, AT).entry.team).toEqual({ found: true, name: "Seaside FC U9 Sharks", club: "Seaside FC", age: "U9", gender: "Girls" });
+    const told = { found: false, club: "Seaside FC", clubListed: true, age: "U10", gender: "Boys", division: "Not sure" };
+    expect(interestEntry({ ...FORM, team: told }, AT).entry.team).toEqual(told);
+    expect(interestEntry({ ...FORM, team: { ...told, age: "U40", gender: "Mixed", clubListed: "yes" } }, AT).entry.team).toEqual({ ...told, age: "", gender: "", clubListed: false });
+  });
+
+  it("leaves the team out when there's none, or nothing in it, and never refuses the entry for it", () => {
+    for (const team of [undefined, null, "Seaside", [], { found: true }, { found: false }, { found: false, club: "  " }]) {
+      const { entry, error } = interestEntry({ ...FORM, team }, AT);
+      expect(error, JSON.stringify(team)).toBeUndefined();
+      expect(entry, JSON.stringify(team)).toEqual(ENTRY);
+    }
+  });
+
+  it("is in the emailed copy and the spreadsheet, but never in the confirmation", () => {
+    const found = interestEntry({ ...FORM, team: { found: true, name: "Seaside FC U9 Sharks", club: "Seaside FC", age: "U9" } }, AT).entry;
+    expect(interestEmail(found, {}).text).toContain("Team:  Seaside FC U9 Sharks (found on Squadi: U9)");
+    const told = interestEntry({ ...FORM, team: { found: false, club: "Bayside", age: "U10", gender: "Girls", division: "Not sure" } }, AT).entry;
+    expect(interestEmail(told, {}).text).toContain("Team:  Not found on Squadi: Bayside (club as typed, not found on Squadi), U10, Girls, division Not sure");
+    expect(interestCsv([told]).split("\r\n")[1]).toMatch(/,"Not found on Squadi: Bayside \(club as typed, not found on Squadi\), U10, Girls, division Not sure"$/);
+    expect(confirmationEmail(found, {}).text).not.toMatch(/Seaside|Sharks/);
+  });
+});
+
 describe("the emailed copy", () => {
   const ON = { RESEND_API_KEY: "re_test", REGISTER_INTEREST_EMAILS: "owner@example.com, helper@example.com", NOTIFY_FROM: "FootballMGR <hello@example.com>" };
 
@@ -52,7 +79,7 @@ describe("the emailed copy", () => {
   it("says who, from which page and when, in Brisbane", () => {
     const { subject, text } = interestEmail(ENTRY, ON);
     expect(subject).toBe("Register interest: Sam Walker · Coach · 2–3 teams");
-    expect(text).toContain("Name:  Sam Walker\nEmail: sam@example.com\nClub:  Southbank United\nRole:  Coach\nTeams: 2–3\nPage:  /for/coaches (Coaches · FootballMGR)\nWhen:  Sun 6 Dec 2026, 3:05 pm (Brisbane)");
+    expect(text).toContain("Name:  Sam Walker\nEmail: sam@example.com\nClub:  Southbank United\nRole:  Coach\nTeams: 2–3\nTeam:  (not given)\nPage:  /for/coaches (Coaches · FootballMGR)\nWhen:  Sun 6 Dec 2026, 3:05 pm (Brisbane)");
     expect(interestEmail({ ...ENTRY, name: "", teams: "1", page: "overview" }, ON).subject).toBe("Register interest: sam@example.com · Coach · 1 team");
   });
 
@@ -180,19 +207,19 @@ describe("the spreadsheet", () => {
   it("has a row per entry, newest first, with when in Brisbane and the page's address", () => {
     const later = { ...ENTRY, at: "2026-12-06T23:30:00.000Z", name: "Kim, the manager", club: 'The "Reds"', page: "overview", role: "Team manager" };
     expect(interestCsv([later, ENTRY])).toBe(
-      "When (Brisbane),Name,Email,Club,Role,Teams,Page\r\n" +
-      '2026-12-07 09:30,"Kim, the manager",sam@example.com,"The ""Reds""",Team manager,2–3,/\r\n' +
-      "2026-12-06 15:05,Sam Walker,sam@example.com,Southbank United,Coach,2–3,/for/coaches\r\n"
+      "When (Brisbane),Name,Email,Club,Role,Teams,Page,Team\r\n" +
+      '2026-12-07 09:30,"Kim, the manager",sam@example.com,"The ""Reds""",Team manager,2–3,/,\r\n' +
+      "2026-12-06 15:05,Sam Walker,sam@example.com,Southbank United,Coach,2–3,/for/coaches,\r\n"
     );
   });
 
   it("shows a typed formula as typed, never working it out", () => {
     const rows = interestCsv([{ ...ENTRY, name: "=HYPERLINK(\"http://x\")", club: "+61 400", email: "@x" }]).split("\r\n")[1];
-    expect(rows).toBe('2026-12-06 15:05,"\'=HYPERLINK(""http://x"")",\'@x,\'+61 400,Coach,2–3,/for/coaches');
+    expect(rows).toBe('2026-12-06 15:05,"\'=HYPERLINK(""http://x"")",\'@x,\'+61 400,Coach,2–3,/for/coaches,');
   });
 
   it("is just its heading with no entries yet", () => {
-    expect(interestCsv([])).toBe("When (Brisbane),Name,Email,Club,Role,Teams,Page\r\n");
+    expect(interestCsv([])).toBe("When (Brisbane),Name,Email,Club,Role,Teams,Page,Team\r\n");
   });
 });
 

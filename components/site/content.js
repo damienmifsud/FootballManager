@@ -5,14 +5,14 @@
 // see app/page.jsx), its title and description (the hero's own words), and its
 // register form's and Ask questions' starting state, from the page's logic.
 // The stylesheet, by an address that changes whenever it does.
-export const SITE_CSS = "/site-assets/fm.css?v=e036a02447";
+export const SITE_CSS = "/site-assets/fm.css?v=5f59e4e1ee";
 
 export const SITE_PAGES = [
  {
   "key": "overview",
   "name": "Overview",
   "route": null,
-  "title": "FootballMGR · Saturday, sorted",
+  "title": "FootballMGR · Weekends, sorted",
   "description": "The team app for junior football coaches and team managers. Your draw keeps itself up to date, families who haven't replied get a reminder, every kid gets fair minutes, and nobody has to chase the fruit roster.",
   "form": {
    "role": "Coach",
@@ -20,7 +20,7 @@ export const SITE_PAGES = [
    "questions": [
     "Is there offside at U9?",
     "How many games have we won this season?",
-    "What colour jersey are we wearing on Saturday?",
+    "What colour jersey are we wearing this weekend?",
     "When's Mia K.'s family on fruit next?"
    ],
    "roles": [
@@ -90,12 +90,12 @@ export const SITE_PAGES = [
   "name": "Coaches",
   "route": "/for/coaches",
   "title": "Coaches · FootballMGR",
-  "description": "Fair minutes worked out for you, lineups that follow your rules, and the game clock in your hand. Your ratings and notes stay yours.",
+  "description": "The club's session plan on every training, fair minutes worked out for you, lineups that follow your rules, and the game clock in your hand. Your ratings and notes stay yours.",
   "form": {
    "role": "Coach",
    "teams": "1",
    "questions": [
-    "What time should we be there on Saturday?",
+    "What time should we be there on game day?",
     "Who's on fruit this week?",
     "Is there offside at U9?"
    ],
@@ -123,7 +123,7 @@ export const SITE_PAGES = [
    "role": "Team manager",
    "teams": "1",
    "questions": [
-    "When's kick-off on Saturday?",
+    "When's kick-off this weekend?",
     "Who's on fruit this week?",
     "Which kit are we wearing?"
    ],
@@ -153,7 +153,7 @@ export const SITE_PAGES = [
    "questions": [
     "Is there offside at U9?",
     "How many games have we won this season?",
-    "What colour jersey are we wearing on Saturday?",
+    "What colour jersey are we wearing this weekend?",
     "When's Mia K.'s family on fruit next?"
    ],
    "roles": [

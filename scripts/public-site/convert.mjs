@@ -209,6 +209,16 @@ class Writer {
   element(n, tag, depth) {
     if (tag === "x-import") {
       const from = n.getAttribute("component-from-global-scope") || "";
+      // The design system's Card (components/core/Card.jsx in its bundle): a
+      // white card on paper, drawn here as that component draws it. Only a
+      // card that sets nothing of its own (no label, style or tap) is taken.
+      if (from.endsWith(".Card")) {
+        const own = [...n.attributes].map((a) => a.name).filter((a) => a !== "component-from-global-scope");
+        if (own.length) throw new Error("a Card with " + own.join(", ") + " isn't converted yet");
+        const kids = this.children(n, depth + 1);
+        this.uses.add("CARD");
+        return `<div className="card" style={CARD}>${kids}\n${"  ".repeat(depth)}</div>`;
+      }
       if (!from.endsWith(".Icon")) throw new Error("unknown import " + from);
       this.uses.add("Icon");
       icons.add(n.getAttribute("name"));
@@ -272,7 +282,7 @@ function phoneComponent(name) {
 /* eslint-disable */
 ${w.uses.has("Fragment") ? 'import { Fragment } from "react";\n' : ""}import { DCLogic, useDCLogic } from "@/components/site/dcLogic";
 import { useSiteState } from "@/components/site/useSiteState";
-${w.uses.has("Icon") ? 'import Icon from "@/components/site/Icon";\n' : ""}
+${w.uses.has("Icon") ? 'import Icon from "@/components/site/Icon";\n' : ""}${w.uses.has("CARD") ? 'import { CARD } from "@/components/site/card";\n' : ""}
 // The canvas's settings for this phone, with its defaults. A page sets some
 // (<${name} focus="reply" />) and may bind others to its own state
 // (bind={{ ask: "askQ" }}: the setting \`ask\` is the page's askQ).
@@ -331,6 +341,20 @@ for (const page of PAGES) {
   const doc = dom(fs.readFileSync(path.join(DESIGN, file), "utf8"));
   const root = doc.querySelector(".fm-root");
 
+  // A headline the canvas offers more than one of (its "headline" setting,
+  // each a .fm-hl span in the h1, all but one hidden by site.css): only the
+  // one the setting has as its default is built, the one the site shows.
+  const choices = [...root.querySelectorAll(".fm-hl")];
+  if (choices.length) {
+    const setting = JSON.parse(doc.querySelector("script[data-props]").getAttribute("data-props")).headline;
+    const at = setting ? setting.options.indexOf(setting.default) : -1;
+    if (at < 0 || choices.length !== setting.options.length) throw new Error(file + ": headline choices changed");
+    const kept = choices[at];
+    if (jsxText(kept.textContent).replace(/\s+/g, " ").trim() !== setting.default.replace(/\s+/g, " ")) throw new Error(file + ": headline " + setting.default + " not found");
+    choices.forEach((c) => { if (c !== kept) c.remove(); });
+    kept.replaceWith(...kept.childNodes);
+  }
+
   // Its islands: one component per distinct piece of markup.
   for (const { cls, base } of ISLANDS) {
     for (const el of root.querySelectorAll("." + cls)) {
@@ -353,7 +377,7 @@ for (const page of PAGES) {
   const rootStyle = root.getAttribute("style");
   if (!/--fm-hi:\{\{ hi \}\}/.test(rootStyle)) throw new Error(file + ": root style changed");
   const out = `${GENERATED("design/public-site-2026-12/" + file)}
-${w.uses.has("Icon") ? 'import Icon from "@/components/site/Icon";\n' : ""}${imports2.join("\n")}
+${w.uses.has("Icon") ? 'import Icon from "@/components/site/Icon";\n' : ""}${w.uses.has("CARD") ? 'import { CARD } from "@/components/site/card";\n' : ""}${imports2.join("\n")}
 
 // ${page.name}: ${title}.
 // priced - show the priced copy (SHOW_PRICING=1), else the "coming soon" copy
@@ -372,7 +396,7 @@ export default function ${page.name}Page({ priced = false, home = "/" }) {
 for (const isl of Object.values(islands)) {
   const out = `${GENERATED("the canvas's ." + isl.base + " markup, first in design/public-site-2026-12/" + isl.from)}"use client";
 import { useSiteState } from "@/components/site/useSiteState";
-${isl.uses.has("Icon") ? 'import Icon from "@/components/site/Icon";\n' : ""}
+${isl.uses.has("Icon") ? 'import Icon from "@/components/site/Icon";\n' : ""}${isl.uses.has("CARD") ? 'import { CARD } from "@/components/site/card";\n' : ""}
 export default function ${isl.name}() {
   const v = useSiteState();
   return (

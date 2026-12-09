@@ -18,10 +18,114 @@ export default function RegisterForm() {
           <span>Email</span>
           <input type="email" value={v.f.email} onChange={v.f.setEmail} placeholder="you@example.com" autoComplete="email" />
         </label>
-        <label className="fm-field">
-          <span>Club</span>
-          <input type="text" value={v.f.club} onChange={v.f.setClub} placeholder="Your club's name" autoComplete="organization" />
-        </label>
+        <div className="fm-find">
+          {!!v.find.searching && (<>
+            <label className="fm-field">
+              <span>Find your team</span>
+              <input type="search" value={v.find.q} onChange={v.find.setQ} placeholder="Club and age group, e.g. Olympic U9" autoComplete="off" />
+            </label>
+            {!!v.find.typing && (<>
+              <div className="fm-find-list">
+                {v.find.matches.map((m, i) => (<button key={i} type="button" className="fm-find-opt" onClick={m.pick}>
+                    {!!m.olympic && (<>
+                      <img className="fm-find-crest" src="/site-assets/crest-olympic-fc.png" alt="" />
+                    </>)}
+                    {!!m.other && (<>
+                      <span className="fm-find-ini" aria-hidden="true">{m.ini}</span>
+                    </>)}
+                    <span>
+                      <b>{m.name}</b>
+                      <small>{m.line}</small>
+                    </span>
+                  </button>))}
+                {!!v.find.none && (<>
+                  <p className="fm-find-none" role="status">No team matches that. Try just your club's name.</p>
+                </>)}
+                <button type="button" className="fm-find-more" onClick={v.find.toManual}>Can't find your team? Tell us about it</button>
+              </div>
+            </>)}
+            <p className="fm-find-hint">Teams from this season's draws on Squadi.</p>
+          </>)}
+          {!!v.find.picked && (<>
+            <div className="fm-field">
+              <span>Your team</span>
+              <div className="fm-find-pick">
+                {!!v.find.olympic && (<>
+                  <img className="fm-find-crest" src="/site-assets/crest-olympic-fc.png" alt="" />
+                </>)}
+                {!!v.find.other && (<>
+                  <span className="fm-find-ini" aria-hidden="true">{v.find.ini}</span>
+                </>)}
+                <span>
+                  <b>{v.find.name}</b>
+                  <small>{v.find.line}</small>
+                </span>
+                <button type="button" className="fm-find-change" onClick={v.find.change}>Change</button>
+              </div>
+            </div>
+          </>)}
+          {!!v.find.manual && (<>
+            {!!v.clubFind.searching && (<>
+              <label className="fm-field">
+                <span>Your club</span>
+                <input type="search" value={v.clubFind.q} onChange={v.clubFind.setQ} placeholder="Start typing, e.g. Olympic" autoComplete="off" />
+              </label>
+              {!!v.clubFind.typing && (<>
+                <div className="fm-find-list">
+                  {v.clubFind.matches.map((m, i) => (<button key={i} type="button" className="fm-find-opt" onClick={m.pick}>
+                      {!!m.olympic && (<>
+                        <img className="fm-find-crest" src="/site-assets/crest-olympic-fc.png" alt="" />
+                      </>)}
+                      {!!m.other && (<>
+                        <span className="fm-find-ini" aria-hidden="true">{m.ini}</span>
+                      </>)}
+                      <span>
+                        <b>{m.name}</b>
+                      </span>
+                    </button>))}
+                  <button type="button" className="fm-find-more" onClick={v.clubFind.keep}>{v.clubFind.keepLabel}</button>
+                </div>
+              </>)}
+            </>)}
+            {!!v.clubFind.picked && (<>
+              <div className="fm-field">
+                <span>Your club</span>
+                <div className="fm-find-pick">
+                  {!!v.clubFind.olympic && (<>
+                    <img className="fm-find-crest" src="/site-assets/crest-olympic-fc.png" alt="" />
+                  </>)}
+                  {!!v.clubFind.other && (<>
+                    <span className="fm-find-ini" aria-hidden="true">{v.clubFind.ini}</span>
+                  </>)}
+                  <span>
+                    <b>{v.clubFind.name}</b>
+                    <small>{v.clubFind.line}</small>
+                  </span>
+                  <button type="button" className="fm-find-change" onClick={v.clubFind.change}>Change</button>
+                </div>
+              </div>
+            </>)}
+            <fieldset className="fm-choice">
+              <legend>Age group</legend>
+              <div className="fm-chips">
+                {v.ages.map((c, i) => (<button key={i} type="button" className={`fm-chip ${c.on ?? ""}`} aria-pressed={c.pressed} onClick={c.pick}>{c.label}</button>))}
+              </div>
+            </fieldset>
+            <fieldset className="fm-choice">
+              <legend>Boys or girls?</legend>
+              <div className="fm-chips">
+                {v.genders.map((c, i) => (<button key={i} type="button" className={`fm-chip ${c.on ?? ""}`} aria-pressed={c.pressed} onClick={c.pick}>{c.label}</button>))}
+              </div>
+            </fieldset>
+            <fieldset className="fm-choice">
+              <legend>Division</legend>
+              <div className="fm-chips">
+                {v.divisions.map((c, i) => (<button key={i} type="button" className={`fm-chip ${c.on ?? ""}`} aria-pressed={c.pressed} onClick={c.pick}>{c.label}</button>))}
+              </div>
+            </fieldset>
+            <button type="button" className="fm-find-back" onClick={v.find.toSearch}>Search for your team instead</button>
+          </>)}
+        </div>
         <fieldset className="fm-choice">
           <legend>Your role</legend>
           <div className="fm-chips">
@@ -38,7 +142,7 @@ export default function RegisterForm() {
           <p className="fm-err" role="alert">{v.f.err}</p>
         </>)}
         <button type="button" className="fm-btn fm-btn-pitch fm-btn-block" onClick={v.submit}>Register interest</button>
-        <p className="fm-form-fine">We'll only use this to tell you when FootballMGR opens to new teams.</p>
+        <p className="fm-form-fine">We'll only use this to find your team's draw and to tell you when FootballMGR opens to new teams.</p>
       </>)}
       {!!v.sent && (<>
         <div className="fm-done" role="status">

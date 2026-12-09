@@ -301,7 +301,7 @@ describe("GET /api/register-interest: the super admin's download", () => {
     expect(res.headers.get("content-type")).toBe("text/csv; charset=utf-8");
     expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename="register-interest-\d{4}-\d{2}-\d{2}\.csv"$/);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
-    expect(await res.text()).toBe("When (Brisbane),Name,Email,Club,Role,Teams,Page\r\n2026-12-06 15:05,Sam Walker,sam@example.com,Southbank United,Coach,1,/\r\n");
+    expect(await res.text()).toBe("When (Brisbane),Name,Email,Club,Role,Teams,Page,Team\r\n2026-12-06 15:05,Sam Walker,sam@example.com,Southbank United,Coach,1,/,\r\n");
     expect(getInterest).toHaveBeenCalledWith(5000);
   });
 

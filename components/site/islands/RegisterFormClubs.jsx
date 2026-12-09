@@ -18,10 +18,47 @@ export default function RegisterFormClubs() {
           <span>Email</span>
           <input type="email" value={v.f.email} onChange={v.f.setEmail} placeholder="you@example.com" autoComplete="email" />
         </label>
-        <label className="fm-field">
-          <span>Club</span>
-          <input type="text" value={v.f.club} onChange={v.f.setClub} placeholder="Your club's name" autoComplete="organization" />
-        </label>
+        {!!v.clubFind.searching && (<>
+          <label className="fm-field">
+            <span>Find your club</span>
+            <input type="search" value={v.clubFind.q} onChange={v.clubFind.setQ} placeholder="Start typing, e.g. Olympic" autoComplete="off" />
+          </label>
+          {!!v.clubFind.typing && (<>
+            <div className="fm-find-list">
+              {v.clubFind.matches.map((m, i) => (<button key={i} type="button" className="fm-find-opt" onClick={m.pick}>
+                  {!!m.olympic && (<>
+                    <img className="fm-find-crest" src="/site-assets/crest-olympic-fc.png" alt="" />
+                  </>)}
+                  {!!m.other && (<>
+                    <span className="fm-find-ini" aria-hidden="true">{m.ini}</span>
+                  </>)}
+                  <span>
+                    <b>{m.name}</b>
+                  </span>
+                </button>))}
+              <button type="button" className="fm-find-more" onClick={v.clubFind.keep}>{v.clubFind.keepLabel}</button>
+            </div>
+          </>)}
+          <p className="fm-find-hint">Clubs from this season's draws on Squadi.</p>
+        </>)}
+        {!!v.clubFind.picked && (<>
+          <div className="fm-field">
+            <span>Find your club</span>
+            <div className="fm-find-pick">
+              {!!v.clubFind.olympic && (<>
+                <img className="fm-find-crest" src="/site-assets/crest-olympic-fc.png" alt="" />
+              </>)}
+              {!!v.clubFind.other && (<>
+                <span className="fm-find-ini" aria-hidden="true">{v.clubFind.ini}</span>
+              </>)}
+              <span>
+                <b>{v.clubFind.name}</b>
+                <small>{v.clubFind.line}</small>
+              </span>
+              <button type="button" className="fm-find-change" onClick={v.clubFind.change}>Change</button>
+            </div>
+          </div>
+        </>)}
         <fieldset className="fm-choice">
           <legend>Your role</legend>
           <div className="fm-chips">
@@ -38,7 +75,7 @@ export default function RegisterFormClubs() {
           <p className="fm-err" role="alert">{v.f.err}</p>
         </>)}
         <button type="button" className="fm-btn fm-btn-pitch fm-btn-block" onClick={v.submit}>Register interest</button>
-        <p className="fm-form-fine">We'll only use this to tell you when FootballMGR opens to new clubs.</p>
+        <p className="fm-form-fine">We'll only use this to find your club's draws and to tell you when FootballMGR opens to new clubs.</p>
       </>)}
       {!!v.sent && (<>
         <div className="fm-done" role="status">

@@ -22,7 +22,7 @@ body{margin:0;background:#0A2A1B}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </helmet>
-<div id="top" class="fm-root {{ flat }} {{ pricing }}" style="--fm-hi:{{ hi }};--fm-hi-ink:{{ hiInk }}">
+<div id="top" class="fm-root {{ flat }} {{ pricing }} {{ hl }}" style="--fm-hi:{{ hi }};--fm-hi-ink:{{ hiInk }}">
 
 <header class="fm-top">
 <div class="fm-wrap fm-top-in">
@@ -88,7 +88,7 @@ body{margin:0;background:#0A2A1B}
 <ul class="fm-points">
 <li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="users" size="20"></x-import></span><div><b>All your kids, one list</b><p>The next two weeks for every child, in date order, each marked with its team.</p></div></li>
 <li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="20"></x-import></span><div><b>A reply for each child</b><p>Each child's In or Out sits under their own game. Get through the week's replies from one screen.</p></div></li>
-<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="calendar-days" size="20"></x-import></span><div><b>Busy Saturdays at a glance</b><p>Two games on one Saturday sit on the same day, with each kick-off time and ground.</p></div></li>
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="calendar-days" size="20"></x-import></span><div><b>Busy weekends at a glance</b><p>Two games on one day sit together, with each kick-off time and ground.</p></div></li>
 <li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="shield-check" size="20"></x-import></span><div><b>One login for the family</b><p>One email covers every team your kids are on. Prefer one team at a time? Switch with one tap.</p></div></li>
 </ul>
 
@@ -129,7 +129,7 @@ body{margin:0;background:#0A2A1B}
 <p class="fm-lead">Subscribe once in Google, Apple or Outlook. When a game moves, your calendar follows.</p>
 <ul class="fm-points">
 <li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="calendar-days" size="20"></x-import></span><div><b>The whole month at a glance</b><p>Game days with the opponent's crest, training, carnivals and birthdays.</p></div></li>
-<li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"></polygon></svg></span><div><b>Directions to the ground</b><p>Tap the ground for directions.</p></div></li>
+<li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 11 22 2 13 21 11 13 3 11"></polygon></svg></span><div><b>Directions, one tap away</b><p>Tap a game's ground or the training place for directions.</p></div></li>
 <li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="clock" size="20"></x-import></span><div><b>When to arrive and what to wear</b><p>Kick-off, arrival time and the kit for every game.</p></div></li>
 <li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg></span><div><b>Kept to the team</b><p>The calendar link belongs to your team, so it stays with the family.</p></div></li>
 </ul>
@@ -138,6 +138,33 @@ body{margin:0;background:#0A2A1B}
 <div class="fm-stage">
 <dc-import name="App" tab="calendar" focus="calendar" hint-size="320px,786px"></dc-import>
 <p class="fm-stage-note">Tap a game day or a training day.</p>
+</div>
+</div>
+</section>
+
+<section id="ai" class="fm-sec">
+<div class="fm-wrap fm-feat rev">
+<div class="fm-feat-copy">
+<div class="fm-eyebrow"><i></i>AI assistants</div>
+<h2 class="fm-h2">Reply out loud, <em>to your own AI.</em></h2>
+<p class="fm-lead">Link ChatGPT, Claude, Grok or Microsoft Copilot, then reply for each of your kids, take a duty or ask what to bring, without opening the app.</p>
+<ul class="fm-points">
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="check" size="20"></x-import></span><div><b>In or Out, said once</b><p>Tell it Mia's sick on Tuesday. It reads the training back and saves on your yes.</p></div></li>
+<li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="apple" size="20"></x-import></span><div><b>Duties too</b><p>Take an open fruit or jersey duty, or ask whose turn it is.</p></div></li>
+<li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" x2="12" y1="19" y2="22"></line></svg></span><div><b>Typed or out loud</b><p>Talk instead of typing, with your assistant's mic or Claude's voice mode.</p></div></li>
+<li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg></span><div><b>Only your family's</b><p>It sees only what you can see in FootballMGR, and nothing more.</p></div></li>
+</ul>
+
+</div>
+<div class="fm-stage">
+<div class="fm-picture"><figure aria-label="A parent talking to their own AI assistant, linked to FootballMGR: marking Mia out of training, then asking who's on fruit" style="position:relative;margin:0;flex:0 0 auto;zoom:var(--fm-ps,.8)">
+<div style="width:410px;padding:10px;border-radius:56px;background:#1A1012;box-shadow:0 50px 100px -40px rgba(6,20,13,.45),0 18px 40px rgba(6,20,13,.12),inset 0 0 0 1px rgba(255,255,255,.08)">
+<div style="position:relative;height:844px;overflow:hidden;border-radius:46px;background:#F4F4F3;text-align:left">
+<div style="display:flex;align-items:center;gap:12px;padding:26px 18px 12px;background:rgba(255,255,255,.96);border-bottom:1px solid #E7E3E3"><span style="width:36px;height:36px;border-radius:12px;background:#1A1012;color:#FFFFFF;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="sparkles" size="17"></x-import></span><div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:800;line-height:1.2">Your AI assistant</div><div style="margin-top:2px;font-size:11px;font-weight:600;color:#6B5A5D">Linked to FootballMGR</div></div><span style="display:inline-flex;align-items:center;flex-shrink:0;padding:6px 11px;border-radius:999px;background:#E6F6EC;color:#17703D;font-size:11px;font-weight:800;line-height:1.2">Connected</span></div><div style="padding:4px 16px 0"><div style="display:flex;flex-direction:column;align-items:flex-end;margin-top:12px"><span style="display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;color:#6B5A5D;margin-bottom:4px"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" x2="12" y1="19" y2="22"></line></svg>Said out loud</span><div style="max-width:82%;padding:10px 13px;border-radius:18px 18px 4px 18px;background:#1A1012;color:#FFFFFF;font-size:14px;line-height:1.4">Mia can't make training on Tuesday. She's sick.</div></div><div style="margin-top:12px;max-width:88%;padding:11px 13px;border-radius:18px 18px 18px 4px;background:#FFFFFF;border:1px solid #E7E3E3;font-size:14px;line-height:1.45;color:#1A1012">Training on Tue 4 May, 16:30 at Oakwood Park: mark Mia Out, sick?</div><div style="display:flex;flex-direction:column;align-items:flex-end;margin-top:12px"><span style="display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;color:#6B5A5D;margin-bottom:4px"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" x2="12" y1="19" y2="22"></line></svg>Said out loud</span><div style="max-width:82%;padding:10px 13px;border-radius:18px 18px 4px 18px;background:#1A1012;color:#FFFFFF;font-size:14px;line-height:1.4">Yes.</div></div><div style="margin-top:12px;max-width:88%;padding:11px 13px;border-radius:18px 18px 18px 4px;background:#FFFFFF;border:1px solid #E7E3E3;font-size:14px;line-height:1.45;color:#1A1012">Done. The coach can see it now.<div style="display:flex;align-items:center;gap:10px;margin-top:9px;padding:9px 10px;border-radius:12px;background:#F1EDEE"><span style="width:30px;height:30px;border-radius:50%;background:#FDEAEC;color:#C8102E;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;flex-shrink:0">MK</span><div style="flex:1;min-width:0"><div style="font-size:13px;font-weight:800">Mia K. · Training, Tue 4 May</div><div style="font-size:11.5px;color:#6B5A5D">Sick</div></div><span style="display:inline-flex;align-items:center;flex-shrink:0;padding:6px 11px;border-radius:999px;background:#FDEAEC;color:#C8102E;font-size:11px;font-weight:800;line-height:1.2">Out</span></div></div><div style="display:flex;flex-direction:column;align-items:flex-end;margin-top:12px"><span style="display:inline-flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;color:#6B5A5D;margin-bottom:4px"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" x2="12" y1="19" y2="22"></line></svg>Said out loud</span><div style="max-width:82%;padding:10px 13px;border-radius:18px 18px 4px 18px;background:#1A1012;color:#FFFFFF;font-size:14px;line-height:1.4">Who's on fruit this week?</div></div><div style="margin-top:12px;max-width:88%;padding:11px 13px;border-radius:18px 18px 18px 4px;background:#FFFFFF;border:1px solid #E7E3E3;font-size:14px;line-height:1.45;color:#1A1012">Ava R.'s family, for Round 6 against Bayside Rovers. Your family is next, for Round 8 on Sat 22 May.</div></div><div style="position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:10px;padding:12px 16px 26px;background:#FFFFFF;border-top:1px solid #E7E3E3"><div style="flex:1;min-height:44px;display:flex;align-items:center;padding:0 16px;border-radius:999px;background:#F1EDEE;font-size:14px;color:#6B5A5D">Ask about your team</div><span style="width:44px;height:44px;border-radius:50%;background:#C8102E;color:#FFFFFF;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" x2="12" y1="19" y2="22"></line></svg></span></div>
+</div>
+</div>
+</figure></div>
+<p class="fm-stage-note">Mia's family, replying out loud.</p>
 </div>
 </div>
 </section>
@@ -173,6 +200,7 @@ body{margin:0;background:#0A2A1B}
 <ul class="fm-points">
 <li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="apple" size="20"></x-import></span><div><b>I'll do it</b><p>An empty fruit or jersey slot has an I'll do it button. One tap and it's yours.</p></div></li>
 <li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="clock" size="20"></x-import></span><div><b>Change your mind</b><p>Can't do it after all? Hand it back and the slot opens up again.</p></div></li>
+<li><span class="fm-disc"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path></svg></span><div><b>Handed on if you're out</b><p>If your child is on a duty and you reply Out, it passes to the next in line.</p></div></li>
 <li><span class="fm-disc"><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="shield-check" size="20"></x-import></span><div><b>Who's in goal</b><p>The keeper for each round sits on the same list, set by the coach.</p></div></li>
 </ul>
 
@@ -247,6 +275,7 @@ body{margin:0;background:#0A2A1B}
 <details><summary>Do I need to download an app?<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p>No. It opens in your phone's browser. Sign in with Google, Microsoft or a link sent to your email.</p></details>
 <details><summary>Which email do I sign in with?<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p>The one the club or coach has on your child's record. If it doesn't let you in, ask the coach to check it.</p></details>
 <details><summary>Who can see my phone number?<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p>Only the coaches and your own family.</p></details>
+<details><summary>Can I reply from ChatGPT or Claude?<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p>Yes. Link your own assistant from AI assistants in the app, then say or type your reply. It reads it back and waits for your yes, and it sees only what you can.</p></details>
 <details><summary>Who can see what I ask the assistant?<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p>Other families can't. The club can see the questions asked and who asked them, so don't put anything in a question you'd want kept from the club.</p></details>
 <details><summary>My kids are in different teams.<span><x-import component-from-global-scope="OlympicFCTeamHubDesignSystem_40e7e1.Icon" name="plus" size="18"></x-import></span></summary><p>That's what My teams is for: every child's games, training and carnivals in one list, with a reply for each child. One login covers every team.</p></details>
 </div>
@@ -304,27 +333,83 @@ class Component extends DCLogic {
     const set = (k) => (e) => this.setState({ [k]: e.target.value, err: '' });
     const f = { name: s.name || '', email: s.email || '', club: s.club || '', setName: set('name'), setEmail: set('email'), setClub: set('club'), err: s.err || '', hasErr: !!s.err };
     const pickable = (list, cur, key) => list.map((label) => ({ label, on: label === cur ? 'on' : '', pressed: label === cur ? 'true' : 'false', pick: () => this.setState({ [key]: label }) }));
+    // Find your team / Find your club: the canvas searches these demo teams and club names; the live
+    // site searches the teams and clubs in the Squadi draws the app keeps
+    const TEAMS = [
+      ['Olympic FC U8 Reds', 'Olympic FC', 'U8', 'Boys', 'Kangaroos'], ['Olympic FC U9 Reds', 'Olympic FC', 'U9', 'Boys', 'Kangaroos'],
+      ['Olympic FC U9 Blues', 'Olympic FC', 'U9', 'Boys', 'Wallabies'], ['Olympic FC U10 Girls', 'Olympic FC', 'U10', 'Girls', 'Wallabies'],
+      ['Olympic FC U11 Blues', 'Olympic FC', 'U11', 'Boys', 'FQA1'], ['Olympic FC U12 Reds', 'Olympic FC', 'U12', 'Boys', 'FQA1']
+    ].map(([name, club, age, g, div]) => ({ name, club, age, g, div }));
+    const CLUB_NAMES = ['Olympic FC', 'Brisbane City FC', 'Eastern Suburbs FC', 'Lions FC', 'Logan Lightning FC', 'Moreton City Excelsior FC',
+      'Oxley United FC', 'Ripley Valley FC', 'Rochedale Rovers FC', 'Springfield United FC', 'St George Willawong FC', 'Wynnum Wolves FC'];
+    const low = (x) => String(x || '').toLowerCase();
+    const has = (text, q) => { const w = low(q).split(/\s+/).filter(Boolean); return w.length > 0 && w.every((x) => low(text).includes(x)); };
+    const badge = (club) => ({ olympic: club === 'Olympic FC', other: club !== 'Olympic FC',
+      ini: String(club || '').replace(/\b(FC|SC)\b/g, '').trim().split(/\s+/).map((x) => x.charAt(0)).join('').slice(0, 2).toUpperCase() });
+    const fq = s.fq || ''; const fReady = fq.trim().length >= 2;
+    const fHits = fReady ? TEAMS.filter((t) => has(t.name + ' ' + t.age + ' ' + t.g + ' ' + t.div, fq)).slice(0, 5) : [];
+    const tp = s.fpick != null ? TEAMS[s.fpick] : null;
+    const teamLine = (t) => t.age + ' · ' + t.g + ' · ' + t.div;
+    const find = {
+      q: fq, setQ: (e) => this.setState({ fq: e.target.value, fpick: null }),
+      searching: !tp && !s.fman, typing: !tp && !s.fman && fReady, none: fReady && fHits.length === 0,
+      matches: fHits.map((t) => ({ name: t.name, line: teamLine(t), ...badge(t.club), pick: () => this.setState({ fpick: TEAMS.indexOf(t) }) })),
+      picked: !!tp, name: tp ? tp.name : '', line: tp ? teamLine(tp) : '', ...badge(tp ? tp.club : ''),
+      change: () => this.setState({ fpick: null, fq: '' }),
+      manual: !tp && !!s.fman, toManual: () => this.setState({ fman: true }), toSearch: () => this.setState({ fman: false })
+    };
+    const cq = s.cq || ''; const cReady = cq.trim().length >= 2; const cp = s.cpick || '';
+    const cHits = cReady ? CLUB_NAMES.filter((n) => has(n, cq)).slice(0, 5) : [];
+    const clubFind = {
+      q: cq, setQ: (e) => this.setState({ cq: e.target.value, cpick: '', ckept: false }),
+      searching: !cp, typing: !cp && cReady,
+      matches: cHits.map((n) => ({ name: n, ...badge(n), pick: () => this.setState({ cpick: n, ckept: false }) })),
+      keepLabel: 'Not listed? Use \u201c' + cq.trim() + '\u201d', keep: () => this.setState({ cpick: cq.trim(), ckept: true }),
+      picked: !!cp, name: cp, line: s.ckept ? 'Not found on Squadi' : 'From Squadi', ...badge(cp),
+      change: () => this.setState({ cpick: '', cq: '', ckept: false })
+    };
+    const AGES = ['U6', 'U7', 'U8', 'U9', 'U10', 'U11', 'U12', 'U13', 'U14', 'U15', 'U16', 'U17', 'U18'];
     const submit = () => {
       if (!/^\S+@\S+\.\S+$/.test(String(s.email || '').trim())) { this.setState({ err: 'Add your email address so we can reach you.' }); return; }
       this.setState({ sent: true, err: '' });
     };
     // questions that drive the Ask phone
-    const QS = ["Is there offside at U9?", "How many games have we won this season?", "What colour jersey are we wearing on Saturday?", "When's Mia K.'s family on fruit next?"];
+    const QS = ["Is there offside at U9?", "How many games have we won this season?", "What colour jersey are we wearing this weekend?", "When's Mia K.'s family on fruit next?"];
     const askQs = QS.map((q) => ({ q, on: s.askQ === q ? 'on' : '', tap: () => {
       this.setState({ askQ: q, askN: (s.askN || 0) + 1 });
       const el = document.getElementById('ask-phone');
       if (el) { const r = el.getBoundingClientRect(); if (r.top > window.innerHeight * 0.5 || r.bottom < 160) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
     } }));
+    // the sign-in card (Sign in page): the button wakes up once the email looks like one
+    const loginEmail = s.loginEmail || '';
+    const loginOk = /\S+@\S+/.test(loginEmail.trim());
+    // the club picker: a club's own address shows its crest, name and colour inside the site's look
+    const CLUBS = { olympic: { name: 'Olympic FC', site: 'olympicfc.footballmgr.au', col: '#C8102E' } };
+    const clubKey = "" || (s.club !== undefined ? s.club : (P.club === 'Olympic FC' ? 'olympic' : ''));
+    const SCREENS = { 'sign in': 'form', 'check your email': 'sent', 'link expired': 'expired', 'no team for this email': 'noteam' };
+    const view = s.view || SCREENS[P.screen] || 'form';
+    const club = CLUBS[clubKey];
+    const login = { email: loginEmail, setEmail: (e) => this.setState({ loginEmail: e.target.value }), state: loginOk ? 'ready' : 'wait',
+      send: () => { if (loginOk) this.setState({ view: 'sent' }); }, notSent: view === 'form', sent: view === 'sent', expired: view === 'expired', noTeam: view === 'noteam',
+      again: () => this.setState({ view: 'form' }), emailShown: loginEmail.trim() || 'you@example.com',
+      hasClub: !!club, noClub: !club, clubOpen: !club && !!s.clubOpen, toggleClubs: () => this.setState({ clubOpen: !s.clubOpen }),
+      pickOlympic: () => this.setState({ club: 'olympic', clubOpen: false }), clearClub: () => this.setState({ club: '', clubOpen: false }),
+      clubName: club ? club.name : '', clubSite: club ? club.site : '', clubCol: club ? club.col : 'transparent', clubCls: club ? 'club-on' : 'club-off',
+      helpWho: club ? club.name : 'the club or coach', teamWhere: club ? ' at ' + club.name : '' };
     // the kit picker (Teams page)
     const KITS = [['#C8102E', 'Red'], ['#1F4FD1', 'Royal blue'], ['#17703D', 'Green'], ['#111418', 'Black'], ['#6B3FB8', 'Purple'], ['#C2570C', 'Orange']];
     const kitCol = s.kitCol || '#C8102E';
     const kits = KITS.map(([hex, name]) => ({ hex, name, on: hex === kitCol ? 'on' : '', pressed: hex === kitCol ? 'true' : 'false', pick: () => this.setState({ kitCol: hex }) }));
     return {
       hi: hi[0], hiInk: hi[1], flat: P.stripes === 'off' ? 'fm-flat' : '', pricing: P.pricing === 'A$99 a season' ? 'pricing-on' : 'pricing-off',
+      hl: P.headline === 'Football Manager.' ? 'hl-2' : P.headline === 'FootballMGR.' ? 'hl-3' : '',
       f, roles: pickable(['Coach', 'Team manager', 'Club admin', 'Parent'], role, 'role'), teamSizes: pickable(['1', '2–3', '4–5', '6 or more'], teams, 'teams'),
-      sent: !!s.sent, notSent: !s.sent, submit, reset: () => this.setState({ sent: false, name: '', email: '', club: '' }),
+      find, clubFind, ages: pickable(AGES, s.mage || '', 'mage'), genders: pickable(['Boys', 'Girls'], s.mg || '', 'mg'),
+      divisions: pickable(['FQA1', 'Kangaroos', 'Wallabies', 'Not sure'], s.mdiv || '', 'mdiv'),
+      sent: !!s.sent, notSent: !s.sent, submit,
+      reset: () => this.setState({ sent: false, name: '', email: '', club: '', fq: '', fpick: null, fman: false, cq: '', cpick: '', ckept: false, mage: '', mg: '', mdiv: '' }),
       askQs, askQ: s.askQ || '', askN: s.askN || 0,
-      kits, kitCol, kitName: s.kitName || '', setKitName: (e) => this.setState({ kitName: e.target.value })
+      kits, kitCol, kitName: s.kitName || '', setKitName: (e) => this.setState({ kitName: e.target.value }), login
     };
   }
 }
