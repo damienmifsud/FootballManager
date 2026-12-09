@@ -241,6 +241,55 @@ describe("the register form", () => {
     expect(f.getByLabelText("Find your team").value).toBe("");
   });
 
+  it("sends only the way showing: a club picked and left behind never goes", async () => {
+    found = (q) => (q.get("kind") === "club" ? [{ name: "Lions FC", olympic: false }]
+      : [{ name: "Olympic FC U9 Reds", club: "Olympic FC", age: "U9", gender: "", olympic: true }]);
+    const f = within(show(overview).container.querySelector(".fm-form"));
+    const toManual = async () => {
+      fireEvent.change(f.getByLabelText("Find your team"), { target: { value: "zz" } });
+      await waitFor(() => expect(f.getByRole("button", { name: "Can't find your team? Tell us about it" })).toBeTruthy());
+      fireEvent.click(f.getByRole("button", { name: "Can't find your team? Tell us about it" }));
+      fireEvent.change(f.getByLabelText("Your club"), { target: { value: "lions" } });
+      await waitFor(() => expect(f.getByRole("button", { name: /^Lions FC$/ })).toBeTruthy());
+      fireEvent.click(f.getByRole("button", { name: /^Lions FC$/ }));
+      fireEvent.click(f.getByRole("button", { name: "U10" }));
+      fireEvent.click(f.getByRole("button", { name: "Search for your team instead" }));
+    };
+    fireEvent.change(f.getByLabelText("Email"), { target: { value: "sam@example.com" } });
+    // left for a team found: the team's club, not the one left behind
+    await toManual();
+    fireEvent.change(f.getByLabelText("Find your team"), { target: { value: "olympic u9" } });
+    await waitFor(() => expect(f.getByRole("button", { name: /Olympic FC U9 Reds/ })).toBeTruthy());
+    fireEvent.click(f.getByRole("button", { name: /Olympic FC U9 Reds/ }));
+    fireEvent.click(f.getByRole("button", { name: "Register interest" }));
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(JSON.parse(sent()[0][1].body)).toMatchObject({ club: "Olympic FC", team: { found: true, club: "Olympic FC" } });
+    // left for a search not finished: no team, no club
+    await waitFor(() => expect(f.getByRole("status").textContent).toContain("You're on the list"));
+    fireEvent.click(f.getByRole("button", { name: /^Register another/ }));
+    fireEvent.change(f.getByLabelText("Email"), { target: { value: "sam@example.com" } });
+    await toManual();
+    fireEvent.click(f.getByRole("button", { name: "Register interest" }));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    const body = JSON.parse(sent()[1][1].body);
+    expect([body.club, body.team]).toEqual(["", null]);
+  });
+
+  it("never says no team matches when the search itself failed", async () => {
+    const f = within(show(overview).container.querySelector(".fm-form"));
+    fetch.mockImplementation(async (url) => (String(url).startsWith("/api/find-team") ? { ok: false, status: 503, json: async () => ({ error: "unavailable" }) } : answer()));
+    fireEvent.change(f.getByLabelText("Find your team"), { target: { value: "olympic" } });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(f.queryByText("No team matches that. Try just your club's name.")).toBeNull();
+    expect(f.getByRole("button", { name: "Can't find your team? Tell us about it" })).toBeTruthy();
+    fetch.mockImplementation(async () => { throw new TypeError("offline"); });
+    fireEvent.change(f.getByLabelText("Find your team"), { target: { value: "olympic u9" } });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(f.queryByText("No team matches that. Try just your club's name.")).toBeNull();
+  });
+
   it("sends an entry once, however many times the button is tapped while it's on its way", async () => {
     let arrive;
     answer = () => new Promise((resolve) => { arrive = () => resolve({ ok: true, status: 200, json: async () => ({ ok: true }) }); });

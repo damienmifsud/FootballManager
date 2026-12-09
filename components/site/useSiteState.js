@@ -53,7 +53,7 @@ export function SiteState({ form, page = "", children }) {
 }
 
 // Searches `q` once the typing stops; `got(results, q)` takes what came back
-// for the words it was asked about ([] when nothing came, or the search failed).
+// for the words it was asked about, or "failed".
 function useSearch(q, kind, got) {
   const latest = useRef(got);
   latest.current = got;
@@ -62,12 +62,16 @@ function useSearch(q, kind, got) {
     if (query.length < FIND_MIN) return undefined;
     let live = true;
     const t = setTimeout(async () => {
-      let results = [];
+      // A search that fails (too many, the site busy, no connection) is not
+      // "no team matches": it shows no results, and the way to tell us about
+      // the team, but never says the team isn't there.
+      let results = "failed";
       try {
         const res = await fetch(`${FIND_URL}?kind=${kind}&q=${encodeURIComponent(query)}`);
-        if (res.ok) results = (await res.json())?.results || [];
+        const got = res.ok ? (await res.json())?.results : null;
+        if (Array.isArray(got)) results = got;
       } catch {}
-      if (live) latest.current(Array.isArray(results) ? results : [], q);
+      if (live) latest.current(results, q);
     }, FIND_WAIT_MS);
     return () => { live = false; clearTimeout(t); };
   }, [q, kind]);
@@ -128,13 +132,18 @@ function pageValues({ role: role0 = "Coach", teams: teams0 = "1", roles = [], te
     change: () => setState({ cpick: null, cq: "", cHits: null })
   };
   // The team, as the entry carries it: the one found, or the one described.
+  // The clubs' form asks only for the club, with no team search before it.
+  // Details from a way the visitor left ("Search for your team instead")
+  // never go: only those of the way showing when the entry is sent.
+  const clubsForm = page === "clubs";
   const teamOf = () => {
     if (tp) return { found: true, name: tp.name, club: tp.club || "", age: tp.age || "", gender: tp.gender || "" };
-    // The clubs' form asks only for the club, with no team search before it.
-    if (!s.fman) return cp ? { found: false, club: cp.name, clubListed: !cp.kept } : null;
+    if (clubsForm) return cp ? { found: false, club: cp.name, clubListed: !cp.kept } : null;
+    if (!s.fman) return null;
     const t = { found: false, club: cp ? cp.name : "", clubListed: !!cp && !cp.kept, age: s.mage || "", gender: s.mg || "", division: s.mdiv || "" };
     return t.club || t.age || t.gender || t.division ? t : null;
   };
+  const clubOfEntry = () => String(s.club || (tp ? tp.club : (clubsForm || s.fman) && cp ? cp.name : "") || "").trim();
 
   // Sent once at a time: a second tap while the first is on its way does nothing.
   const submit = async () => {
@@ -148,7 +157,7 @@ function pageValues({ role: role0 = "Coach", teams: teams0 = "1", roles = [], te
       const res = await fetch(INTEREST_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: String(s.name || "").trim(), email, club: String(s.club || (cp && cp.name) || (tp && tp.club) || "").trim(), role, teams, page, team: teamOf() })
+        body: JSON.stringify({ name: String(s.name || "").trim(), email, club: clubOfEntry(), role, teams, page, team: teamOf() })
       });
       if (res.ok) err = "";
       else if (res.status === 429) err = TOO_MANY;

@@ -51,6 +51,14 @@ describe("the index", () => {
     expect(names).not.toContain("Olympic FC Red");
   });
 
+  it("reads a club's name from the team names it was seen with, as the library knows a club by those", () => {
+    const seen = { clubs: { "squadi:org:9": { names: ["Bayview FC U10 Girls Pearl", "Bayview FC U9 Sharks"], from: "Squadi" } },
+      teams: { "squadi:team:90": { name: "Bayview FC U9 Sharks", club: "squadi:org:9", from: "Squadi" } } };
+    const idx = buildIndex(seen);
+    expect(idx.teams[0].club).toBe("Bayview FC");
+    expect(findClubs(idx, "bayview")).toEqual([{ name: "Bayview FC", olympic: false }]);
+  });
+
   it("is empty with no library", () => {
     expect(buildIndex(undefined).teams).toEqual([]);
   });
