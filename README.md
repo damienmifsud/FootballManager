@@ -18,7 +18,8 @@ The colour scheme is set with the CSS variables at the top of `components/Dashbo
 
 ## Access model
 
-Everyone signs in with their own email: Google, Microsoft or a magic link. What they can
+Everyone signs in with their own email (Google, Microsoft or a magic link), or
+with their mobile and a code sent to it on WhatsApp. What they can
 see and do depends on their role: super admin, club admin, coach, parent or player, with
 optional per-person overrides. The full ladder, how each role is assigned and what it
 can do is in
@@ -380,8 +381,8 @@ the card in `SignInCard.jsx`). Which one shows depends only on the address
   `colour`). "About FootballMGR" goes to www's overview and "Not Olympic FC?" to
   `www.footballmgr.au/login`; on a development site both stay on it.
 
-The card shows the sign-in form (Google and Microsoft when they're set up, and the email
-link), then "Check your email" once a link is sent.
+The card shows the sign-in form (Google and Microsoft when they're set up, a mobile
+number for a code on WhatsApp when that is, and the email link), then "Check your email" once a link is sent.
 A sign-in link used or out of date comes back as `/login?error=Verification`
 (`pages.error` in `auth.config.js`), which shows "That link has expired", and "Send a new
 link" goes back to the form. Any other `?error=` shows the form with "That sign-in didn't
@@ -858,6 +859,62 @@ Requires the Upstash adapter (already wired) to store the one-time tokens.
 `https://YOUR-DOMAIN/api/auth/callback/microsoft-entra-id`. Set the three
 `AUTH_MICROSOFT_ENTRA_ID_*` vars.
 
+**A mobile and a code on WhatsApp:** the person types their mobile, gets a 6-digit code
+on WhatsApp, types it, and is signed in as the email beside that mobile on their record:
+a parent or guardian's row on a player, or a row on the team's staff list. Nothing new
+is kept on a record; the mobile and email coaches already enter are what it reads
+(`lib/mobileSignIn.js`). On the card it becomes the main button, with the email link
+under it. This part of the card isn't on the design canvas yet.
+
+It needs a WhatsApp Business account, which only the club can set up with Meta:
+
+1. At business.facebook.com, a business portfolio for the club, **verified** (Meta asks
+   for the club's registration documents).
+2. At developers.facebook.com, an app of type Business with the **WhatsApp** product, and
+   a phone number added to it that is not already on WhatsApp (not a coach's own). Copy
+   its **Phone number ID**.
+3. In WhatsApp Manager, Message templates: a template in the **Authentication** category
+   with the **Copy code** button, named like `sign_in_code`, in English. Meta writes its
+   words. Wait for it to be approved.
+4. In Business settings, System users: a system user with the app and the WhatsApp
+   account assigned, and a token for it that **never expires**, with
+   `whatsapp_business_messaging`.
+
+Set `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` and `WHATSAPP_TEMPLATE` (the template's
+name). Optional: `WHATSAPP_TEMPLATE_LANG` (`en` unless set, like `en_GB` if the template
+was made in that), `WHATSAPP_API_VERSION` (Meta's Graph API version, when the built-in
+one grows old) and `WHATSAPP_CODES_PER_DAY` (300 unless set). Meta charges for each
+code, so they are capped: 3 to one number and 10 from one address in 15 minutes, and the
+day's cap for the whole site. A code works once, for 10 minutes, with 5 tries. A code
+that can't be sent is logged with Meta's error code, never the number.
+
+**Who can sign in with a mobile.** Coaches write the rows, so a row must not hand a
+mobile more than a coach could already give it. A mobile signs in only when everything
+its email can reach is on a row that names the same mobile:
+
+- the mobile is beside exactly one email across the club;
+- that email is not a super admin's or a club admin's, and has no role given at `/admin`;
+- every place the email holds is backed by the mobile: a coach's by a staff row on that
+  team with both, a parent's by a guardian row on that player with both. So a parent of
+  two children needs the mobile on both records, and a coach named only in the team's
+  `coachEmails`, or a player with their own email, signs in with the email.
+
+When someone says no code came, the super admin, signed in, opens
+`/api/sign-in-code?mobile=0412345678`, which says whether that mobile can sign in and,
+if not, why.
+
+Anyone this leaves out is sent no code and signs in with their email as before; the
+page says the same thing either way ("If 0412 345 678 is on a team, we've sent it a
+code"), so it can't be used to find out whose numbers the club holds. It is checked
+again each time the session is read, within half a minute: taking a mobile off a record
+ends that mobile's sign-ins, and so does the email gaining access the mobile isn't
+beside. An AI connection made from such a sign-in ends the same way. Numbers are read
+as Australian unless written with a country code.
+
+Sign-in with a mobile finishes at the address the code is typed at, so at
+`www.footballmgr.au` the card takes the number to `AUTH_URL`'s address first
+(`/login?mobile=`), where the person taps **Send me a code on WhatsApp** again.
+
 `AUTH_URL` should be your site URL.
 
 ### Roles
@@ -961,6 +1018,20 @@ nobody has it, which claims it and replies In; once someone has, the others see 
 volunteered and can't take it; the family that has it can hand it back there. With in goal
 asked of volunteers, a family may put its own player in goal (otherwise only a coach
 picks the keeper). The choice is kept in `team.dutyModes` through `/api/team-settings`.
+
+**Replies needed.** The first card on a family's Home lists the replies it still owes for
+the next seven days, one row for each of its players' games and training with no In or
+Out yet, each with a Reply button. A reply the coach or manager gave for them counts, and
+the card goes once nothing is owed (`lib/outstanding.js`).
+
+**Sharing to the team's WhatsApp group.** The site never posts to WhatsApp itself: a
+coach's Share to WhatsApp button copies the message and opens WhatsApp with it, to pick
+the group (Copy message only copies). Each message ends by asking people to log in to
+Football MGR, with the team's link. Duties has one for each game still to come and one
+for the roster. The weekly reminder ("please update your availability for this week's
+training and games", with the week's events) leads a coach's Home on a Sunday and Monday
+until it's shared from that device, and sits at the foot of Home the rest of the week;
+it isn't shown in a week with nothing on (`lib/dutyShare.js`).
 
 **When someone on duty replies Out.** An Out reply for a game still to come hands on any
 duty that player holds there, without moving anyone else's planned turn: the stand-in is

@@ -11,7 +11,11 @@ import { UpstashRedisAdapter } from "@auth/upstash-redis-adapter";
 import { Redis } from "@upstash/redis";
 import Resend from "next-auth/providers/resend";
 import { authConfig } from "@/auth.config";
+import Credentials from "next-auth/providers/credentials";
 import { currentCaller } from "@/lib/mcp/caller";
+import { whatsappSetting } from "@/lib/whatsapp";
+import { normaliseMobile } from "@/lib/mobile";
+import { emailForMobile, checkCode, mobileStillBacks } from "@/lib/mobileSignIn";
 
 let adapter;
 if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
@@ -35,13 +39,31 @@ if (process.env.AUTH_RESEND_KEY) {
   }));
 }
 
-const nextAuth = NextAuth({
+// A mobile number and a code sent to it on WhatsApp (lib/mobileSignIn.js),
+// when WhatsApp's settings are present. The person signs in as the email
+// beside that mobile on their record, and the session remembers the mobile.
+function mobileProviders() {
+  if (!whatsappSetting()) return [];
+  return [Credentials({
+    id: "whatsapp",
+    name: "WhatsApp",
+    credentials: { mobile: {}, code: {} },
+    async authorize(given) {
+      const mobile = normaliseMobile(given?.mobile);
+      if (!mobile || !(await checkCode(mobile, given?.code))) return null;
+      const email = await emailForMobile(mobile);
+      return email ? { id: email, email, mobile } : null;
+    }
+  })];
+}
+
+const nextAuth = NextAuth(() => ({
   ...authConfig,
-  // Combine OAuth providers (from the edge-safe config) with the email
-  // provider (defined here alongside the adapter).
-  providers: [...authConfig.providers, ...emailProviders],
+  // Combine OAuth providers (from the edge-safe config) with the WhatsApp
+  // code and the email provider (defined here alongside the adapter).
+  providers: [...authConfig.providers, ...mobileProviders(), ...emailProviders],
   adapter
-});
+}));
 export const { handlers, signIn, signOut } = nextAuth;
 
 // Who is signed in. While an AI assistant's tool call runs (app/api/mcp), the
@@ -61,5 +83,13 @@ export function auth(...args) {
     const caller = currentCaller();
     if (caller) return Promise.resolve(caller.email ? { user: { email: caller.email } } : null);
   }
-  return nextAuth.auth(...args);
+  const out = nextAuth.auth(...args);
+  return typeof out?.then === "function" ? out.then(stillBacked) : out;
+}
+
+// A session made with a mobile lasts only while that mobile still signs in
+// as its email (lib/mobileSignIn.js): otherwise nobody is signed in.
+async function stillBacked(session) {
+  if (!session || typeof session !== "object" || !session.viaMobile) return session;
+  return (await mobileStillBacks(session.viaMobile, session.user?.email)) ? session : null;
 }

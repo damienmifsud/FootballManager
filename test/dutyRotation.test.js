@@ -190,10 +190,30 @@ describe("messages for the WhatsApp group", () => {
     expect(one).toContain("🍊 Fruit: Bea R.'s family (change: Abe S. can't make it)");
     expect(one).toContain("🧤 In goal: volunteer needed, put your hand up in the app");
     expect(one).not.toContain("Jerseys");
-    expect(one.endsWith("Reply In or Out and volunteer in the app: https://example.test/t")).toBe(true);
+    expect(one.endsWith("👉 Please log in to Football MGR to reply In or Out, volunteer and see all the details:\nhttps://example.test/t")).toBe(true);
     const all = rosterText(d, d.fixtures, { link: "https://example.test/t", max: 1 });
     expect(all).toContain("Test FC duties");
     expect(all).toContain("Plus 1 more in the app.");
     expect(gameDutyText({ ...d, team: { ...d.team, dutyModes: {} } }, d.fixtures[1], {})).toContain("🍊 Fruit: to be confirmed");
+  });
+});
+
+describe("the weekly availability reminder", () => {
+  it("covers Monday to Sunday when sent on a Sunday, today to Sunday otherwise, and is null for an empty week", async () => {
+    const { reminderWeek, weekReminderText } = await import("@/lib/dutyShare");
+    expect(reminderWeek("2027-04-04")).toEqual({ fromISO: "2027-04-05", days: 7, key: "2027-04-05" }); // a Sunday
+    expect(reminderWeek("2027-04-07")).toEqual({ fromISO: "2027-04-07", days: 5, key: "2027-04-05" }); // a Wednesday
+    const d = { team: { name: "Test FC" }, players: [], sessions: [], fixtures: [
+      { id: "g1", round: 3, dateISO: "2027-04-10", time: "9:00", opponent: "Rovers", homeAway: "H", venue: "Perry Park" },
+      { id: "g2", round: 4, dateISO: "2027-04-11", opponent: "United", status: "cancelled" },
+      { id: "g3", round: 5, dateISO: "2027-04-17", opponent: "City" }
+    ] };
+    const t = weekReminderText(d, "2027-04-04", { link: "https://example.test/t" });
+    expect(t).toContain("Test FC: this week");
+    expect(t).toContain("Round 3 vs Rovers (Home), Perry Park");
+    expect(t).not.toContain("United");
+    expect(t).not.toContain("City");
+    expect(t.endsWith("https://example.test/t")).toBe(true);
+    expect(weekReminderText({ ...d, fixtures: [] }, "2027-04-04", {})).toBeNull();
   });
 });

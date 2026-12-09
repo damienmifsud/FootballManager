@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { signIn } from "next-auth/react";
 import Icon from "@/components/site/Icon";
 import { signOutClean } from "@/lib/signOut";
+import { normaliseMobile, showMobile } from "@/lib/mobile";
 
 // The sign-in card and the head over it (SignInPage.jsx), as the design canvas
 // draws them in Login.dc.html and LoginClub.dc.html: the same markup, classes
@@ -11,6 +12,13 @@ import { signOutClean } from "@/lib/signOut";
 //    set up, and the email link, then "Check your email". With none (a site
 //    not set up yet, or the list couldn't be read) the card says so, in the
 //    app's own words, not the canvas's;
+//  - a mobile number, when WhatsApp codes are set up ("whatsapp" in that
+//    list): "Send me a code on WhatsApp", then the code, which signs the
+//    person in as the email beside that mobile on their record
+//    (lib/mobileSignIn.js). It isn't on the canvas yet, so it is drawn with
+//    the card's own fields and buttons. It comes first and is the card's
+//    main button; the other ways in follow it, the email link's outlined. At an address sign-in doesn't finish
+//    at (`finishAt`, www), the number is taken there first, to /login?mobile=;
 //  - ?error=: "That link has expired" for a sign-in link used or out of date
 //    (`error` "expired"), whose "Send a new link" returns to the form; for any
 //    other ("failed"), the form with one line over its button;
@@ -29,6 +37,12 @@ import { signOutClean } from "@/lib/signOut";
 const looksLikeEmail = (s) => /\S+@\S+/.test(String(s || "").trim());
 
 export const FAILED = "That sign-in didn't work. Try again.";
+const MOBILE_WORDS = {
+  mobile: "That doesn't look like a mobile number.",
+  wait: "Too many codes for now. Try again in 15 minutes, or use your email.",
+  send: "We couldn't send a code. Sign in with your email instead.",
+  code: "That code didn't work. Check it, or send a new one."
+};
 
 // The address without Auth.js's ?error=, once the card has dealt with it, so
 // that coming back to the page shows the form.
@@ -51,7 +65,7 @@ function Person() {
 
 // `callbackUrl` is where a sign-in finishes: "/" unless /login was asked to
 // come back somewhere (an AI assistant's consent page, app/oauth/authorize).
-export default function SignInCard({ club: own = null, clubs = [], change = "/login", screen = "signin", error = null, email: who = "", viewAs = false, admin = null, callbackUrl = "/" }) {
+export default function SignInCard({ club: own = null, clubs = [], change = "/login", screen = "signin", error = null, email: who = "", viewAs = false, admin = null, callbackUrl = "/", mobile: brought = "", finishAt = "" }) {
   const signingIn = screen === "signin";
   const [providers, setProviders] = useState(null);
   const [email, setEmail] = useState("");
@@ -59,6 +73,10 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
   const [failed, setFailed] = useState(error === "failed");
   const [picked, setPicked] = useState("");
   const [open, setOpen] = useState(false);
+  const [mobile, setMobile] = useState(brought);
+  const [code, setCode] = useState("");
+  const [mobileErr, setMobileErr] = useState("");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!signingIn) return;
@@ -74,6 +92,32 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
     if (failed) { setFailed(false); dropError(); }
     setView("sent");
   };
+  // A code to the mobile, on WhatsApp. The answer is the same whether or not
+  // the number is on a team, so the next screen says "if".
+  const sendCode = async () => {
+    const to = normaliseMobile(mobile);
+    if (!to) { setMobileErr("mobile"); return; }
+    if (finishAt && window.location.origin !== finishAt) {
+      const back = callbackUrl && callbackUrl !== "/" ? "&callbackUrl=" + encodeURIComponent(callbackUrl) : "";
+      window.location.assign(finishAt + "/login?mobile=" + encodeURIComponent(to) + back);
+      return;
+    }
+    setBusy(true); setMobileErr("");
+    let res = null;
+    try { res = await fetch("/api/sign-in-code", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mobile: to }) }); } catch { /* offline */ }
+    setBusy(false);
+    if (!res || !res.ok) { setMobileErr(res && res.status === 429 ? "wait" : res && res.status === 400 ? "mobile" : "send"); return; }
+    if (failed) { setFailed(false); dropError(); }
+    setCode(""); setView("code");
+  };
+  const useCode = async () => {
+    if (!/^\d{6}$/.test(code) || busy) return;
+    setBusy(true); setMobileErr("");
+    let res = null;
+    try { res = await signIn("whatsapp", { mobile: normaliseMobile(mobile), code, callbackUrl, redirect: false }); } catch { /* offline */ }
+    if (res && res.ok && !res.error) { window.location.assign(callbackUrl); return; }
+    setBusy(false); setMobileErr("code");
+  };
   const newLink = () => { dropError(); setView("form"); };
 
   const has = (id) => !!(providers && providers[id]);
@@ -82,6 +126,8 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
   const noWay = !loading && !accounts;
   const sso = has("google") || has("microsoft-entra-id");
   const magic = has("resend");
+  const whatsapp = has("whatsapp");
+  const mobileLine = mobileErr && <p className="fm-err" role="alert">{MOBILE_WORDS[mobileErr]}</p>;
   const ready = looksLikeEmail(email);
   const failedLine = failed && <p className="fm-err" role="alert">{FAILED}</p>;
 
@@ -127,6 +173,15 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
           {loading && <p className="fm-form-fine">Loading…</p>}
 
           {accounts && (<>
+            {whatsapp && (<>
+              <label className="fm-field"><span>Your mobile</span><input type="tel" value={mobile} onChange={(e) => { setMobile(e.target.value); setMobileErr(""); }}
+                onKeyDown={(e) => e.key === "Enter" && sendCode()} placeholder="0412 345 678" autoComplete="tel" inputMode="tel" /></label>
+              {!magic && failedLine}
+              {mobileLine}
+              <button type="button" className={`fm-btn fm-btn-hi fm-btn-block fm-si-send ${mobile.trim() && !busy ? "ready" : "wait"}`} onClick={sendCode} disabled={!mobile.trim() || busy}>Send me a code on WhatsApp</button>
+              {!magic && <p className="fm-form-fine">No password. Use the mobile <span>{club ? club.name : "the club or coach"}</span> has for you, and we&apos;ll send a code to it on WhatsApp.</p>}
+            </>)}
+            {whatsapp && (sso || magic) && <div className="fm-si-or" aria-hidden="true">or</div>}
             {sso && (
               <div className="fm-si-sso">
                 {has("google") && <button type="button" className="fm-btn fm-btn-out fm-btn-block" onClick={() => signIn("google", { callbackUrl })}>Continue with Google</button>}
@@ -138,9 +193,11 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
               <label className="fm-field"><span>Your email</span><input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && sendLink()} placeholder="you@example.com" autoComplete="email" inputMode="email" /></label>
               {failedLine}
-              <button type="button" className={`fm-btn fm-btn-hi fm-btn-block fm-si-send ${ready ? "ready" : "wait"}`} onClick={sendLink} disabled={!ready}>Email me a sign-in link</button>
-              <p className="fm-form-fine">No password. Use the email <span>{club ? club.name : "the club or coach"}</span> has for you, and we&apos;ll send a link that signs you in on this phone.</p>
-            </>) : failedLine}
+              <button type="button" className={whatsapp ? "fm-btn fm-btn-out fm-btn-block" : `fm-btn fm-btn-hi fm-btn-block fm-si-send ${ready ? "ready" : "wait"}`} onClick={sendLink} disabled={!ready}>Email me a sign-in link</button>
+              {whatsapp
+                ? <p className="fm-form-fine">No password. Use the mobile or email <span>{club ? club.name : "the club or coach"}</span> has for you, and we&apos;ll send a code on WhatsApp or a link by email that signs you in on this phone.</p>
+                : <p className="fm-form-fine">No password. Use the email <span>{club ? club.name : "the club or coach"}</span> has for you, and we&apos;ll send a link that signs you in on this phone.</p>}
+            </>) : !whatsapp && failedLine}
           </>)}
 
           {noWay && (<>
@@ -157,6 +214,16 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
             <button type="button" className="fm-btn fm-btn-out" onClick={() => setView("form")}>Use a different email</button>
           </div>
         )}
+
+        {signingIn && view === "code" && (<>
+          <p className="fm-form-fine" role="status">If <span className="fm-si-mail">{showMobile(normaliseMobile(mobile))}</span> is on a team, we&apos;ve sent it a 6-digit code on WhatsApp. It works once, for 10 minutes.</p>
+          <label className="fm-field"><span>Your code</span><input type="text" value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "").slice(0, 6)); setMobileErr(""); }}
+            onKeyDown={(e) => e.key === "Enter" && useCode()} placeholder="123456" autoComplete="one-time-code" inputMode="numeric" maxLength={6} autoFocus /></label>
+          {mobileLine}
+          <button type="button" className={`fm-btn fm-btn-hi fm-btn-block fm-si-send ${code.length === 6 && !busy ? "ready" : "wait"}`} onClick={useCode} disabled={code.length !== 6 || busy}>Sign in</button>
+          <button type="button" className="fm-btn fm-btn-out fm-btn-block" onClick={() => { setMobileErr(""); setView("form"); }}>Use a different number</button>
+          <p className="fm-form-fine">No code? Check the number, or go back and sign in with your email.</p>
+        </>)}
 
         {signingIn && view === "expired" && (
           <div className="fm-done" role="alert">

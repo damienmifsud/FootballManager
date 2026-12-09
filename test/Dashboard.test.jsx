@@ -4487,7 +4487,7 @@ describe("S6 Availability — Direction C", () => {
     await load(makeData({ players: kids, fixtures: [game({ availability: { p2: { status: "in", by: "Coach" } } })] }));
     await expectChip("Coach");
     await openWhosIn();
-    const text = `Round 7 vs Wests, ${nd(gameISO)} 09:00. Still need In or Out from Sam and Milo. Reply in the app please: ${window.location.origin + window.location.pathname}`;
+    const text = `Round 7 vs Wests, ${nd(gameISO)} 09:00. Still need In or Out from Sam and Milo.\n\n👉 Please log in to Football MGR to reply In or Out and see all the details:\n${window.location.origin + window.location.pathname}`;
     const btn = screen.getByRole("button", { name: "Nudge the 2 who haven't replied" });
     expect(btn.className).toBe("nudge");
     fireEvent.click(btn);
@@ -4507,7 +4507,7 @@ describe("S6 Availability — Direction C", () => {
     const link = fam[1].querySelector("a.fd-link");
     expect(link.textContent).toBe("Remind");
     expect(link.getAttribute("target")).toBe("_blank");
-    expect(link.getAttribute("href")).toBe("https://wa.me/61400000000?text=" + encodeURIComponent(`Hi Jo, could you mark Milo In or Out for Round 7 vs Wests (${nd(gameISO)}) in the app? ${window.location.origin + window.location.pathname} Thanks.`));
+    expect(link.getAttribute("href")).toBe("https://wa.me/61400000000?text=" + encodeURIComponent(`Hi Jo, could you mark Milo In or Out for Round 7 vs Wests (${nd(gameISO)})? Thanks.\n\n👉 Please log in to Football MGR to reply In or Out and see all the details:\n${window.location.origin + window.location.pathname}`));
     // One left: the singular label. None left: no nudge at all.
     fireEvent.click(within(rowOf("Milo Park")).getByRole("button", { name: "In" }));
     expect(screen.getByRole("button", { name: "Nudge the 1 who hasn't replied" })).toBeTruthy();
@@ -6869,9 +6869,72 @@ describe("App — duties shared to the WhatsApp group", () => {
     expect(text).toContain("vs Wests");
     expect(text).toContain("🍊 Fruit: Sam S.'s family");
     expect(text).toContain("🧤 In goal: volunteer needed, put your hand up in the app");
-    expect(text).toContain(`Reply In or Out and volunteer in the app: ${window.location.origin + window.location.pathname}`);
+    expect(text).toContain(`👉 Please log in to Football MGR to reply In or Out, volunteer and see all the details:\n${window.location.origin + window.location.pathname}`);
     expect(await screen.findByText("Message copied — paste it in the group")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Share the roster to WhatsApp" }));
     expect(decodeURIComponent(open.mock.calls[1][0])).toContain("Test FC duties");
+  });
+});
+
+describe("App — the weekly availability reminder", () => {
+  it("a coach shares or copies it from Home; families don't see it", async () => {
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+    try { window.localStorage.clear(); } catch {}
+    // A game later today is in the week whatever day the test runs on... unless
+    // today is Sunday, when the week starts tomorrow: so one tomorrow as well.
+    const d = makeData({ fixtures: [
+      { id: "f1", round: 7, status: "upcoming", dateISO: daysFromNow(0), time: "23:59", opponent: "Wests", homeAway: "H", venue: "Perry Park", availability: {} },
+      { id: "f2", round: 8, status: "upcoming", dateISO: daysFromNow(1), time: "09:00", opponent: "Easts", homeAway: "A", venue: "Oval", availability: {} }
+    ] });
+    storage.get.mockResolvedValue({ value: JSON.stringify(d) });
+    render(<App />);
+    await waitForLoaded();
+    expect(screen.queryByText(/This week's reminder/)).toBeNull();
+    await enterCoachMode();
+    expect(await screen.findByText(/This week's reminder/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Share to WhatsApp" }));
+    const text = decodeURIComponent(open.mock.calls[0][0].replace("https://wa.me/?text=", ""));
+    expect(text).toContain("Please update your availability for this week's training and games");
+    expect(text).toMatch(/vs (Wests|Easts)/);
+    expect(text).toContain("👉 Please log in to Football MGR to reply In or Out and see all the details:");
+    expect(await screen.findByText(/Shared from this device this week\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Copy message" }));
+    expect(await screen.findByText("Message copied")).toBeTruthy();
+  });
+});
+
+describe("App — the replies a family still owes lead Home", () => {
+  const parent = () => {
+    const hat = { role: "parent", playerIds: ["p1", "p2"], playerNames: ["Sam Smith", "Alex Smith"] };
+    return { mode: "account", email: "x@a.com", admin: false, clubAdmin: false, teamSlug: "a", teamName: "Test FC", role: "parent", playerIds: ["p1", "p2"], playerNames: ["Sam Smith", "Alex Smith"],
+      hats: [hat], teams: [{ teamSlug: "a", teamName: "Test FC", hats: [hat] }], canSwitch: false, memberships: [] };
+  };
+  const load = async (fixtures) => {
+    fetch.mockImplementation((url) => (String(url).includes("/api/me") ? Promise.resolve({ ok: true, json: async () => parent() }) : Promise.resolve({ ok: true, json: async () => ({ ok: true }) })));
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({
+      players: [{ id: "p1", name: "Sam Smith", number: 7 }, { id: "p2", name: "Alex Smith", number: 9 }, { id: "p3", name: "Milo Park", number: 4 }],
+      fixtures
+    })) });
+    render(<App />);
+    await waitForLoaded();
+  };
+  const game = (over) => ({ id: "f1", round: 7, status: "upcoming", dateISO: daysFromNow(3), time: "09:00", opponent: "Wests", homeAway: "H", venue: "Perry Park", availability: {}, ...over });
+
+  it("lists each child's unanswered events this week, and Reply opens the In / Out sheet", async () => {
+    await load([game({ availability: { p2: { status: "in", by: "Coach", at: 1 } } }), game({ id: "f2", round: 9, dateISO: daysFromNow(20), opponent: "Far FC" })]);
+    const card = await screen.findByRole("region", { name: "Replies needed" });
+    expect(within(card).getByText("1 reply needed this week")).toBeTruthy(); // Alex was answered by the coach; the far game isn't this week
+    expect(within(card).getByText(/^Sam · .*vs Wests$/)).toBeTruthy();
+    expect(within(card).queryByText(/Alex/)).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: /^Reply for Sam/ }));
+    expect(await screen.findByText("Reply for Sam", { selector: ".rs-title" })).toBeTruthy();
+    fireEvent.click(within(document.querySelector(".sheet")).getByRole("button", { name: "In" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Replies needed" })).toBeNull());
+  });
+
+  it("isn't there when nothing is owed", async () => {
+    await load([game({ availability: { p1: { status: "out", reason: "Away" }, p2: { status: "in" } } })]);
+    expect(screen.queryByRole("region", { name: "Replies needed" })).toBeNull();
   });
 });
