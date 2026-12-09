@@ -1,21 +1,19 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { fakeRequest } from "./helpers/fakeRequest";
 
-// The RSVP route is the narrow, parent-facing write path. In account mode its
+// The RSVP route is the narrow, parent-facing write path. Its
 // job is permission enforcement by the WORN hat (parent hat → the children on
-// that hat only; coach hat → anyone; viewer hat → nothing); in legacy
-// team-code mode anyone with the code may write and the whoami cookie
-// attributes the entry. Both modes do a surgical single-entry merge. AUTH_ON
-// is read at module load, so each block re-imports the route. lib/viewer is
+// that hat only; coach hat → anyone; viewer hat → nothing), with a
+// surgical single-entry merge. lib/viewer is
 // the real module — only its dependencies are mocked.
-const { auth, getData, setData, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+const { auth, getData, setData, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(),
-  teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(),
+  teamBySlug: vi.fn(),
   membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/store", async () => ({ getData, setData, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
 let savedSecret;
@@ -223,43 +221,6 @@ describe("account mode — a coach who is also a parent", () => {
     const { POST } = await loadRoute({ authOn: true });
     expect((await POST(fakeRequest(rsvp("p2", { cookies: { act_as: "coach" } })))).status).toBe(403);
     expect(setData).not.toHaveBeenCalled();
-  });
-});
-
-describe("legacy team-code mode", () => {
-  beforeEach(() => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a", name: "Team A" });
-    getData.mockResolvedValue(TEAM_DATA());
-    setData.mockResolvedValue();
-  });
-
-  it("401s without a valid team-code cookie", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await POST(fakeRequest({ body: { kind: "game", id: "f1", playerId: "p1", status: "in" } }));
-    expect(res.status).toBe(401);
-  });
-
-  it("lets a code holder write, attributed to the child when whoami matches", async () => {
-    const { POST } = await loadRoute({ authOn: false });
-    const who = encodeURIComponent(JSON.stringify({ kind: "parent", pid: "p1", label: "Sam" }));
-    const res = await POST(fakeRequest({
-      body: { kind: "game", id: "f1", playerId: "p1", status: "in" },
-      cookies: { whoami_a: who },
-      headers: { cookie: "site_auth=team-code" }
-    }));
-    expect(res.status).toBe(200);
-    const [, saved] = setData.mock.calls[0];
-    expect(saved.fixtures[0].availability.p1).toMatchObject({ status: "in", by: "Sam" });
-    expect(auth).not.toHaveBeenCalled();
-  });
-
-  it("attributes to Coach when the whoami identity is someone else (or absent)", async () => {
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await POST(fakeRequest({ body: { kind: "game", id: "f1", playerId: "p1", status: "out" } }));
-    expect(res.status).toBe(200);
-    const [, saved] = setData.mock.calls[0];
-    expect(saved.fixtures[0].availability.p1).toMatchObject({ status: "out", reason: "Away", by: "Coach" });
   });
 });
 

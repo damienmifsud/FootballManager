@@ -16,9 +16,7 @@ export const dynamic = "force-dynamic";
 // survive, so this route re-reads the document, merges just the provided keys
 // into data.team and never touches players/fixtures/sessions. A whole-document
 // persist() from the settings screen would silently clobber that RSVP.
-// Account mode restricts writes to coaches/admins; legacy team-code mode
-// trusts any code holder (the original one-code-no-roles model — the settings
-// UI itself is coach-gated).
+// Only the coach hat may write.
 //
 // Body: { dutyModes?, parentsSee?, matchFormat?, rules?, season?, strip?, kitChanges?, logo?,
 // logoFill?, logoSite? } — at least one key required. season: { startISO,
@@ -57,7 +55,7 @@ export async function POST(req) {
 
   const v = await resolveViewer(req, { write: true });
   if (v.error) return viewerError(v);
-  if (v.mode === "account" && v.hat.role !== "coach") {
+  if (v.hat.role !== "coach") {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
   const team = v.team;

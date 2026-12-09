@@ -41,17 +41,6 @@ async function loadPage({ authOn = true } = {}) {
 }
 
 describe("app/admin/page", () => {
-  it("team-code mode: explains that club admin needs account login, in the sign-in shell", async () => {
-    const Page = await loadPage({ authOn: false });
-    render(await Page());
-    expect(screen.getByText("Club admin needs account login")).toBeTruthy();
-    expect(screen.getByText(/shared team-code mode/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Back to the team hub" }).getAttribute("href")).toBe("/");
-    expect(document.querySelector(".auth .auth-card")).toBeTruthy();
-    expect(document.body.innerHTML).not.toMatch(/gradient/);
-    expect(auth).not.toHaveBeenCalled();
-  });
-
   it("not signed in: off to the login page", async () => {
     auth.mockResolvedValue(null);
     const Page = await loadPage();

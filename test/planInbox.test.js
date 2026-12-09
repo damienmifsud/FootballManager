@@ -35,7 +35,7 @@ vi.mock("@/lib/mail", () => ({
   graphFetch: (...a) => h.graph(...a),
   sendEmail: async (m) => { h.sent.push(m); }
 }));
-vi.mock("@/lib/teams", () => ({ teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn() }));
+vi.mock("@/lib/teams", () => ({ teamBySlug: vi.fn() }));
 vi.mock("@/lib/teamSetup", () => ({ teamFeatures: (t) => t?.features || {} }));
 vi.mock("@/lib/directory", () => ({
   viewingAs: () => null, isAdminEmail: () => false,

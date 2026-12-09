@@ -4,17 +4,16 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // /api/duty writes ONE fixture's fruit / gk / jersey duty and nothing else
 // (S7, D6). The worn hat decides: a coach hat may set or clear any duty, a
 // parent hat may claim or release fruit and jersey for their own child only,
-// a viewer nothing; legacy team-code mode trusts any code holder. D4: setting
+// a viewer nothing. D4: setting
 // the keeper also fills the plan's block-1 GK slot when the plan has one.
-// AUTH_ON is module-load state, so each block re-imports the route.
-const { auth, getData, setData, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+const { auth, getData, setData, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(),
-  teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(),
+  teamBySlug: vi.fn(),
   membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/store", async () => ({ getData, setData, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
 const DATA = () => ({
@@ -263,26 +262,6 @@ describe("POST /api/duty — viewer hat", () => {
     expect((await post(POST, { fixtureId: "f2", duty: "fruit", playerId: "p1" })).status).toBe(403);
     expect((await post(POST, { fixtureId: "f3", duty: "fruit", playerId: "" })).status).toBe(403);
     expect(setData).not.toHaveBeenCalled();
-  });
-});
-
-describe("POST /api/duty — legacy team-code mode", () => {
-  it("lets any code holder assign or clear any duty without a session", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a" });
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await post(POST, { fixtureId: "f1", duty: "gk", playerId: "p3" }, { headers: { cookie: "site_auth=code" } });
-    expect(res.status).toBe(200);
-    expect(auth).not.toHaveBeenCalled();
-    expect(savedFixture("f1").gk).toBe("p3");
-    setData.mockClear();
-    expect((await post(POST, { fixtureId: "f1", duty: "fruit", playerId: "" }, { headers: { cookie: "site_auth=code" } })).status).toBe(200);
-    expect(savedFixture("f1").fruit).toBe("");
-  });
-
-  it("401s without a valid team-code cookie", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
-    const { POST } = await loadRoute({ authOn: false });
-    expect((await post(POST, { fixtureId: "f1", duty: "fruit", playerId: "p1" })).status).toBe(401);
   });
 });
 

@@ -22,7 +22,7 @@ describe("whoAsked", () => {
     expect(whoAsked(v)).toEqual({ email: "owner@example.com", label: "Parent of Sam", as: "jane@example.com" });
   });
 
-  it("has no one to name in team-code mode, or without a viewer", () => {
+  it("has no one to name without a signed-in viewer (a question kept when teams had a code)", () => {
     expect(whoAsked({ mode: "code", team: { slug: "u10" } })).toEqual({ label: CODE_ASKER });
     expect(whoAsked(null)).toEqual({ label: CODE_ASKER });
   });

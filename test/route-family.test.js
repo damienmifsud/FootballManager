@@ -64,11 +64,7 @@ const signIn = (today, memberships = MEMBERSHIPS) => {
 };
 
 describe("GET /api/family", () => {
-  it("needs account login, and a signed-in person", async () => {
-    const off = await loadRoute({ authOn: false });
-    const res = await off.GET(fakeRequest());
-    expect(res.status).toBe(400);
-    expect(auth).not.toHaveBeenCalled();
+  it("needs a signed-in person", async () => {
     const on = await loadRoute();
     auth.mockResolvedValue(null);
     expect((await on.GET(fakeRequest())).status).toBe(401);

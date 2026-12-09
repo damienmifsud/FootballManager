@@ -7,8 +7,6 @@ import { askLogEntry, mergeAskLogs, ASK_LOG_MAX } from "@/lib/askLog";
 
 export const dynamic = "force-dynamic";
 
-const AUTH_ON = !!process.env.AUTH_SECRET;
-
 // The questions asked on the teams' Ask tabs, kept with who asked them
 // (lib/askLog.js).
 //
@@ -23,11 +21,10 @@ const AUTH_ON = !!process.env.AUTH_SECRET;
 //                    one: { teams: [{ slug, name }], questions: [...] }.
 
 // Who is asking, on which team, exactly as /api/ask resolves it: the page's
-// own team, in team-code mode too.
+// own team.
 async function resolveTeam(req) {
   const { resolveViewer } = await import("@/lib/viewer");
-  const v = await resolveViewer(req);
-  return v.mode === "code" ? { mode: "code", team: v.team } : v;
+  return resolveViewer(req);
 }
 
 export async function POST(req) {
@@ -42,7 +39,6 @@ export async function POST(req) {
 }
 
 export async function GET(req) {
-  if (!AUTH_ON) return NextResponse.json({ error: "The questions asked need account login (set AUTH_SECRET)." }, { status: 400 });
   const session = await auth();
   const email = session?.user?.email;
   if (!email) return NextResponse.json({ error: "unauthorized" }, { status: 401 });

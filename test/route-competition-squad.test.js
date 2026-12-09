@@ -6,20 +6,19 @@ import { SQUAD_OUT_OF_DATE } from "@/lib/dashboardData";
 // /api/competition-squad reads and writes ONLY data.competitionSquads: the coach's pick of who is in
 // each competition's squad (lib/competitions.js). GET is open to every member
 // and lists the team's competitions, each with its squad or null for everyone.
-// POST is the coach hat's alone in account mode (any code holder in legacy
-// mode), refused while a super admin is viewing as someone, and changes one
+// POST is the coach hat's alone, refused while a super admin is viewing as someone, and changes one
 // competition's squad at a time, on a freshly read document: either the
 // switches a coach flipped, put over the squad as stored, or (from a page
 // before switches, and the assistants) the whole squad, replacing it. The route sits on the REAL lib/viewer, lib/hats and
 // lib/competitions; AUTH_ON is module-load state, so each test re-imports it.
-const { auth, getData, setData, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+const { auth, getData, setData, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(),
-  teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(),
+  teamBySlug: vi.fn(),
   membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/store", async () => ({ getData, setData, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
 // The team's registry entry: its season plus two other competitions, one with
@@ -60,7 +59,6 @@ beforeEach(() => {
   // clearAllMocks keeps return values and implementations: reset what individual tests change.
   viewingAs.mockReturnValue(null);
   teamBySlug.mockImplementation((slug) => TEAM(slug));
-  teamFromCookieHeader.mockReturnValue(null);
 });
 afterEach(() => {
   if (savedSecret === undefined) delete process.env.AUTH_SECRET; else process.env.AUTH_SECRET = savedSecret;
@@ -225,25 +223,6 @@ describe("GET /api/competition-squad — account mode", () => {
     const { GET } = await loadRoute({ authOn: true });
     await GET(fakeRequest());
     expect(setData).not.toHaveBeenCalled();
-  });
-});
-
-describe("GET /api/competition-squad — legacy team-code mode", () => {
-  it("resolves the team from the site_auth cookie without a session", async () => {
-    teamFromCookieHeader.mockReturnValue(TEAM("a"));
-    getData.mockResolvedValue(DATA({ competitionSquads: { cwinter: ["p1"] } }));
-    const { GET } = await loadRoute({ authOn: false });
-    const res = await GET(fakeRequest({ headers: { cookie: "site_auth=code" } }));
-    expect(res.status).toBe(200);
-    expect(auth).not.toHaveBeenCalled();
-    expect(teamFromCookieHeader).toHaveBeenCalledWith("site_auth=code");
-    expect((await res.json()).competitions.map((c) => [c.id, c.playerIds])).toEqual([["cwinter", ["p1"]], ["cprem", null]]);
-  });
-
-  it("401s when the cookie matches no team", async () => {
-    const { GET } = await loadRoute({ authOn: false });
-    expect((await GET(fakeRequest())).status).toBe(401);
-    expect(getData).not.toHaveBeenCalled();
   });
 });
 
@@ -412,25 +391,6 @@ describe("POST /api/competition-squad — account mode", () => {
     setData.mockClear();
     res = await post(POST, pick(["p1"], "cwinter"), { cookies: { team_slug: "b" } });
     expect(res.status).toBe(400);
-    expect(setData).not.toHaveBeenCalled();
-  });
-});
-
-describe("POST /api/competition-squad — legacy team-code mode", () => {
-  it("lets any code holder save without a session", async () => {
-    teamFromCookieHeader.mockReturnValue(TEAM("a"));
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await post(POST, pick(["p1"]), { headers: { cookie: "site_auth=code" } });
-    expect(res.status).toBe(200);
-    expect(auth).not.toHaveBeenCalled();
-    expect(teamFromCookieHeader).toHaveBeenCalledWith("site_auth=code");
-    expect(setData.mock.calls[0][0]).toBe("a");
-    expect(setData.mock.calls[0][1].competitionSquads).toEqual({ cwinter: ["p1"] });
-  });
-
-  it("401s without a valid team-code cookie", async () => {
-    const { POST } = await loadRoute({ authOn: false });
-    expect((await post(POST, pick(["p1"]))).status).toBe(401);
     expect(setData).not.toHaveBeenCalled();
   });
 });
@@ -730,12 +690,4 @@ describe("POST /api/competition-squad — switches", () => {
     expectRestUntouched(saved, fresh);
   });
 
-  it("legacy team-code mode: any code holder's switches are put over the squad as stored", async () => {
-    teamFromCookieHeader.mockReturnValue(TEAM("a"));
-    getData.mockResolvedValue(DATA({ competitionSquads: { cwinter: ["p1"] } }));
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await post(POST, flip(on("p3")), { headers: { cookie: "site_auth=code" } });
-    expect(res.status).toBe(200);
-    expect(setData.mock.calls[0][1].competitionSquads).toEqual({ cwinter: ["p1", "p3"] });
-  });
 });

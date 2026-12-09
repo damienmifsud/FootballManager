@@ -156,31 +156,6 @@ describe("clientStorage: the page's own team", () => {
     global.fetch.mockImplementation(async () => json(false, 403, { error: "This page is for a team or role you can't use now. Reload the page." }));
     await expect(storage.get("k", true)).rejects.toMatchObject({ status: 403, message: "This page is for a team or role you can't use now. Reload the page." });
   });
-
-  it("who's responding is kept for the page's team, even once another tab has chosen another", () => {
-    pageView.setPageView({ team: "a", role: "parent" });
-    document.cookie = "team_slug=a; path=/";
-    window.identitySet({ kind: "parent", playerId: "p1" });
-    expect(document.cookie).toMatch(/whoami_a=/);
-    document.cookie = "team_slug=b; path=/"; // another tab opened team B
-    expect(window.identityGet()).toEqual({ kind: "parent", playerId: "p1" });
-    window.identitySet({ kind: "parent", playerId: "p2" });
-    expect(document.cookie).not.toMatch(/whoami_b=/);
-    pageView.setPageView(null); // a page with no team of its own: the cookie's, as before
-    expect(window.identityGet()).toBe(null);
-  });
-
-  it("a team the page names counts as its own, over a view still left by the page before it", () => {
-    const who = (playerId) => encodeURIComponent(JSON.stringify({ kind: "parent", playerId }));
-    pageView.setPageView({ team: "a", role: "parent" }); // the page being left, for team A
-    document.cookie = "team_slug=b; path=/";
-    document.cookie = `whoami_a=${who("pa")}; path=/`;
-    document.cookie = `whoami_b=${who("pb")}; path=/`;
-    expect(window.identityGet("b")).toEqual({ kind: "parent", playerId: "pb" });
-    window.identitySet({ kind: "parent", playerId: "pb2" }, "b");
-    expect(window.identityGet("b")).toEqual({ kind: "parent", playerId: "pb2" });
-    expect(window.identityGet()).toEqual({ kind: "parent", playerId: "pa" }); // A's, untouched
-  });
 });
 
 // lib/saveGuard.js: a save names the page that made it, says the number the

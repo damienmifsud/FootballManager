@@ -10,9 +10,8 @@ export const dynamic = "force-dynamic";
 
 // Narrow game-plan endpoint: writes ONE fixture's plan (lineup blocks, format
 // override, timer) and nothing else, so a mid-game autosave can never clobber
-// an RSVP or coach edit that landed moments earlier. Account mode restricts
-// writes to coaches/admins; legacy team-code mode trusts any code holder (the
-// original one-code-no-roles model — the planner UI itself is coach-gated).
+// an RSVP or coach edit that landed moments earlier. Only the coach hat may
+// write.
 //
 // The plan's first-block keeper also writes back to the fixture's in-goal duty
 // (fixture.gk) in the same merge, so the duty card and the plan always agree.
@@ -61,7 +60,7 @@ export async function POST(req) {
 
   const v = await resolveViewer(req, { write: true });
   if (v.error) return viewerError(v);
-  if (v.mode === "account" && v.hat.role !== "coach") {
+  if (v.hat.role !== "coach") {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
   const team = v.team;

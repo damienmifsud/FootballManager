@@ -2,26 +2,23 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { fakeRequest } from "./helpers/fakeRequest";
 import { COMP as MAJESTRI_COMP, PAGE as MAJESTRI_PAGE } from "./helpers/majestriPage";
 
-// /api/sync has three auth lanes: a cron/pinger secret (syncs every team), a
+// /api/sync has two auth lanes: a cron/pinger secret (syncs every team), and a
 // signed-in account (syncs only their team: the throttled ?ifStale=1
-// sync-on-visit is open to any hat, a manual sync needs the WORN coach hat),
-// and — in legacy team-code mode — anyone holding the code (drives the
-// sync-on-visit and the /league Sync button). The Squadi fetch/apply is
-// mocked so no network is touched. AUTH_ON is read at module load, so each
-// test re-imports the route with the right env. lib/viewer is the real
+// sync-on-visit is open to any hat, a manual sync needs the WORN coach hat). The Squadi fetch/apply is
+// mocked so no network is touched. lib/viewer is the real
 // module — only its dependencies are mocked.
 const m = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(), getMeta: vi.fn(), setMeta: vi.fn(),
   takeLock: vi.fn(async () => true), dropLock: vi.fn(async () => {}),
   fetchSquadi: vi.fn(), applySync: vi.fn(), getTeams: vi.fn(), teamBySlug: vi.fn(),
-  teamFromCookieHeader: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
+  membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth: m.auth }));
 vi.mock("@/lib/store", async () => ({ getData: m.getData, setData: m.setData, getMeta: m.getMeta, setMeta: m.setMeta, takeLock: m.takeLock, dropLock: m.dropLock, updateData: (await import("./storeStandIn.js")).updateVia(m.getData, m.setData) }));
 vi.mock("@/lib/squadiSync", () => ({ fetchSquadi: m.fetchSquadi, applySync: m.applySync }));
 // The route reads a team's draws (its season's one or two feeds, and its other
 // competitions) through lib/competitions.js, which is the real, pure module.
-vi.mock("@/lib/teams", () => ({ getTeams: m.getTeams, teamBySlug: m.teamBySlug, teamFromCookieHeader: m.teamFromCookieHeader }));
+vi.mock("@/lib/teams", () => ({ getTeams: m.getTeams, teamBySlug: m.teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail: m.membershipsForEmail, viewingAs: m.viewingAs }));
 
 const TEAM = { slug: "a", name: "Team A", squadi: { competitionId: "1", divisionId: "2", teamId: 3 } };
@@ -158,24 +155,6 @@ describe("account mode — signed-in lane", () => {
     const res = await GET(fakeRequest({ url: "https://x.test/api/sync" }));
     expect(res.status).toBe(409);
     expect(m.fetchSquadi).not.toHaveBeenCalled();
-  });
-});
-
-describe("legacy team-code mode", () => {
-  it("lets a code holder sync their own team", async () => {
-    m.teamFromCookieHeader.mockReturnValue(TEAM);
-    const { GET } = await loadRoute({ authOn: false });
-    const res = await GET(fakeRequest({ url: "https://x.test/api/sync?ifStale=1", headers: { cookie: "site_auth=team-code" } }));
-    expect(res.status).toBe(200);
-    expect((await res.json())).toMatchObject({ ok: true, team: "a" });
-    expect(m.auth).not.toHaveBeenCalled();
-  });
-
-  it("401s without a valid team-code cookie", async () => {
-    m.teamFromCookieHeader.mockReturnValue(null);
-    const { GET } = await loadRoute({ authOn: false });
-    const res = await GET(fakeRequest({ url: "https://x.test/api/sync" }));
-    expect(res.status).toBe(401);
   });
 });
 

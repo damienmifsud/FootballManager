@@ -6,15 +6,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // real one (and lib/viewer, lib/hats); the store, the team registry and the
 // directory are stand-ins. /api/me is replaced by an echo, to see exactly the
 // request a route is handed. Every name, address and code is made up.
-const { nextAuthAuth, getData, setData, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
-  nextAuthAuth: vi.fn(), getData: vi.fn(), setData: vi.fn(), teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(),
+const { nextAuthAuth, getData, setData, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+  nextAuthAuth: vi.fn(), getData: vi.fn(), setData: vi.fn(), teamBySlug: vi.fn(),
   membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("next-auth", () => ({ default: () => ({ handlers: {}, auth: nextAuthAuth, signIn: vi.fn(), signOut: vi.fn() }) }));
 vi.mock("next-auth/providers/resend", () => ({ default: vi.fn() }));
 vi.mock("@auth/upstash-redis-adapter", () => ({ UpstashRedisAdapter: vi.fn() }));
 vi.mock("@/lib/store", async () => ({ getData, setData, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 vi.mock("@/app/api/me/route", () => ({
   GET: async (req) => Response.json({
@@ -127,7 +127,6 @@ describe("the site's own rules decide, as for a browser", () => {
   });
 
   it("a team code can't be passed through: a call for nobody is refused", async () => {
-    teamFromCookieHeader.mockImplementation(async () => ({ slug: "a", name: "Team A" }));
     const { callRoute, runAsCaller } = await load();
     const r = await runAsCaller({ email: null }, () => callRoute("rsvp", { ...reply("p2"), as: undefined, code: "right-code" }));
     expect(r.status).toBe(401);

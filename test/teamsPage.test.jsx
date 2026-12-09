@@ -153,9 +153,4 @@ describe("app/teams/page", () => {
     expect(membershipsForEmail).not.toHaveBeenCalled();
   });
 
-  it("team-code mode has no accounts: straight back to the team hub", async () => {
-    const Page = await loadPage({ authOn: false });
-    expect(await Page()).toEqual({ redirectedTo: "/" });
-    expect(auth).not.toHaveBeenCalled();
-  });
 });

@@ -1050,7 +1050,7 @@ describe("the live game", () => {
       expect(screen.queryByLabelText(/^Score:/)).toBeNull();
     });
 
-    it("team-code mode: the coach's notes are never shown and the live-score switch is honoured", () => {
+    it("with no viewer named: the coach's notes are never shown and the live-score switch is honoured", () => {
       const withLog = planned({ timer: { running: false, elapsed: 600, anchorTs: null }, score: { us: 1, them: 0 },
         matchLog: [{ id: "g1", t: 4, kind: "goal", side: "us", text: "" }, { id: "n1", t: 5, kind: "note", side: "", text: "Sam is struggling" }] });
       parent(withLog);

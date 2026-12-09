@@ -6,18 +6,13 @@ import { hasFamilyOnSeveralTeams } from "@/lib/familyWeek";
 // Always per request: who is signed in, and what they are on, decides the page.
 export const dynamic = "force-dynamic";
 
-const AUTH_ON = !!process.env.AUTH_SECRET;
-
 // My teams: the teams the signed-in person is on themselves, and for the
 // people who run the club, the way into club admin. A family on two or more
 // teams also gets them together on this page (the next two weeks, with
 // replies), and chooses between that and one team at a time. Reached from the
 // Viewing-as sheet's Switch team, and from the home page when there is more
-// than one team to choose from. Roles are identities (emails), so the page
-// only exists in account mode.
+// than one team to choose from.
 export default async function TeamsPage() {
-  if (!AUTH_ON) return redirect("/");
-
   const { auth } = await import("@/auth");
   const { membershipsForEmail, isAdminEmail, isClubAdminEmail } = await import("@/lib/directory");
   const session = await auth();

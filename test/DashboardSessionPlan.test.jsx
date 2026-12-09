@@ -6,6 +6,7 @@ import path from "path";
 import App from "@/components/Dashboard";
 import { isoLocal } from "@/lib/dashboardData";
 import { indexEntryOf, addDaysISO } from "@/lib/sessionPlan";
+import { withCoach, signInAsCoach } from "./helpers/coachFetch";
 
 // The Session plan card on a training in the real dashboard: who sees it, and
 // that it opens the plan. The card's own states are in SessionPlan.test.jsx.
@@ -50,7 +51,7 @@ let storage;
 beforeEach(() => {
   storage = { get: vi.fn(), set: vi.fn().mockResolvedValue({ ok: true }) };
   window.storage = storage;
-  vi.stubGlobal("fetch", vi.fn());
+  vi.stubGlobal("fetch", withCoach(vi.fn()));
   stubFetch();
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete window.storage; });
@@ -58,8 +59,8 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete window.storage; });
 const waitForLoaded = () => screen.findByRole("button", { name: "Viewing as" });
 const load = (data) => { storage.get.mockResolvedValue({ value: JSON.stringify(data) }); render(<App />); return waitForLoaded(); };
 const asCoach = async (data) => {
-  fireEvent.click(await load(data));
-  fireEvent.click(await screen.findByText("Coach mode"));
+  await load(data);
+  signInAsCoach();
   await waitFor(() => expect(screen.getByRole("button", { name: "Viewing as" }).textContent).toBe("Coach"));
 };
 const openTraining = async (title = "Training", label = "Who's training?") => {

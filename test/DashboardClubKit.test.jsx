@@ -4,6 +4,7 @@ import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testi
 import App from "@/components/Dashboard";
 import { isoLocal } from "@/lib/dashboardData";
 import { OUR_CREST } from "@/lib/clubs";
+import { withCoach, signInAsCoach } from "./helpers/coachFetch";
 
 // A team's club and the colours of its two kits, on the team hub: the crest
 // the team shows as its own follows its club (lib/clubs.js ourCrest), a game's
@@ -25,9 +26,9 @@ beforeEach(() => {
   storage = { get: vi.fn(), set: vi.fn().mockResolvedValue({ ok: true }) };
   window.storage = storage;
   settings = (body) => Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true, team: body }) });
-  vi.stubGlobal("fetch", vi.fn((url, init) => (String(url).includes("/api/team-settings")
+  vi.stubGlobal("fetch", withCoach(vi.fn((url, init) => (String(url).includes("/api/team-settings")
     ? settings(init?.body ? JSON.parse(init.body) : {})
-    : Promise.resolve({ ok: false, json: async () => ({}) }))));
+    : Promise.resolve({ ok: false, json: async () => ({}) })))));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete window.storage; });
 
@@ -35,8 +36,8 @@ const waitForLoaded = () => screen.findByRole("button", { name: "Viewing as" });
 const load = async (data) => { storage.get.mockResolvedValue({ value: JSON.stringify(data) }); render(<App />); await waitForLoaded(); };
 const openChip = async () => { fireEvent.click(await waitForLoaded()); return screen.findByText("Viewing as", { selector: ".hs-title" }); };
 const toSettings = async () => {
-  await openChip();
-  fireEvent.click(await screen.findByText("Coach mode"));
+  await waitForLoaded();
+  signInAsCoach();
   await waitFor(() => expect(screen.getByRole("button", { name: "Viewing as" }).textContent).toBe("Coach"));
   await openChip();
   fireEvent.click(await screen.findByText("Team settings"));

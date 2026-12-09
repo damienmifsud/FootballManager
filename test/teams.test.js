@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { getTeams, teamByPassword, teamByCalendarKey, teamBySlug, teamFromCookieHeader, clearTeamsCache, squadiFeeds } from "@/lib/teams";
+import { getTeams, teamByCalendarKey, teamBySlug, clearTeamsCache, squadiFeeds } from "@/lib/teams";
 
 // The registry merges env-defined teams (TEAMS / legacy single-team vars)
 // with wizard-created teams from the store; results are briefly cached, so
@@ -29,17 +29,25 @@ describe("getTeams — env TEAMS mode", () => {
     process.env.TEAMS = JSON.stringify([TEAM_A, TEAM_B]);
     const teams = await getTeams();
     expect(teams).toHaveLength(2);
-    expect(teams[0]).toMatchObject({ slug: "a", password: "code-a" });
+    expect(teams[0]).toMatchObject({ slug: "a", calendarKey: "key-a" });
   });
 
-  it("drops entries missing a slug or password", async () => {
-    process.env.TEAMS = JSON.stringify([TEAM_A, { name: "no slug", password: "x" }, { slug: "y" }]);
+  // Everyone signs in with their own email. A team code an older entry still
+  // carries is not read, so no part of the site can hand it out or match it.
+  it("leaves out the team code an older entry carries, env or stored", async () => {
+    process.env.TEAMS = JSON.stringify([TEAM_A]);
+    getStoredTeams.mockResolvedValue([TEAM_B]);
     const teams = await getTeams();
-    expect(teams).toHaveLength(1);
-    expect(teams[0].slug).toBe("a");
+    expect(teams.map((t) => t.slug).sort()).toEqual(["a", "b"]);
+    for (const t of teams) expect("password" in t).toBe(false);
   });
 
-  it("falls back to legacy mode and logs when TEAMS is invalid JSON", async () => {
+  it("drops entries missing a slug; a team needs no code", async () => {
+    process.env.TEAMS = JSON.stringify([TEAM_A, { name: "no slug", password: "x" }, null, { slug: "y" }]);
+    expect((await getTeams()).map((t) => t.slug)).toEqual(["a", "y"]);
+  });
+
+  it("falls back to the original single team and logs when TEAMS is invalid JSON", async () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     process.env.TEAMS = "{not json";
     process.env.SITE_PASSWORD = "legacy-code";
@@ -49,22 +57,31 @@ describe("getTeams — env TEAMS mode", () => {
     expect(teams[0].slug).toBe("default");
   });
 
-  it("falls through to legacy mode when TEAMS is an empty array", async () => {
+  it("falls through to the original single team when TEAMS is an empty array", async () => {
     process.env.TEAMS = "[]";
     process.env.SITE_PASSWORD = "legacy-code";
     expect((await getTeams())[0].slug).toBe("default");
   });
 });
 
-describe("getTeams — legacy single-team mode", () => {
-  it("builds a default team from SITE_PASSWORD with squadi defaults", async () => {
+describe("getTeams — the original single team", () => {
+  it("builds a default team with squadi defaults, and without the code it once had", async () => {
     process.env.SITE_PASSWORD = "legacy-code";
     process.env.CALENDAR_KEY = "legacy-key";
     const [t] = await getTeams();
-    expect(t).toMatchObject({
-      slug: "default", name: "Team", password: "legacy-code", calendarKey: "legacy-key", legacy: true,
+    expect(t).toEqual({
+      slug: "default", name: "Team", calendarKey: "legacy-key", legacy: true,
       squadi: { competitionId: "1439", divisionId: "10661", teamId: 110013 }
     });
+  });
+
+  it("is there for a site that names it by its calendar key alone, or by the old code alone", async () => {
+    process.env.CALENDAR_KEY = "legacy-key";
+    expect((await getTeams()).map((t) => t.slug)).toEqual(["default"]);
+    delete process.env.CALENDAR_KEY;
+    clearTeamsCache();
+    process.env.SITE_PASSWORD = "legacy-code";
+    expect((await getTeams()).map((t) => t.slug)).toEqual(["default"]);
   });
 
   it("honours overridden squadi env vars", async () => {
@@ -94,12 +111,12 @@ describe("getTeams — wizard-created (stored) teams", () => {
     getStoredTeams.mockResolvedValue([{ ...TEAM_A, name: "Team A (edited)", password: "new-code" }]);
     const teams = await getTeams();
     expect(teams).toHaveLength(1);
-    expect(teams[0]).toMatchObject({ name: "Team A (edited)", password: "new-code", stored: true });
+    expect(teams[0]).toMatchObject({ name: "Team A (edited)", stored: true });
   });
 
   it("filters malformed stored entries and tolerates a store error", async () => {
     process.env.TEAMS = JSON.stringify([TEAM_A]);
-    getStoredTeams.mockResolvedValue([{ name: "no slug/password" }, null]);
+    getStoredTeams.mockResolvedValue([{ name: "no slug" }, null]);
     expect(await getTeams()).toHaveLength(1);
 
     clearTeamsCache();
@@ -126,16 +143,6 @@ describe("getTeams — wizard-created (stored) teams", () => {
 describe("team lookups", () => {
   beforeEach(() => { process.env.TEAMS = JSON.stringify([TEAM_A, TEAM_B]); });
 
-  it("teamByPassword resolves the team selector (incl. stored teams)", async () => {
-    expect((await teamByPassword("code-b"))?.slug).toBe("b");
-    expect(await teamByPassword("nope")).toBeNull();
-    expect(await teamByPassword("")).toBeNull();
-
-    clearTeamsCache();
-    getStoredTeams.mockResolvedValue([{ slug: "c", name: "C", password: "code-c" }]);
-    expect((await teamByPassword("code-c"))?.slug).toBe("c");
-  });
-
   it("teamByCalendarKey only matches a non-empty key", async () => {
     expect((await teamByCalendarKey("key-a"))?.slug).toBe("a");
     expect(await teamByCalendarKey("")).toBeNull();
@@ -151,29 +158,6 @@ describe("team lookups", () => {
     expect((await teamBySlug("a"))?.name).toBe("Team A");
     expect(await teamBySlug("missing")).toBeNull();
     expect(await teamBySlug("")).toBeNull();
-  });
-});
-
-describe("teamFromCookieHeader", () => {
-  beforeEach(() => { process.env.TEAMS = JSON.stringify([TEAM_A, TEAM_B]); });
-
-  it("resolves the team from the site_auth cookie value", async () => {
-    expect((await teamFromCookieHeader("site_auth=code-a"))?.slug).toBe("a");
-  });
-
-  it("picks site_auth out of a multi-cookie header", async () => {
-    expect((await teamFromCookieHeader("team_slug=a; site_auth=code-b; other=1"))?.slug).toBe("b");
-  });
-
-  it("URL-decodes the cookie value before matching", async () => {
-    process.env.TEAMS = JSON.stringify([{ slug: "x", name: "X", password: "co de+a", calendarKey: "" }]);
-    expect((await teamFromCookieHeader("site_auth=co%20de%2Ba"))?.slug).toBe("x");
-  });
-
-  it("returns null when there is no cookie or no site_auth", async () => {
-    expect(await teamFromCookieHeader("")).toBeNull();
-    expect(await teamFromCookieHeader(null)).toBeNull();
-    expect(await teamFromCookieHeader("other=1")).toBeNull();
   });
 });
 

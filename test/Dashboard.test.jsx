@@ -5,6 +5,7 @@ import App from "@/components/Dashboard";
 import { isoLocal, fmtDate } from "@/lib/dashboardData";
 import { teamRules, sanitizeRules, applyRuleChanges, DEFAULT_RULES, sanitizeMatchFormat, formationFits } from "@/lib/teamSetup";
 import { signOut } from "next-auth/react";
+import { withCoach, signInAs, signInAsCoach, parentOf } from "./helpers/coachFetch";
 
 // The Viewing-as sheet's Sign out calls Auth.js's signOut; under test it just records the call.
 vi.mock("next-auth/react", () => ({ signOut: vi.fn().mockResolvedValue(undefined) }));
@@ -19,7 +20,7 @@ vi.hoisted(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new 
 afterAll(() => { vi.useRealTimers(); });
 
 // Component-level tests for the Dashboard App: data loading via window.storage,
-// the sample-data fallback, tab navigation, and the coach-mode PIN gate. These
+// the sample-data fallback, tab navigation, and who gets coach mode. These
 // render the real component in jsdom, so they exercise the wiring the pure-helper
 // unit tests can't.
 
@@ -43,7 +44,7 @@ beforeEach(() => {
   storage = { get: vi.fn(), set: vi.fn().mockResolvedValue({ ok: true }) };
   window.storage = storage;
   // AddToCalendarCard / AskTab fetch endpoints that don't exist under test.
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) }));
+  vi.stubGlobal("fetch", withCoach(vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) })));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete window.storage; });
 
@@ -55,10 +56,11 @@ const expectChip = (label) => waitFor(() => expect(chip().textContent).toBe(labe
 // Tap the chip; resolves once the Viewing-as sheet is up.
 const openChip = async () => { fireEvent.click(await waitForLoaded()); return screen.findByText("Viewing as", { selector: ".hs-title" }); };
 const closeSheet = () => fireEvent.click(document.querySelector(".ov"));
-// Legacy (team-code) mode: coach mode is entered from the Viewing-as sheet.
+// A signed-in coach (test/helpers/coachFetch.js): the chip says so once
+// /api/me has answered.
 const enterCoachMode = async () => {
-  await openChip();
-  fireEvent.click(await screen.findByText("Coach mode"));
+  await waitForLoaded();
+  signInAsCoach();
   await expectChip("Coach");
 };
 // Settings is a pushed sub-screen, reached only from the sheet (coach only).
@@ -144,40 +146,33 @@ describe("App — tab navigation", () => {
   });
 });
 
-describe("App — coach-mode PIN gate", () => {
-  it("enters coach mode from the sheet when no PIN is set; the sheet then offers Team settings and Leave coach mode", async () => {
+describe("App — coach mode comes from the sign-in alone", () => {
+  it("a signed-in coach gets the chip and Team settings; there is no coach mode to switch on or leave", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team: { name: "Test FC", division: "Div 1", ageGroup: "U8", coachPin: "1234" } })) });
+    render(<App />);
+    await enterCoachMode();
+    await openChip();
+    expect(screen.getByText("Team settings")).toBeTruthy();
+    expect(screen.queryByText("Coach mode")).toBeNull();
+    expect(screen.queryByText("Leave coach mode")).toBeNull();
+    expect(screen.queryByText("Sign in to respond")).toBeNull();
+    // A PIN an older team still holds is asked of nobody.
+    expect(screen.queryByText("Coach PIN")).toBeNull();
+  });
+
+  it("when /api/me can't be read nobody is a coach: no coach mode, no way to say who is replying, and Sign out still works", async () => {
+    fetch.mockImplementation((url) => (String(url).includes("/api/me") ? Promise.reject(new Error("down")) : Promise.resolve({ ok: false, json: async () => ({}) })));
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team: { name: "Test FC", division: "Div 1", ageGroup: "U8", coachPin: "" } })) });
     render(<App />);
     await expectChip("Parent");
     await openChip();
-    // The sheet's rows wait for /api/me's answer.
-    await screen.findByText("Sign in to respond");
-    expect(screen.getByText("Coach mode, and who replies from this device.")).toBeTruthy();
-    expect(screen.queryByText("Team settings")).toBeNull(); // coach-only row hidden in the parent view
-    expect(document.querySelectorAll(".hs-label").length).toBe(0); // no "This team" / "You" sections without their rows
-    expect(screen.getByText("Sign in to respond")).toBeTruthy();
-    fireEvent.click(screen.getByText("Coach mode"));
-    // Now in coach mode: the chip reads Coach and the sheet has closed.
-    await expectChip("Coach");
-    expect(document.querySelector(".ov")).toBeNull();
-    await openChip();
-    expect(screen.getByText("Team settings")).toBeTruthy();
-    expect(screen.getByText("Leave coach mode")).toBeTruthy();
+    expect(screen.queryByText("Coach mode")).toBeNull();
     expect(screen.queryByText("Sign in to respond")).toBeNull();
-    fireEvent.click(screen.getByText("Leave coach mode"));
-    await expectChip("Parent");
-  });
-
-  it("does NOT enter coach mode when a PIN is set: Coach mode opens the PIN sheet and a wrong PIN is refused", async () => {
-    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ team: { name: "Test FC", division: "Div 1", ageGroup: "U8", coachPin: "1234" } })) });
-    render(<App />);
-    await openChip();
-    fireEvent.click(await screen.findByText("Coach mode"));
-    expect(await screen.findByText("Coach PIN")).toBeTruthy();
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "0000" } });
-    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
-    expect(await screen.findByText("Incorrect PIN.")).toBeTruthy();
-    expect(chip().textContent).toBe("Parent");
+    expect(screen.queryByText("Team settings")).toBeNull();
+    expect(document.querySelector(".disc")).toBeNull(); // no hat rows without an account
+    expect(document.querySelectorAll(".hs-label").length).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: /Sign out/ }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/logout", { method: "POST" }));
   });
 });
 
@@ -457,34 +452,6 @@ describe("App — account-mode roles (/api/me)", () => {
     clearCookies();
   });
 
-  it("legacy mode (no account): the sheet offers Coach mode, 'Sign in to respond' and Sign out; no hats, no selects", async () => {
-    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
-    render(<App />);
-    await expectChip("Parent");
-    await openChip();
-    const signin = await screen.findByText("Sign in to respond");
-    expect(signin.closest(".hs-row")).toBeTruthy();
-    expect(screen.getByText("Coach mode")).toBeTruthy();
-    expect(document.querySelector(".disc")).toBeNull(); // no hat rows without an account
-    expect(document.querySelector(".whoami")).toBeNull();
-    expect(screen.queryByRole("combobox")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Sign out/ }));
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/logout", { method: "POST" }));
-    expect(document.querySelector(".head").textContent).not.toContain("Club admin");
-  });
-
-  it("legacy mode: 'Sign in to respond' opens the who's-responding sheet, and the row then names the child", async () => {
-    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
-    render(<App />);
-    await openChip();
-    fireEvent.click(await screen.findByText("Sign in to respond"));
-    expect(await screen.findByText("Who's responding?")).toBeTruthy();
-    fireEvent.click(screen.getByText("Sam Smith"));
-    await waitFor(() => expect(document.querySelector(".ov")).toBeNull());
-    await openChip();
-    expect(screen.getByText("Responding as Sam Smith")).toBeTruthy();
-  });
-
   it("a coach-parent wearing the parent hat gets the parent experience: no coach mode, In/Out for both of their kids only", async () => {
     meFetch(account({ email: "both@a.com", role: "parent", hats: [coachHat, parentHat(["p1", "p2"], ["Sam Smith", "Alex Smith"])], canSwitch: true }));
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData({ players: threeKids })) });
@@ -583,7 +550,7 @@ describe("App — account-mode roles (/api/me)", () => {
     expect(screen.queryByText(/Read only while viewing as/)).toBeNull();
   });
 
-  it("hides the Coach PIN field and the PIN advice in Settings in account mode", async () => {
+  it("has no Coach PIN field or PIN advice in Settings", async () => {
     meFetch(account({ email: "coach@a.com" }));
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
@@ -1032,6 +999,7 @@ describe("Match day card (D2)", () => {
       storage.get.mockResolvedValue({ value: JSON.stringify(doc), ...(team ? { team } : {}) });
       const { container } = render(<App />);
       await waitForLoaded();
+      signInAs(parentOf([], [])); // a parent: only a signed-in one follows the game
       fireEvent.click(screen.getByText("Results"));
       fireEvent.click(container.querySelector(".mrow"));
       fireEvent.click(await screen.findByText("Live lineup"));
@@ -1126,6 +1094,7 @@ describe("Match day card (D2)", () => {
       serve(doc, { us: 2, them: 1 });
       const { container } = render(<App />);
       await waitForLoaded();
+      signInAs(parentOf([], []));
       fireEvent.click(screen.getByText("Results"));
       fireEvent.click(container.querySelector(".mrow"));
       expect(dataCalls()).toBe(0); // nothing while the live lineup is closed
@@ -2841,18 +2810,13 @@ describe("S1 shell — header, nav, back stack, toast", () => {
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });
 
-  it("Team settings from the sheet pushes Settings titled with the team name; leaving coach mode drops it", async () => {
+  it("Team settings from the sheet pushes Settings titled with the team name", async () => {
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
     await enterCoachMode();
     await openSettings();
     expect(headerTitle()).toBe("Team settings");
     expect(headerKicker()).toBe("Test FC");
-    await openChip();
-    fireEvent.click(screen.getByText("Leave coach mode"));
-    await expectChip("Parent");
-    expect(headerTitle()).toBe("Test FC");
-    expect(screen.queryByText("Team details")).toBeNull();
   });
 
   it("the nav slides away while the Ask input has focus and returns on blur", async () => {
@@ -3031,7 +2995,7 @@ describe("S2 Home — Direction C cards", () => {
   it("a coach sees the counts pills and Who's in ›; the week row carries the tally", async () => {
     await load(makeData({ players: kids, fixtures: [game({ dateISO: daysFromNow(5), availability: { p1: { status: "in" }, p2: { status: "out" } } })] }));
     await enterCoachMode();
-    expect(screen.getByText("1 in")).toBeTruthy();
+    expect(await screen.findByText("1 in")).toBeTruthy();
     expect(screen.getByText("1 out")).toBeTruthy();
     expect(screen.getByText("1 no reply")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Reply" })).toBeNull();
@@ -3367,14 +3331,6 @@ describe("S3 Results + Match detail", () => {
     expect(screen.getByText("Milo Park").closest(".av-row").querySelector(".st-pill").textContent).toBe("Sick");
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await waitFor(() => expect(headerTitle()).toBe("Round 7"));
-  });
-
-  it("a legacy guest gets 'Sign in to respond' on Match detail, which opens the who's-responding sheet", async () => {
-    await load(makeData({ players: kids, fixtures: [game()] }));
-    toResults();
-    fireEvent.click(rows()[0]);
-    fireEvent.click(await screen.findByText("Sign in to respond"));
-    expect(await screen.findByText("Who's responding?")).toBeTruthy();
   });
 
   it("coach: Edit opens the fixture editor; Delete fixture removes it and pops back to Results", async () => {
@@ -3745,6 +3701,13 @@ describe("S5 Squad + Player — Direction C", () => {
   });
 
   it("empty squad: 'No players yet.' and, for the coach, the Add player / Import player list footer that opens the editor and the import sheet", async () => {
+    // Parents get no footer.
+    await load(makeData({ team: team(), players: kids }));
+    nav("Squad");
+    await screen.findByText("Players", { selector: ".label" });
+    expect(document.querySelector(".pr-foot")).toBeNull();
+    expect(screen.queryByText("Add player")).toBeNull();
+    cleanup();
     await load(makeData({ team: team(), players: [] }));
     await enterCoachMode();
     nav("Squad");
@@ -3757,13 +3720,6 @@ describe("S5 Squad + Player — Direction C", () => {
     fireEvent.click(within(foot).getByText("Import player list"));
     expect(await screen.findByText("Import player list", { selector: ".sheet h2" })).toBeTruthy();
     closeSheet();
-    // Parents get no footer.
-    cleanup();
-    await load(makeData({ team: team(), players: kids }));
-    nav("Squad");
-    await screen.findByText("Players", { selector: ".label" });
-    expect(document.querySelector(".pr-foot")).toBeNull();
-    expect(screen.queryByText("Add player")).toBeNull();
   });
 
   it("coach: a reply pill on every row and the '{Weekday} replies' meta; tapping the pill opens the reply sheet without leaving Squad, and In lands on the pill", async () => {
@@ -4163,7 +4119,7 @@ describe("Players' last names and the import sheet", () => {
     expect(document.querySelector(".ph-name").textContent).toBe("Ana van Dyk");
   });
 
-  it("and so does a team-code device outside coach mode, and a view-only account", async () => {
+  it("and so does a page before its sign-in is known, and a view-only account", async () => {
     await load(makeData({ team: team(), players: kids }));
     await expectChip("Parent");
     await openSquad();
@@ -4478,24 +4434,6 @@ describe("S6 Availability — Direction C", () => {
     expect(screen.queryByText("Sign in to respond")).toBeNull();
   });
 
-  it("a legacy guest gets 'Sign in to respond' instead of a footnote; once signed in as a family the child's row becomes theirs", async () => {
-    await load(makeData({ players: kids, fixtures: [game()] }));
-    await openWhosIn();
-    expect(document.querySelector(".wi-foot")).toBeNull();
-    expect(document.querySelectorAll(".st-pill")).toHaveLength(3);
-    const signin = screen.getByText("Sign in to respond");
-    expect(signin.className).toBe("btn");
-    fireEvent.click(signin);
-    expect(await screen.findByText("Who's responding?")).toBeTruthy();
-    fireEvent.click(within(document.querySelector(".sheet")).getByText("Sam Smith"));
-    await waitFor(() => expect(document.querySelector(".sheet")).toBeNull());
-    expect(rowOf("Sam Smith").className).toBe("av-row mine");
-    expect(within(rowOf("Sam Smith")).getByRole("button", { name: "Reply" })).toBeTruthy();
-    expect(document.querySelectorAll(".st-pill")).toHaveLength(2);
-    expect(screen.queryByText("Sign in to respond")).toBeNull();
-    expect(screen.getByText("You can reply for Sam. Coaches can reply for anyone.")).toBeTruthy();
-  });
-
   it("the Game / Training control appears when a training occurrence pairs with the game; switching swaps the kicker, tiles and list, and a training reply POSTs kind session with the occurrence", async () => {
     meFetch(hatOf("parent", ["p1"], ["Sam Smith"]));
     await load(makeData({
@@ -4608,15 +4546,6 @@ describe("S6 Availability — Direction C", () => {
     // The training pairs with the next game, Game tab first.
     expect(segTabs().map((b) => b.textContent)).toEqual([`${wd(gameISO)} · Game`, `${wd(trainISO)} · Training`]);
     expect(segTabs().map((b) => b.className)).toEqual(["", "on"]);
-  });
-
-  it("a legacy guest gets 'Sign in to respond' on the session sheet", async () => {
-    await load(makeData({ players: kids, fixtures: [game()], sessions: [training()] }));
-    fireEvent.click((await screen.findAllByText("Training", { selector: ".wk-title" }))[0].closest(".wk-row"));
-    const card = (await screen.findByText("Who's training?", { selector: ".label" })).closest(".card");
-    expect(card.querySelector(".replyrows")).toBeNull();
-    fireEvent.click(within(card).getByText("Sign in to respond"));
-    expect(await screen.findByText("Who's responding?")).toBeTruthy();
   });
 
   it("a past training occurrence and its past game are read-only: pills only, no nudge, the 'has passed' footnote", async () => {
@@ -5167,7 +5096,7 @@ describe("S9 Ask — Direction C", () => {
     await toAsk();
     expect(screen.getByText("Ask about fixtures, training, duties or the team's documents.").className).toBe("ask-intro-title");
     const sub = document.querySelector(".ask-intro-sub");
-    expect(sub.textContent).toBe("It answers from our documents and schedule. It won't make up rules.The club can see the questions asked here.No documents loaded yet. Add club and Football Queensland PDFs in Team settings.");
+    expect(sub.textContent).toBe("It answers from our documents and schedule. It won't make up rules.The club can see the questions asked here and who asked them.No documents loaded yet. Add club and Football Queensland PDFs in Team settings.");
     expect(document.querySelector(".ask-intro .lc-ic svg")).toBeTruthy();
     expect(Array.from(document.querySelectorAll(".ask-chip")).map((b) => b.textContent)).toEqual([
       "When and where is our next game?",
@@ -5177,19 +5106,19 @@ describe("S9 Ask — Direction C", () => {
     ]);
   });
 
-  it("the documents line counts loaded documents for the coach and is absent for a parent", async () => {
+  it("the documents line counts loaded documents for the coach", async () => {
     await load(makeData({ fixtures, knowledge: [{ name: "a.pdf", text: "x" }, { name: "b.pdf", text: "y" }] }));
     await enterCoachMode();
     await toAsk();
     expect(document.querySelector(".ask-intro-sub").textContent).toMatch(/2 documents loaded\.$/);
-    fireEvent.click(await openChip().then(() => screen.getByText("Leave coach mode")));
-    await expectChip("Parent");
-    await openChip();
-    fireEvent.click(screen.getByText("Sign in to respond"));
-    fireEvent.click(await screen.findByText("Sam Smith"));
-    await waitFor(() => expect(document.querySelector(".ov")).toBeNull());
+  });
+
+  it("the documents line is absent for a parent", async () => {
+    await load(makeData({ fixtures, knowledge: [{ name: "a.pdf", text: "x" }, { name: "b.pdf", text: "y" }] }));
+    signInAs(parentOf(["p1"], ["Sam Smith"]));
+    await expectChip("Parent of Sam");
     await toAsk();
-    expect(document.querySelector(".ask-intro-sub").textContent).toBe("It answers from our documents and schedule. It won't make up rules.The club can see the questions asked here.");
+    expect(document.querySelector(".ask-intro-sub").textContent).toBe("It answers from our documents and schedule. It won't make up rules.The club can see the questions asked here and who asked them.");
   });
 
   it("a chip tap shows the user bubble, then the typing bubble, then the canned answer with its source — no API call", async () => {
@@ -6011,7 +5940,7 @@ describe("Bulk import of training and games", () => {
     expect(screen.queryByText("Import games")).toBeNull();
     expect(screen.queryByText("Import results")).toBeNull();
     await enterCoachMode();
-    expect(screen.getByText("Import games")).toBeTruthy();
+    expect(await screen.findByText("Import games")).toBeTruthy();
     expect(screen.getByText("Import results")).toBeTruthy();
     nav("Calendar");
     expect(await screen.findByText("Import training")).toBeTruthy();

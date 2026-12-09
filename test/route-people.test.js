@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 // GET /api/people: the people page's data. Super admin only, by the REAL
-// session; account mode only. The directory itself is tested with
+// session. The directory itself is tested with
 // lib/directory.js: here it is the gate and the shape that matter.
 const { auth, isAdminEmail, clubPeople } = vi.hoisted(() => ({ auth: vi.fn(), isAdminEmail: vi.fn(), clubPeople: vi.fn() }));
 vi.mock("@/auth", () => ({ auth }));
@@ -27,15 +27,6 @@ async function loadRoute({ authOn = true } = {}) {
 }
 
 describe("GET /api/people — who may ask", () => {
-  it("is refused in team-code mode, where there are no logins to list", async () => {
-    const { GET } = await loadRoute({ authOn: false });
-    const res = await GET();
-    expect(res.status).toBe(400);
-    expect((await res.json()).error).toMatch(/account login/);
-    expect(auth).not.toHaveBeenCalled();
-    expect(clubPeople).not.toHaveBeenCalled();
-  });
-
   it("401s without a session", async () => {
     auth.mockResolvedValue(null);
     const { GET } = await loadRoute();

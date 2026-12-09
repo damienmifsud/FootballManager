@@ -17,8 +17,7 @@ export const dynamic = "force-dynamic";
 // Suggest: the AI fills a game's empty lineup spots (ported from GameDay v8).
 // Coach-only, and only for the coaches an admin ticked on a team with
 // Suggest switched on (lib/teamSetup canSuggest). It calls the model, so it
-// needs account sign-in (no team-code mode) and refuses a super admin
-// "viewing as" someone. Nothing is saved here: the planner applies the result
+// refuses a super admin "viewing as" someone. Nothing is saved here: the planner applies the result
 // and autosaves it through /api/plan like any other edit.
 //
 // Body: { fixtureId, plan: { format?, subTimes, assignments, overrides?, shapes?, theirShapes?, opposition? } }
@@ -40,7 +39,6 @@ export async function POST(req) {
 
   const v = await resolveViewer(req, { write: true });
   if (v.error) return viewerError(v);
-  if (v.mode !== "account") return NextResponse.json({ error: "Suggest needs account sign-in." }, { status: 403 });
   if (v.hat?.role !== "coach") return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
   const raw = await getData(v.team.slug);

@@ -24,9 +24,8 @@ export const dynamic = "force-dynamic";
 //       (lib/applyDraws.js), and the document is saved once.
 //       Response: { ok: true, matchesSeen, created, changes, emailStatus }.
 //
-// Who may post: the coach hat in account mode; anyone holding the code in
-// legacy team-code mode, as with the other writes. A super admin "viewing as"
-// someone is refused. The records come from a browser, not from Dribl, so each
+// Who may post: the coach hat, as with the other writes. A super admin
+// "viewing as" someone is refused. The records come from a browser, not from Dribl, so each
 // one is checked before it can become a game (sanitizeDrawRecords), and only
 // for a competition whose source on this team is Dribl. That gives a coach
 // nothing they did not have: a coach can already edit every fixture.
@@ -47,7 +46,7 @@ export const COACH_ONLY = "Only coaches can sync a draw.";
 export const NOT_A_DRIBL_COMPETITION = "That competition does not take its draw from Dribl.";
 export const NO_SUCH_TEAM = "There is no team with that slug.";
 
-const mayPost = (v) => v.mode !== "account" || v.hat?.role === "coach";
+const mayPost = (v) => v.hat?.role === "coach";
 const sourceList = (sources) => sources.map((s) => ({ comp: s.comp.id, name: s.comp.name, url: s.dribl.url, team: s.dribl.team || "" }));
 
 export async function GET(req) {

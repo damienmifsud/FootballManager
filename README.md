@@ -18,24 +18,25 @@ The colour scheme is set with the CSS variables at the top of `components/Dashbo
 
 ## Access model
 
-The site runs in one of two modes, chosen by whether `AUTH_SECRET` is set.
-
-**Team-code mode (default — `AUTH_SECRET` not set).** One shared code per team
-(`SITE_PASSWORD`, or each team's `password` in `TEAMS`) — everyone types the same thing
-to get in. There are **no accounts and no roles**: everyone with the code reads and
-writes everything. The **Coach PIN** in the in-app Settings only hides the edit controls
-behind a PIN in the browser — it is a client-side courtesy toggle, not access control.
-Rotate the code any time by changing the env var.
-
-**Account mode (`AUTH_SECRET` set + at least one sign-in provider).** People sign in
-with Google, Microsoft or a magic link, and what they can see and do depends on their
-role: super admin, club admin, coach, parent or player, with optional per-person overrides. The
-full ladder, how each role is assigned and what it can do is in
+Everyone signs in with their own email: Google, Microsoft or a magic link. What they can
+see and do depends on their role: super admin, club admin, coach, parent or player, with
+optional per-person overrides. The full ladder, how each role is assigned and what it
+can do is in
 [Account login and roles](#account-login-and-roles-google--microsoft--magic-link)
-below. **Set `ADMIN_EMAILS` before you enable `AUTH_SECRET`** — it is the only way to
-reach `/admin`; without it the site has no super admin.
+below.
 
-In both modes the **calendar feed** uses its own secret key in the URL (calendar apps
+It needs `AUTH_SECRET` and at least one sign-in provider. Until `AUTH_SECRET` is set
+nobody can sign in: every page goes to the sign-in page, which says sign-in isn't
+available. **Set `ADMIN_EMAILS` too**: it is the only way to reach `/admin`; without it
+the site has no super admin.
+
+There is no shared team code. Teams once had one (`SITE_PASSWORD`, or a `password` on
+each team in `TEAMS`), with a Coach PIN and family PINs in the app; all of that is gone.
+A `password` still on a team is ignored, and dropped the next time the team is saved.
+A site set up before `TEAMS`, with one team named by its own settings, keeps that team
+while `CALENDAR_KEY` (or the old `SITE_PASSWORD`) is set; the code itself opens nothing.
+
+The **calendar feed** uses its own secret key in the URL (calendar apps
 can't send the login cookie), so the feed works without anyone logging in.
 
 ---
@@ -46,8 +47,8 @@ Requires Node 20+.
 
 ```bash
 cp .env.example .env.local      # then edit it
-#   SITE_PASSWORD  = the team code
-#   CALENDAR_KEY   = a long random string
+#   AUTH_SECRET    = a long random string, and one sign-in provider's keys
+#   ADMIN_EMAILS   = your own email
 npm install
 npm run dev                     # http://localhost:3000  ->  redirects to /login
 ```
@@ -65,12 +66,12 @@ Redis** database (1 minute to create).
 2. In [Upstash](https://upstash.com) create a Redis database → copy its **REST URL** and
    **REST TOKEN**.
 3. In [Vercel](https://vercel.com) → New Project → import the repo. Add environment variables:
-   - `SITE_PASSWORD` = the team code
-   - `CALENDAR_KEY` = a long random string
+   - `AUTH_SECRET` = a long random string, one sign-in provider's keys, and `ADMIN_EMAILS`
+     (see "Account login and roles")
    - `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` from Upstash
 4. Deploy, add a custom domain if you like.
 
-First visit: enter the team code, then make any edit so the data is written to the store.
+First visit: sign in as a super admin and set a team up from Club admin.
 
 ---
 
@@ -380,7 +381,7 @@ the card in `SignInCard.jsx`). Which one shows depends only on the address
   `www.footballmgr.au/login`; on a development site both stay on it.
 
 The card shows the sign-in form (Google and Microsoft when they're set up, and the email
-link; the team code in team-code mode), then "Check your email" once a link is sent.
+link), then "Check your email" once a link is sent.
 A sign-in link used or out of date comes back as `/login?error=Verification`
 (`pages.error` in `auth.config.js`), which shows "That link has expired", and "Send a new
 link" goes back to the form. Any other `?error=` shows the form with "That sign-in didn't
@@ -497,26 +498,6 @@ keeps its secret.
 
 ---
 
-## Team-code mode vs. account mode
-
-Both are built in; `AUTH_SECRET` picks between them.
-
-| | Team-code mode | Account mode |
-|---|---|---|
-| Parent effort | type one code | sign in with Google / Microsoft, or click a magic link |
-| Roles | none — everyone reads and writes everything | super admin, club admin, coach, parent, player, plus per-person overrides |
-| Revoking access | rotate the code (everyone re-enters it) | remove the email from the roster, staff list or `/admin`; or block it with an override |
-| Per-parent features | no | yes — bound to their own children for RSVPs, redacted view, "Viewing as" hats |
-| Club-wide view | no | yes — club admins see every team, super admins coach every team |
-| Setup | 1 env var | `AUTH_SECRET`, one provider's keys, `ADMIN_EMAILS`, emails on player records |
-
-Recommendation: the shared code is enough for a single junior team where everyone is
-trusted to edit. Switch to account mode when you need to allow or deny individuals, keep
-ratings and coach notes away from parents, or run several teams under one club login.
-The switch is one env var and is reversible — until `AUTH_SECRET` is set nothing changes.
-
----
-
 ## League fixtures (Squadi embed)
 
 `/league` embeds the same Squadi widget the FQ website uses, pre-filtered via URL
@@ -587,8 +568,8 @@ couldn't answer, and a quick question tapped from the chips, which is answered o
 phone. Each entry is:
 
 - the question;
-- the sign-in that asked it (in team-code mode nobody is signed in, so it reads
-  "Someone with the team code");
+- the sign-in that asked it (a question kept from when teams had a shared code has
+  none, and reads "Someone with the team code");
 - what they were on the team at the time, as the Viewing-as chip says it ("Parent of
   Sam", "Head coach", "Player");
 - the team and the time;
@@ -653,8 +634,7 @@ and a short code: the assistant sends the code back, with the same details, only
 you say yes. If the details differ, or another coach has changed the same thing since, the
 code no longer matches and the change is read back again instead of saved.
 
-**Switching it on.** It needs account sign-in (`AUTH_SECRET`); with only a team code it
-stays off, since a shared code says nothing about who is asking. Then:
+**Switching it on.**
 
 - `MCP_ENABLED` = `true` turns it on, `false` turns it off. Left unset, it is **on for
   the development site only** (`APP_ENV=development`), so the real site sends nothing
@@ -861,10 +841,9 @@ The code is in `app/api/mcp` (the endpoint), `lib/mcp/tools` (what an assistant 
 
 ## Account login and roles (Google / Microsoft / magic-link)
 
-Set `AUTH_SECRET` to switch the site from team-code mode to account login. Each
-provider activates only when its keys are present, so you can start with one. Until
-`AUTH_SECRET` is set, nothing changes — the team-code login stays. This is a beta of
-Auth.js v5; test on a preview deploy before switching the live site.
+`AUTH_SECRET` switches sign-in on, and the site needs it: until it is set nobody can
+sign in. Each provider activates only when its keys are present, so you can start with
+one. This is a beta of Auth.js v5; test a change to it on the development site first.
 
 ### Providers
 
@@ -883,7 +862,7 @@ Requires the Upstash adapter (already wired) to store the one-time tokens.
 
 ### Roles
 
-Roles exist only in account mode. They are resolved from the signed-in email in
+Roles are resolved from the signed-in email in
 `lib/directory.js`, from most to least access:
 
 - **Super admin** — the emails in `ADMIN_EMAILS` (comma-separated, no quotes). A super
@@ -892,8 +871,7 @@ Roles exist only in account mode. They are resolved from the signed-in email in
   that can open `/admin`: club access control, the team wizard, league sync, managing
   club admins, setting per-person per-team overrides, and **View as** any user
   (read-only, marked by an orange banner). Super admins are immune to overrides.
-  **Set this before enabling `AUTH_SECRET`** — with no `ADMIN_EMAILS` nobody can
-  reach `/admin`.
+  **Set this first** — with no `ADMIN_EMAILS` nobody can reach `/admin`.
 - **Club admin** — the emails in `CLUB_ADMIN_EMAILS`, or added at `/admin`. View-only
   on every team (opened from club admin): reads everything, writes nothing to team
   data. Can open `/admin` to
@@ -924,43 +902,42 @@ Roles exist only in account mode. They are resolved from the signed-in email in
 The same table is shown on `/admin` (data in `lib/roleMatrix.js`). "Coach" covers
 assistant coaches and managers on the staff list too. A player signed in with their own
 email is the same column as a parent, for their own record: "Own family" means a
-parent's children and, for a player, themselves. The last column is team-code mode,
-where there are no accounts.
+parent's children and, for a player, themselves.
 
-| Feature | Super admin | Club admin | Coach | Parent or player | Team code |
-|---|---|---|---|---|---|
-| **See** | | | | | |
-| Fixtures, results, calendar, training, duties | Yes | Yes | Yes | Yes | Yes |
-| Squad list, positions, photos, goals and assists | Yes | Yes | Yes | Yes | Yes |
-| Parents' contact details and family PINs | Yes | No | Yes | Own family | Yes |
-| Player ratings and coach notes | Yes | No | Yes | No | Yes |
-| Lineup rules and the coach PIN | Yes | No | Yes | No | Yes |
-| Game plan before kick-off | Yes | If the coach allows | Yes | If the coach allows | Yes |
-| Live lineup and clock on game day | Yes | If the coach allows | Yes | If the coach allows | Yes |
-| Match record and minutes played | Yes | If the coach allows | Yes | If the coach allows | Yes |
-| Session plans on a training | Yes | No | Yes | No | Yes |
-| Ask the team assistant | Yes | Yes | Yes | Yes | Yes |
-| Calendar subscribe link | Yes | Yes | Yes | Yes | Yes |
-| **Do** | | | | | |
-| Reply In or Out for games and training | Anyone | No | Anyone | Own family | Anyone |
-| Duties: fruit, jerseys and the goalkeeper | Yes | No | Yes | Own family | Yes |
-| Edit fixtures, scores, squad, staff, team details | Yes | No | Yes | No | Yes |
-| Set the game plan and run the live match | Yes | No | Yes | No | Yes |
-| Settings: parents can see, match format, home shape, lineup rules | Yes | No | Yes | No | Yes |
-| Rate players and write coach notes | Yes | No | Yes | No | Yes |
-| Put a session plan on a training, choose the week's focus, add a session of their own | Yes | No | Yes | No | Yes |
-| Sync fixtures now | Yes | No | Yes | No | Yes |
-| Add web pages and PDFs to the assistant's knowledge | Yes | No | Yes | No | Yes |
-| League page setup | Yes | No | Yes | No | Yes |
-| Switch team or role, sign out | Yes | Yes | Yes | Yes | Yes |
-| **Club** | | | | | |
-| Open `/admin` | Yes | Yes (wizard and this table) | No | No | Not available |
-| Create and edit teams (the wizard) | Yes | Yes | No | No | Not available |
-| Add, hide and delete the club's session plans | Yes | Yes | No | No | Not available |
-| People: every login and what it is attached to | Yes | No | No | No | Not available |
-| Add or remove club admins | Yes | No | No | No | Not available |
-| Per-person per-team overrides | Yes | No | No | No | Not available |
-| View as any user (read only) | Yes | No | No | No | Not available |
+| Feature | Super admin | Club admin | Coach | Parent or player |
+|---|---|---|---|---|
+| **See** | | | | |
+| Fixtures, results, calendar, training, duties | Yes | Yes | Yes | Yes |
+| Squad list, positions, photos, goals and assists | Yes | Yes | Yes | Yes |
+| Parents' contact details | Yes | No | Yes | Own family |
+| Player ratings and coach notes | Yes | No | Yes | No |
+| Lineup rules | Yes | No | Yes | No |
+| Game plan before kick-off | Yes | If the coach allows | Yes | If the coach allows |
+| Live lineup and clock on game day | Yes | If the coach allows | Yes | If the coach allows |
+| Match record and minutes played | Yes | If the coach allows | Yes | If the coach allows |
+| Session plans on a training | Yes | No | Yes | No |
+| Ask the team assistant | Yes | Yes | Yes | Yes |
+| Calendar subscribe link | Yes | Yes | Yes | Yes |
+| **Do** | | | | |
+| Reply In or Out for games and training | Anyone | No | Anyone | Own family |
+| Duties: fruit, jerseys and the goalkeeper | Yes | No | Yes | Own family |
+| Edit fixtures, scores, squad, staff, team details | Yes | No | Yes | No |
+| Set the game plan and run the live match | Yes | No | Yes | No |
+| Settings: parents can see, match format, home shape, lineup rules | Yes | No | Yes | No |
+| Rate players and write coach notes | Yes | No | Yes | No |
+| Put a session plan on a training, choose the week's focus, add a session of their own | Yes | No | Yes | No |
+| Sync fixtures now | Yes | No | Yes | No |
+| Add web pages and PDFs to the assistant's knowledge | Yes | No | Yes | No |
+| League page setup | Yes | No | Yes | No |
+| Switch team or role, sign out | Yes | Yes | Yes | Yes |
+| **Club** | | | | |
+| Open `/admin` | Yes | Yes (wizard and this table) | No | No |
+| Create and edit teams (the wizard) | Yes | Yes | No | No |
+| Add, hide and delete the club's session plans | Yes | Yes | No | No |
+| People: every login and what it is attached to | Yes | No | No | No |
+| Add or remove club admins | Yes | No | No | No |
+| Per-person per-team overrides | Yes | No | No | No |
+| View as any user (read only) | Yes | No | No | No |
 
 "If the coach allows" follows the team's **Parents can see** switches in Settings. A
 coach who is also a parent gets exactly the Parent or player column while wearing the
@@ -1154,19 +1131,16 @@ was read from (a link kept when its read failed, or a club admin's Dribl link wh
 couldn't be read): **Edit** and **Read link**, or the site's owner entering the draw by
 hand, connect it.
 
-The team code (only used in team-code mode) is shown to nobody in the setup, the site's
-owner included: the server makes one up for a new team, and an edit leaves it as it is.
-Some of the rest is for the site's owner only, so a club admin never sees it: the team's
+Some of the setup is for the site's owner only, so a club admin never sees it: the team's
 ID and where it is defined, **Remove**, the calendar link and key, **Suggest** (the AI lineup, which the
 owner pays for), a draw's IDs or Dribl request typed by hand, and what a Dribl link says
 about the opposition's logos (the club logo library, below) and the shape of Dribl's
-answer. The server holds the same lines: a club admin's request can't set a team code
-or calendar key, turn Suggest on or choose who has it, and the team list sent to a club
-admin carries no codes or keys. (A club admin who opens a team can still copy its
+answer. The server holds the same lines: a club admin's request can't set a
+calendar key, turn Suggest on or choose who has it, and the team list sent to a club
+admin carries no keys. (A club admin who opens a team can still copy its
 calendar subscribe link from the team itself, as anyone in the team can.) Nor can the
 whole-document save behind the team's own pages (`/api/data`) change who has Suggest:
-that is only ever set here. In team-code mode a **Coach PIN** is set in the team's own
-Team settings; with accounts there is none.
+that is only ever set here.
 
 A team's ID is made from its name when it is created (cut to 40 characters), and never
 changes. When a team set up under another name already has that ID (one renamed since,
@@ -1828,7 +1802,7 @@ crest here and the team has no logo of its own: there is nothing to choose.
   back to the club's crest (or the initials, as above).
 - **Who can.** Reading a website needs someone signed in: the team's coaches, club admins
   and the super admin (`/api/logo-site`), not while viewing as someone else, and each
-  sign-in gets 30 reads in ten minutes. In team-code mode only an upload is offered.
+  sign-in gets 30 reads in ten minutes.
 
 Messages that leave the site (the WhatsApp reminder, a shared game, the calendar feed)
 and the Ask tab's answers are plain text, so they name the opposition without a crest.
@@ -2047,9 +2021,7 @@ until the page is reloaded. Hiding or deleting a plan takes it off every trainin
 was on: the card there goes back to "No plan yet". A drafted session is a draft: the
 assistant can get an area or a number wrong, which is why the coach is shown it to
 change before it is kept and can edit it afterwards. An edit is not drafted again by
-the assistant: to start over from new answers, make another. In
-team-code mode there are no roles, so anyone with the team code can do everything
-here, the club's plans included, as with everything else in that mode.
+the assistant: to start over from new answers, make another.
 
 The routes, each its own narrow write: `/api/session-plan` (the list, one plan, put on
 or take off one training, the week's focus, hide and show, delete),
@@ -2136,9 +2108,7 @@ whole-document save never writes it (`lib/protect.js`). At most 120 days are kep
 **Honest limits.** A training has one set of games. A player can't be moved from one
 team to another by hand: draw the round again. A set pairing (one player kept with
 some team-mates and away from others) that a brought-in session carries is shown and
-kept when that session's rounds are drawn again, but one can't be made in the site. In
-team-code mode there are no roles, so anyone with the team code sees and can change
-all of it, as with everything else in that mode.
+kept when that session's rounds are drawn again, but one can't be made in the site.
 
 ## Saving on a slow connection
 
@@ -2194,13 +2164,13 @@ phone's back gesture and reloading.
 
 ## Children's data
 
-This site holds kids' names, locations, schedules and video links. The shared code keeps it
-off the open web, but anyone with the code (or the calendar key) can see everything. Keep
-both to the team, don't index the site publicly, and align with your club's consent policy.
-For revocable per-person access and parent redactions, use account mode (see
-"Account login and roles" above).
+This site holds kids' names, locations, schedules and video links. Each person signs in
+with their own email and sees what their role allows (see "Account login and roles"
+above); taking their email off the team takes their access away. The calendar key is the
+one shared secret: anyone with a team's calendar link can see its schedule. Keep it to
+the team, don't index the site publicly, and align with your club's consent policy.
 
-In account mode a child can be given a login of their own (see "Player logins"). It is
+A child can be given a login of their own (see "Player logins"). It is
 off unless a coach types the child's own email onto their record, it shows the child
 nothing a parent would not see, and clearing the field removes it. Decide with the
 family before adding one.

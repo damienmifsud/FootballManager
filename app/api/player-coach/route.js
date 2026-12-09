@@ -8,9 +8,7 @@ export const dynamic = "force-dynamic";
 // Narrow coach-fields endpoint: writes ONE player's coach-only block (position
 // ratings and a private note) and nothing else, so a rating tweak can never
 // clobber an RSVP, a game plan or another player's edit that landed moments
-// earlier. Account mode restricts writes to coaches/admins; legacy team-code
-// mode trusts any code holder (the original one-code-no-roles model — the
-// ratings UI itself is coach-gated).
+// earlier. Only the coach hat may write.
 //
 // Body: { playerId, ratings?, note? }  — at least one of ratings/note.
 //   ratings: { GK, DEF, MID, FWD } each 0-5 or null; note: string <= 400 chars.
@@ -26,7 +24,7 @@ export async function POST(req) {
 
   const v = await resolveViewer(req, { write: true });
   if (v.error) return viewerError(v);
-  if (v.mode === "account" && v.hat.role !== "coach") {
+  if (v.hat.role !== "coach") {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
   const team = v.team;

@@ -7,8 +7,6 @@ import { lookupMajestriLink } from "@/lib/majestriDraw";
 
 export const dynamic = "force-dynamic";
 
-const AUTH_ON = !!process.env.AUTH_SECRET;
-
 // Reads a Squadi or Majestri fixtures link pasted into the team wizard and
 // says what it found, so the wizard can fill a draw in from the link and show
 // it back before saving. Nothing is stored here: the team is saved through
@@ -39,7 +37,6 @@ export const DRIBL_IS_READ_IN_THE_BROWSER = "A Dribl link is read by the browser
 const TEAM_NAME_MAX = 80;
 
 export async function POST(req) {
-  if (!AUTH_ON) return NextResponse.json({ error: "Team management needs account login (set AUTH_SECRET)." }, { status: 400 });
   const session = await auth();
   const email = session?.user?.email;
   if (!email) return NextResponse.json({ error: "unauthorized" }, { status: 401 });

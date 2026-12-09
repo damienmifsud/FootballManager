@@ -3,11 +3,11 @@ import { fakeRequest } from "./helpers/fakeRequest";
 
 // lib/viewer.js is the one resolver every API route uses: session -> hats ->
 // team -> chosen hat. AUTH_ON is module-load state, so each block re-imports.
-const { auth, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
-  auth: vi.fn(), teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
+const { auth, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+  auth: vi.fn(), teamBySlug: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
 let savedSecret;
@@ -36,22 +36,6 @@ const TWO_TEAMS = [
   { teamSlug: "a", teamName: "Team A", role: "coach" },
   { teamSlug: "b", teamName: "Team B", role: "parent", playerId: "p9", playerName: "Leo" }
 ];
-
-describe("legacy team-code mode", () => {
-  it("resolves the team from the code cookie as an unconditional coach hat", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a", name: "Team A" });
-    const { resolveViewer } = await load({ authOn: false });
-    const v = await resolveViewer(fakeRequest({ headers: { cookie: "site_auth=code" } }));
-    expect(v).toMatchObject({ mode: "code", team: { slug: "a" }, hat: { role: "coach", playerIds: [] } });
-    expect(auth).not.toHaveBeenCalled();
-  });
-
-  it("401s without a valid code", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
-    const { resolveViewer } = await load({ authOn: false });
-    expect(await resolveViewer(fakeRequest())).toEqual({ error: 401, message: "unauthorized" });
-  });
-});
 
 describe("account mode — team selection", () => {
   it("401s when signed out or without memberships", async () => {
@@ -271,12 +255,6 @@ describe("a request that names its team and its role", () => {
     expect(v).toMatchObject({ impersonating: "leo.parent@example.com", team: { slug: "b" } });
   });
 
-  it("team-code mode has one team per code: naming it is fine, naming another is refused", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a", name: "Team A" });
-    const { resolveViewer } = await load({ authOn: false });
-    expect((await resolveViewer(fakeRequest({ headers: { cookie: "site_auth=code" } }), { team: "a", as: "parent" })).team.slug).toBe("a");
-    expect(await resolveViewer(fakeRequest({ headers: { cookie: "site_auth=code" } }), { team: "b" })).toEqual({ error: 403, message: "forbidden" });
-  });
 });
 
 // A team's page names the team, hat and view-as it was opened with on every
@@ -353,12 +331,4 @@ describe("a request from a team's page, which names the page's own team and hat"
     expect(await resolveViewer(fromPage("a", "coach"), { write: true })).toEqual({ error: 403, message: READ_ONLY_MESSAGE });
   });
 
-  it("team-code mode: the page's team is the code's, or the request is refused", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a", name: "Team A" });
-    const { resolveViewer, PAGE_GONE_MESSAGE } = await load({ authOn: false });
-    const cookie = { cookie: "site_auth=code" };
-    expect((await resolveViewer(fakeRequest({ headers: { ...cookie, "X-Page-Team": "a" } }), { write: true })).team.slug).toBe("a");
-    // Another team's code entered in another tab since: refused, not saved over that team.
-    expect(await resolveViewer(fakeRequest({ headers: { ...cookie, "X-Page-Team": "b" } }), { write: true })).toEqual({ error: 403, message: PAGE_GONE_MESSAGE });
-  });
 });

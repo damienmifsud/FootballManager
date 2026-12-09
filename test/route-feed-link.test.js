@@ -39,10 +39,6 @@ const post = async (POST, body) => { const res = await POST(fakeRequest({ body }
 
 describe("POST /api/feed-link", () => {
   it("is for the people who set teams up: a super admin or a club admin, signed in", async () => {
-    const off = await loadRoute({ authOn: false });
-    expect((await post(off, { link: SQUADI })).status).toBe(400);
-    expect(auth).not.toHaveBeenCalled();
-
     const POST = await loadRoute();
     auth.mockResolvedValue(null);
     expect(await post(POST, { link: SQUADI })).toEqual({ status: 401, body: { error: "unauthorized" } });

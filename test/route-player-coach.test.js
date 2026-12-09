@@ -2,17 +2,15 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { fakeRequest } from "./helpers/fakeRequest";
 
 // /api/player-coach writes ONE player's coach-only block (ratings + private
-// note) and nothing else. Coach-gated in account mode; any code holder in
-// legacy mode. AUTH_ON is module-load state, so each block re-imports the
-// route. The sanitiser (lib/teamSetup.sanitizeCoachFields) is the real one.
-const { auth, getData, setData, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+// note) and nothing else. The coach hat's alone. The sanitiser (lib/teamSetup.sanitizeCoachFields) is the real one.
+const { auth, getData, setData, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(),
-  teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(),
+  teamBySlug: vi.fn(),
   membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/store", async () => ({ getData, setData, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
 const RATINGS = { GK: 1, DEF: 4, MID: 3, FWD: 2 };
@@ -314,33 +312,5 @@ describe("POST /api/player-coach — partial patches", () => {
     expect(res.status).toBe(200);
     const coach = setData.mock.calls[0][1].players.find((p) => p.id === "p1").coach;
     expect(coach).toEqual({ ratings: EXISTING.ratings, note: "" });
-  });
-});
-
-describe("POST /api/player-coach — legacy team-code mode", () => {
-  it("lets a code holder save coach fields without any session", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a" });
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await POST(fakeRequest({ body: { playerId: "p1", ratings: RATINGS, note: "Solid" }, headers: { cookie: "site_auth=code" } }));
-    expect(res.status).toBe(200);
-    expect(auth).not.toHaveBeenCalled();
-    expect(membershipsForEmail).not.toHaveBeenCalled();
-    expect(teamFromCookieHeader).toHaveBeenCalledWith("site_auth=code");
-    const [slug, saved] = setData.mock.calls[0];
-    expect(slug).toBe("a");
-    expect(saved.players.find((p) => p.id === "p1").coach).toEqual({ ratings: RATINGS, note: "Solid" });
-    // The rest of the document is untouched here too.
-    const original = DATA();
-    expect(saved.fixtures).toEqual(original.fixtures);
-    expect(saved.players.filter((p) => p.id !== "p1")).toEqual(original.players.filter((p) => p.id !== "p1"));
-    expect(await res.json()).toEqual({ ok: true, playerId: "p1", coach: { ratings: RATINGS, note: "Solid" } });
-  });
-
-  it("401s without a valid team-code cookie", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await POST(fakeRequest({ body: { playerId: "p1", ratings: RATINGS } }));
-    expect(res.status).toBe(401);
-    expect(setData).not.toHaveBeenCalled();
   });
 });

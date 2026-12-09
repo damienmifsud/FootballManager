@@ -593,36 +593,8 @@ describe("Suggest: which teams and which coaches", () => {
     expect(canSuggest(team, "other@a.com")).toBe(false);
     expect(canSuggest({ ...team, features: { suggest: false } }, "coach@a.com")).toBe(false);
     expect(canSuggest({ suggestCoaches: ["coach@a.com"] }, "coach@a.com")).toBe(false); // off by default
-    expect(canSuggest(team, "")).toBe(false); // team-code mode has no email
+    expect(canSuggest(team, "")).toBe(false); // nobody signed in
     expect(canSuggest(team, null)).toBe(false);
-  });
-});
-
-import { friendlyCode } from "@/lib/teamSetup";
-
-// The team code the server makes up when the setup sends none (app/api/teams):
-// two words and a number, easy to read out, drawn with Web Crypto.
-describe("friendlyCode — a team code made up", () => {
-  const SHAPE = /^(red|gold|swift|lucky|mighty|brave|flying|rapid)-(kanga|roo|striker|keeper|winger|boot|goal|eagle)-[1-9]\d$/;
-
-  it("is two words and a number from 10 to 99, joined by dashes", () => {
-    for (let i = 0; i < 200; i++) expect(friendlyCode()).toMatch(SHAPE);
-  });
-
-  it("varies from one code to the next", () => {
-    const codes = new Set(Array.from({ length: 50 }, () => friendlyCode()));
-    expect(codes.size).toBeGreaterThan(40);
-  });
-
-  it("takes each part from crypto.getRandomValues, the whole range of each", () => {
-    const spy = vi.spyOn(globalThis.crypto, "getRandomValues");
-    for (const p of [[0, 0, 0], [7, 15, 89], [4294967295, 4294967295, 4294967295]]) spy.mockImplementationOnce((arr) => { arr.set(p); return arr; });
-    try {
-      expect([friendlyCode(), friendlyCode(), friendlyCode()]).toEqual(["red-kanga-10", "rapid-eagle-99", "rapid-eagle-85"]);
-      expect(spy).toHaveBeenCalledTimes(3);
-      expect(spy.mock.calls[0][0]).toBeInstanceOf(Uint32Array);
-      expect(spy.mock.calls[0][0]).toHaveLength(3);
-    } finally { spy.mockRestore(); }
   });
 });
 

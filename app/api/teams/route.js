@@ -6,26 +6,24 @@ import { auth } from "@/auth";
 import { isAdminEmail, isClubAdminEmail } from "@/lib/directory";
 import { defaultFormatForAgeGroup } from "@/lib/planner";
 import { sanitizePlayers } from "@/lib/majestri";
-import { sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo, DEFAULT_FEATURES, sanitizeParentsSee, DEFAULT_PARENTS_SEE, sanitizeSeason, sanitizeStrip, sanitizeKit, kitOver, sanitizeClub, sanitizeSuggestCoaches, teamFeatures, teamParentsSee, getStaff, staffError, friendlyCode } from "@/lib/teamSetup";
+import { sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo, DEFAULT_FEATURES, sanitizeParentsSee, DEFAULT_PARENTS_SEE, sanitizeSeason, sanitizeStrip, sanitizeKit, kitOver, sanitizeClub, sanitizeSuggestCoaches, teamFeatures, teamParentsSee, getStaff, staffError } from "@/lib/teamSetup";
 import { sanitizeCompetitions, competitionsError, squadiFeeds, websiteLinksError, sanitizeSeasonName } from "@/lib/competitions";
 import { cleanFill, ourLogoFill } from "@/lib/clubs";
 import { siteUrl } from "@/lib/clubSite";
 
 export const dynamic = "force-dynamic";
 
-const AUTH_ON = !!process.env.AUTH_SECRET;
 const norm = (e) => (e || "").trim().toLowerCase();
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
 
 // Team management for the /admin wizard. Super admins and club admins can
 // list, create and edit teams; only super admins can delete one, switch on
 // Suggest (the AI lineup, which the site's owner pays for) or see the teams'
-// codes and calendar keys. Wizard-created
+// calendar keys. Wizard-created
 // teams live in the store (club:teams) and are live immediately — no env
 // edits, no restarts. Env-defined teams are listed read-only here (except
 // that an edit "takes them over" into the store, which wins on slug).
 async function requireAdmin() {
-  if (!AUTH_ON) return { error: "Team management needs account login (set AUTH_SECRET).", status: 400 };
   const session = await auth();
   const email = session?.user?.email;
   if (!email) return { error: "unauthorized", status: 401 };
@@ -33,7 +31,6 @@ async function requireAdmin() {
   return { email };
 }
 async function requireTeamManager() {
-  if (!AUTH_ON) return { error: "Team management needs account login (set AUTH_SECRET).", status: 400 };
   const session = await auth();
   const email = session?.user?.email;
   if (!email) return { error: "unauthorized", status: 401 };
@@ -56,7 +53,6 @@ const refuse = (error, status, at) => NextResponse.json({ error, ...(at ? { at }
 function sanitizeTeam(input, existing = {}) {
   const t = { ...existing };
   if (input.name != null) t.name = String(input.name).trim().slice(0, 80);
-  if (input.password != null) t.password = String(input.password).trim();
   if (input.calendarKey != null) t.calendarKey = String(input.calendarKey).trim();
   if (input.ageGroup != null) t.ageGroup = String(input.ageGroup).trim().slice(0, 12);
   if (input.coachEmails != null) {
@@ -88,11 +84,11 @@ function sanitizeTeam(input, existing = {}) {
   return t;
 }
 const newCompetitionId = () => "c" + crypto.randomBytes(4).toString("hex");
-// A team as a save answers it: the code and calendar key are credentials the
-// super admin alone is shown (GET keeps the same line).
+// A team as a save answers it: the calendar key is a credential the super
+// admin alone is shown (GET keeps the same line).
 const answered = (team, gate) => {
   if (!gate.clubAdmin) return team;
-  const { password, calendarKey, ...rest } = team;
+  const { calendarKey, ...rest } = team;
   return rest;
 };
 // Two match formats the same in every part the age group sets.
@@ -168,9 +164,8 @@ const overSwitches = (current, sent) => (sent && typeof sent === "object" && !Ar
 // The document's team.sides: the two labels in wizard order, or none.
 const sidesOf = (team) => { const f = squadiFeeds(team); return f.length === 2 ? f.map((x) => x.label) : null; };
 
-// Uniqueness across BOTH sources (`teams`, the registry as just read) — the
-// password is the team selector and the calendar key is the feed credential,
-// so collisions would cross team lines.
+// Uniqueness across BOTH sources (`teams`, the registry as just read): the
+// calendar key is the feed credential, so a collision would cross team lines.
 function clash(teams, field, value, exceptSlug) {
   if (!value) return false;
   return teams.some((t) => t.slug !== exceptSlug && t[field] === value);
@@ -178,7 +173,7 @@ function clash(teams, field, value, exceptSlug) {
 
 // The stored teams (club:teams), read for a change to them, or null when the
 // read failed. A failed read is not taken as no stored teams: a create would
-// find a stored team's slug and code free, and an edit would start from an
+// find a stored team's slug free, and an edit would start from an
 // env copy and write it over the stored entry.
 //
 // A change to them is made over the list as stored when it is written
@@ -232,9 +227,9 @@ export async function GET(req) {
     const feeds = squadiFeeds(t);
     return {
       slug: t.slug, name: t.name,
-      // The code and the calendar key are credentials, and the setup shows
-      // them only to the super admin: a club admin's list goes without.
-      ...(gate.clubAdmin ? {} : { password: t.password, calendarKey: t.calendarKey || "" }),
+      // The calendar key is a credential, and the setup shows it only to
+      // the super admin: a club admin's list goes without.
+      ...(gate.clubAdmin ? {} : { calendarKey: t.calendarKey || "" }),
       // A team defined in the environment may have no age group of its own:
       // then the one its document has (its coach's) is the one shown.
       ageGroup: t.ageGroup || doc?.team?.ageGroup || "", coachEmails: t.coachEmails || [],
@@ -256,7 +251,6 @@ export async function GET(req) {
       // As the team page shows them: a team from before the staff list has its
       // head coach, assistant coach and manager in fields of their own.
       staff: getStaff(doc?.team).map(({ role, name, mobile, email }) => ({ role, name, mobile, email: email || "" })),
-      ...(gate.clubAdmin ? {} : { coachPin: doc?.team?.coachPin || "" }),
       hasLogo: !!doc?.team?.logo, // the data URL itself is too heavy for the list (?logo=<slug> has it)
       logoFill: ourLogoFill(doc?.team), logoSite: doc?.team?.logoSite || "",
       matchFormat: doc?.team?.matchFormat || null, // a competition being added starts from it
@@ -268,7 +262,7 @@ export async function GET(req) {
 }
 
 // POST: create a team. Auto-derives slug from the name and generates the
-// calendar key, and the team code, when omitted; seeds a clean starter
+// calendar key when omitted; seeds a clean starter
 // document (name, age group, match-format default) so the team opens ready to
 // use rather than as sample data. A slug whose document was kept when its team
 // was removed brings that document back instead: `restored` says so, and
@@ -289,12 +283,6 @@ export async function POST(req) {
   // The ID comes from the name unless the super admin chose one, so a name
   // that makes none is said as a name.
   if (!SLUG_RE.test(asked)) return refuse(explicit ? "bad slug (lowercase letters, numbers, dashes)" : "Give the team a name with at least two letters or numbers (A to Z, 0 to 9) in it.", 400, "team");
-  // With account sign-in nobody types the team code, so the setup sends one
-  // only when the super admin chose it; otherwise one is made up here. The
-  // code is the super admin's: a club admin's is never taken.
-  const chosen = gate.clubAdmin ? "" : String(body?.password || "").trim();
-  if (chosen && chosen.length < 4) return refuse("team code must be at least 4 characters", 400, "extras");
-
   const squadiBad = body?.squadi != null ? squadiError(body.squadi) : null;
   if (squadiBad) return refuse(squadiBad, 400, "fixtures");
   // A competition's Dribl link must be a Dribl fixtures request, and a
@@ -309,7 +297,7 @@ export async function POST(req) {
   if (staffBad) return refuse(staffBad, 400, "coaches");
 
   clearTeamsCache();
-  // One read of the stored teams: the ID and code checks, and the list
+  // One read of the stored teams: the ID check, and the list
   // written back, all come from it (made again over a list changed meanwhile).
   const placed = await changeStoredTeams(async (stored) => {
     const teams = mergeTeams(stored);
@@ -317,16 +305,8 @@ export async function POST(req) {
     if (place.taken) return { reply: refuse(`A team called "${place.taken.name || name}" is already set up (its ID is ${place.taken.slug}). Give this one a different name.`, 409, "team") };
     if (place.full) return { reply: refuse("Too many teams already have IDs made from this name. Give this one a different name.", 409, "team") };
     const slug = place.slug;
-    if (chosen && clash(teams, "password", chosen)) return { reply: refuse("that team code is already used by another team — codes must be unique", 409, "extras") };
-    let password = chosen;
-    for (let tries = 0; !password && tries < 50; tries++) {
-      const code = friendlyCode();
-      if (!clash(teams, "password", code)) password = code;
-    }
-    if (!password) return { reply: NextResponse.json({ error: "Couldn't make up a team code. Try again." }, { status: 500 }) };
-
     // The calendar key is the super admin's too: a club admin's team always gets one made up.
-    const team = sanitizeTeam({ ...body, name, password, calendarKey: gate.clubAdmin ? null : body?.calendarKey }, { slug });
+    const team = sanitizeTeam({ ...body, name, calendarKey: gate.clubAdmin ? null : body?.calendarKey }, { slug });
     if (!team.calendarKey) team.calendarKey = crypto.randomBytes(16).toString("hex");
     else if (clash(teams, "calendarKey", team.calendarKey)) return { reply: refuse("calendar key already in use", 409, "extras") };
     return { write: [...stored, team], team, slug };
@@ -379,7 +359,6 @@ export async function POST(req) {
           division: String(body.division || "").trim().slice(0, 80),
           whatsapp: String(body.whatsapp || "").trim().slice(0, 200),
           season: sanitizeSeason(body.season),
-          coachPin: String(body.coachPin || "").trim().slice(0, 12),
           logo: sanitizeLogo(body.logo),
           ...(sanitizeLogo(body.logo) ? { logoFill: cleanFill(body.logoFill), logoSite: siteUrl(body.logoSite)?.href || "" } : {}),
           staff: sanitizeStaff(body.staff),
@@ -425,9 +404,8 @@ export async function PATCH(req) {
   }
   const slug = String(body?.slug || "").trim();
   clearTeamsCache();
-  // The team code and calendar key are the super admin's: a club admin's save
-  // leaves both as they are.
-  if (gate.clubAdmin) { delete body.password; delete body.calendarKey; delete body.rotateCalendarKey; }
+  // The calendar key is the super admin's: a club admin's save leaves it as it is.
+  if (gate.clubAdmin) { delete body.calendarKey; delete body.rotateCalendarKey; }
   // One read of the stored teams: the team as it is, the checks against the
   // others, and the list written back all come from it (made again over a
   // list changed meanwhile).
@@ -435,12 +413,6 @@ export async function PATCH(req) {
     const teams = mergeTeams(stored);
     const current = teams.find((t) => t.slug === slug);
     if (!current) return { reply: NextResponse.json({ error: "no such team" }, { status: 404 }) };
-    if (body.password != null && String(body.password).trim().length < 4) {
-      return { reply: refuse("team code must be at least 4 characters", 400, "extras") };
-    }
-    if (body.password != null && clash(teams, "password", String(body.password).trim(), slug)) {
-      return { reply: refuse("that team code is already used by another team", 409, "extras") };
-    }
     if (body.calendarKey != null && clash(teams, "calendarKey", String(body.calendarKey).trim(), slug)) {
       return { reply: refuse("calendar key already in use", 409, "extras") };
     }
@@ -455,7 +427,7 @@ export async function PATCH(req) {
 
     const { stored: _s, legacy: _l, ...base } = current;
     const next = sanitizeTeam(body, { ...base, slug });
-    if (!next.name || !next.password) return { reply: refuse("name and team code can't be empty", 400, next.name ? "extras" : "team") };
+    if (!next.name) return { reply: refuse("name can't be empty", 400, "team") };
     // Rotate the calendar feed credential (e.g. after a leaked subscribe URL):
     // every existing subscription goes dead until re-subscribed with the new link.
     if (body.rotateCalendarKey === true) next.calendarKey = crypto.randomBytes(16).toString("hex");
@@ -471,7 +443,7 @@ export async function PATCH(req) {
   // Doc-held fields (shown throughout the dashboard) update in place too.
   let docUpdated = false;
   if (body.division != null || body.whatsapp != null || body.features != null || body.suggestCoaches != null || body.parentsSee != null || body.strip != null || body.club != null || body.kitChanges != null ||
-      body.name != null || body.ageGroup != null || body.logo != null || body.logoFill != null || body.logoSite != null || body.staff != null || body.coachPin != null || body.season !== undefined ||
+      body.name != null || body.ageGroup != null || body.logo != null || body.logoFill != null || body.logoSite != null || body.staff != null || body.season !== undefined ||
       body.squadi != null) {
     // Made over the document as stored when written (lib/store.js updateData).
     ({ docUpdated } = await updateData(slug, (doc) => {
@@ -550,7 +522,6 @@ export async function PATCH(req) {
           ...s, photo: was(k)?.photo || ""
         }));
       }
-      if (body.coachPin != null) teamDoc.coachPin = String(body.coachPin).trim().slice(0, 12);
       // Two feeds: the labels in wizard order, which the dashboard orders the
       // two games by. Back to one feed (or none): removed.
       if (body.squadi != null) { const sides = sidesOf(next); if (sides) teamDoc.sides = sides; else delete teamDoc.sides; }

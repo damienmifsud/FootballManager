@@ -8,8 +8,6 @@ import { withCrestsSafely } from "@/lib/clubLogoStore";
 
 export const dynamic = "force-dynamic";
 
-const AUTH_ON = !!process.env.AUTH_SECRET;
-
 // The combined view for a family on more than one team (My teams, "Coming
 // up"): the next fortnight across every team where the signed-in person holds
 // the family hat (their children's teams, and their own when they signed in
@@ -28,7 +26,6 @@ const AUTH_ON = !!process.env.AUTH_SECRET;
 // Response: { todayISO, days, readOnly?, teams: [{ teamSlug, teamName,
 // players: [{ id, name, isSelf? }] }], items: [lib/familyWeek familyItems] }
 export async function GET(req) {
-  if (!AUTH_ON) return NextResponse.json({ error: "The combined view needs account login (set AUTH_SECRET)." }, { status: 400 });
   const session = await auth();
   const realEmail = session?.user?.email;
   if (!realEmail) return NextResponse.json({ error: "unauthorized" }, { status: 401 });

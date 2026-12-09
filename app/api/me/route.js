@@ -6,8 +6,6 @@ import { hatsFor, teamsFor, hasChoice } from "@/lib/hats";
 
 export const dynamic = "force-dynamic";
 
-const AUTH_ON = !!process.env.AUTH_SECRET;
-
 // Who am I, and what am I allowed to do here? Lets the dashboard show the
 // right controls (coach toggle for coaches/admins, read-only for parents,
 // viewers and club admins) instead of guessing client-side. The server still
@@ -29,12 +27,8 @@ const AUTH_ON = !!process.env.AUTH_SECRET;
 export async function GET(req) {
   const v = await resolveViewer(req);
 
-  if (v.mode === "code") {
-    return NextResponse.json({ mode: "code", teamSlug: v.team.slug, teamName: v.team.name });
-  }
-
   if (v.error) {
-    if (v.error === 401 && AUTH_ON) {
+    if (v.error === 401) {
       // Two "no memberships" cases deserve a 200 with an explanation rather
       // than a bare 401: a super admin viewing as someone with no teams, and a
       // super admin in an empty club (page.jsx offers "create your first team").

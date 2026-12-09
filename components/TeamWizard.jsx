@@ -21,9 +21,7 @@
 // Remove, Suggest (the AI lineup, which the owner pays for), a draw's IDs and
 // requests entered by hand, and what a Dribl link says about the opposition's
 // logos (the club logo library) and the shape of Dribl's answer. The server
-// holds the same lines (app/api/teams/route.js). The team code is shown to
-// nobody and never sent: the server makes one up for a new team and leaves an
-// edited team's as it is.
+// holds the same lines (app/api/teams/route.js).
 //
 // Direction C: one hairline card in the AdminShell, team rows split by
 // hairlines, numbered steps (Anton numerals), switches for on/off choices,
@@ -338,8 +336,7 @@ const formShape = (f) => JSON.stringify({
 // What a save of the form sends. `editSlug` is the team being edited (none
 // for a new team); `imported` is the player list read for a new team; and
 // `superAdmin` says whether the site's owner is saving: who may use Suggest
-// is theirs to send. The team code is never sent (the server makes one up for
-// a new team and leaves an edited team's as it is).
+// is theirs to send.
 function teamPayload(form, { editSlug = null, imported = null, superAdmin = false } = {}) {
   // One filled row is sent as the single feed it always was; two filled
   // rows as the labelled pair. A label on a lone row is not sent.

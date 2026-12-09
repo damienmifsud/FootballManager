@@ -1,26 +1,8 @@
 import { redirect } from "next/navigation";
 
-const AUTH_ON = !!process.env.AUTH_SECRET;
-
-// Club access control and the team wizard. Roles are identities (emails), so
-// this page only exists in account mode. Its two dead ends use the sign-in
+// Club access control and the team wizard. Its dead end uses the sign-in
 // shell (crest, one card), like the other splashes in app/page.jsx.
 export default async function AdminPage() {
-  if (!AUTH_ON) {
-    const { AuthPage, AuthHeader, AuthFooter } = await import("@/components/AuthShell");
-    return (
-      <AuthPage>
-        <AuthHeader />
-        <div className="auth-card">
-          <div className="auth-card-title">Club admin needs account login</div>
-          <div className="auth-body">The site is running in shared team-code mode. Set AUTH_SECRET (and a login provider) to use roles, then sign in as a super admin.</div>
-          <div className="auth-links"><a href="/" className="auth-btn soft">Back to the team hub</a></div>
-        </div>
-        <AuthFooter />
-      </AuthPage>
-    );
-  }
-
   const { auth } = await import("@/auth");
   const { isAdminEmail, isClubAdminEmail } = await import("@/lib/directory");
   const session = await auth();

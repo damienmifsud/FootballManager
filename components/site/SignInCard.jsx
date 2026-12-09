@@ -1,6 +1,5 @@
 "use client";
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
 import Icon from "@/components/site/Icon";
 import { signOutClean } from "@/lib/signOut";
@@ -8,10 +7,10 @@ import { signOutClean } from "@/lib/signOut";
 // The sign-in card and the head over it (SignInPage.jsx), as the design canvas
 // draws them in Login.dc.html and LoginClub.dc.html: the same markup, classes
 // and words. Both addresses share it, so the sign-in logic is here only:
-//  - account mode: whatever /api/auth/providers reports. Google and Microsoft
-//    when they're set up, and the email link, then "Check your email";
-//  - team-code mode, when no sign-in providers are set: the shared team code,
-//    posted to /api/login (the words are the app's, not the canvas's);
+//  - whatever /api/auth/providers reports: Google and Microsoft when they're
+//    set up, and the email link, then "Check your email". With none (a site
+//    not set up yet, or the list couldn't be read) the card says so, in the
+//    app's own words, not the canvas's;
 //  - ?error=: "That link has expired" for a sign-in link used or out of date
 //    (`error` "expired"), whose "Send a new link" returns to the form; for any
 //    other ("failed"), the form with one line over its button;
@@ -60,9 +59,6 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
   const [failed, setFailed] = useState(error === "failed");
   const [picked, setPicked] = useState("");
   const [open, setOpen] = useState(false);
-  // team-code mode
-  const [pw, setPw] = useState(""); const [err, setErr] = useState(false); const [busy, setBusy] = useState(false);
-  const router = useRouter();
 
   useEffect(() => {
     if (!signingIn) return;
@@ -71,14 +67,6 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
 
   const club = own || clubs.find((c) => c.key === picked) || null;
   const pick = (key) => { setPicked(key); setOpen(false); };
-
-  const legacyLogin = async () => {
-    if (!pw || busy) return; setBusy(true); setErr(false);
-    try {
-      const res = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pw }) });
-      if (res.ok) { router.push(callbackUrl); router.refresh(); } else { setErr(true); setBusy(false); }
-    } catch { setErr(true); setBusy(false); }
-  };
 
   const sendLink = () => {
     if (!looksLikeEmail(email)) return;
@@ -91,7 +79,7 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
   const has = (id) => !!(providers && providers[id]);
   const loading = providers === null;
   const accounts = !loading && Object.keys(providers).length > 0;
-  const codeOnly = !loading && !accounts;
+  const noWay = !loading && !accounts;
   const sso = has("google") || has("microsoft-entra-id");
   const magic = has("resend");
   const ready = looksLikeEmail(email);
@@ -116,7 +104,7 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
         )}
 
         {signingIn && view === "form" && (<>
-          {!club && clubs.length > 0 && !codeOnly && (<>
+          {!club && clubs.length > 0 && !noWay && (<>
             <div className="fm-si-label">Your club</div>
             <button type="button" className="fm-si-pick" aria-expanded={open} onClick={() => setOpen(!open)}>
               <span>Choose your club (optional)</span>
@@ -155,12 +143,9 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
             </>) : failedLine}
           </>)}
 
-          {codeOnly && (<>
-            <label className="fm-field"><span>Team code</span><input type="password" autoFocus autoComplete="current-password" placeholder="The code from your coach"
-              value={pw} onChange={(e) => { setPw(e.target.value); setErr(false); }} onKeyDown={(e) => e.key === "Enter" && legacyLogin()} /></label>
-            {err ? <p className="fm-err" role="alert">Wrong code — check with your coach.</p> : failedLine}
-            <button type="button" className={`fm-btn fm-btn-hi fm-btn-block fm-si-send ${busy ? "wait" : "ready"}`} onClick={legacyLogin} disabled={busy}>{busy ? "Signing in…" : "Let me in"}</button>
-            <p className="fm-form-fine">Everyone on the team uses the same code. Ask in the WhatsApp group if you don&apos;t have it.</p>
+          {noWay && (<>
+            {failedLine}
+            <p className="fm-err" role="alert">Sign-in isn&apos;t available right now. Try again in a few minutes.</p>
           </>)}
         </>)}
 

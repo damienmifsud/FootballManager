@@ -15,13 +15,10 @@ export const dynamic = "force-dynamic";
 // A coach who is also a parent and has chosen the parent hat is, for this
 // request, exactly a parent — same redaction, same refusals. A super admin
 // "viewing as" someone resolves as that person and gets that person's hat,
-// which is exactly how they check what a parent sees. Legacy team-code mode
-// (no AUTH_SECRET) has no roles: one shared code, the whole document, hat
-// role "coach" — the "what parents see" switches are UI-only there.
+// which is exactly how they check what a parent sees.
 
-// READ: any member of the team (account mode) or anyone with the team code
-// (legacy mode) can read team data — but what they get back depends on the
-// hat they wear. Coaches see the whole document; parents and viewers get it
+// READ: any member of the team can read team data — but what they get back
+// depends on the hat they wear. Coaches see the whole document; parents and viewers get it
 // redacted server-side by lib/visibility (no rules, no coach ratings or
 // notes, plan and match record only as far as the coach's "what parents see"
 // switches allow, with game day judged on Brisbane's calendar).
@@ -44,10 +41,8 @@ export async function GET(req) {
   return NextResponse.json(await withCrestsSafely(withCompetitionFormats(shown, v.team)), { headers });
 }
 
-// WRITE: the coach hat only in account mode — parents use the narrow
-// /api/rsvp route, and a coach-parent acting as parent is refused too. In
-// legacy team-code mode everyone with the code can edit (the original access
-// model: one shared code, no roles). Impersonation is strictly read-only
+// WRITE: the coach hat only — parents use the narrow /api/rsvp route, and a
+// coach-parent acting as parent is refused too. Impersonation is strictly read-only
 // (lib/viewer refuses the write before anything else).
 //
 // Protected fields: the dashboard posts its whole in-memory copy, which is
@@ -62,7 +57,7 @@ export async function GET(req) {
 export async function POST(req) {
   const v = await resolveViewer(req, { write: true });
   if (v.error) return viewerError(v);
-  if (v.mode === "account" && v.hat.role !== "coach") {
+  if (v.hat.role !== "coach") {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 

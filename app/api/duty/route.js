@@ -20,7 +20,6 @@ export const dynamic = "force-dynamic";
 //                        slot is empty (a claim) or already holds one of
 //                        theirs (a release, or switching between their own)
 //   viewer / club admin  nothing
-//   legacy team-code     anyone with the code (the rsvp/plan trust model)
 //
 // D4: the in-goal duty and the planner's block-1 keeper are one field. Setting
 // gk here also sets plan.assignments[0].GK when the plan already has that
@@ -61,7 +60,7 @@ async function auto(req, body) {
   }
   const v = await resolveViewer(req, { write: true });
   if (v.error) return viewerError(v);
-  if (v.mode === "account" && v.hat?.role !== "coach") return refuse(COACH_ONLY_AUTO);
+  if (v.hat?.role !== "coach") return refuse(COACH_ONLY_AUTO);
   const { reply } = await updateData(v.team.slug, (data) => {
     if (!data) return { reply: NextResponse.json({ error: "no data" }, { status: 404 }) };
     if (!teamFeatures(data.team)[DUTY_FEATURE[duty]]) {
@@ -114,18 +113,16 @@ export async function POST(req) {
     }
 
     // Permission: the worn hat decides.
-    if (v.mode === "account") {
-      const hat = v.hat || {};
-      if (hat.role === "parent") {
-        // In goal is the coach's to pick, unless they've asked for volunteers.
-        if (duty === "gk" && dutyMode(data.team, "gk") !== "volunteer") return { reply: refuse(GK_COACH_ONLY) };
-        const own = hat.playerIds || [];
-        const current = fixture[duty] || "";
-        if (playerId && !own.includes(playerId)) return { reply: refuse(OWN_CHILD_ONLY) };
-        if (current && !own.includes(current)) return { reply: refuse(playerId ? ALREADY_TAKEN : OWN_CHILD_ONLY) };
-      } else if (hat.role !== "coach") {
-        return { reply: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
-      }
+    const hat = v.hat || {};
+    if (hat.role === "parent") {
+      // In goal is the coach's to pick, unless they've asked for volunteers.
+      if (duty === "gk" && dutyMode(data.team, "gk") !== "volunteer") return { reply: refuse(GK_COACH_ONLY) };
+      const own = hat.playerIds || [];
+      const current = fixture[duty] || "";
+      if (playerId && !own.includes(playerId)) return { reply: refuse(OWN_CHILD_ONLY) };
+      if (current && !own.includes(current)) return { reply: refuse(playerId ? ALREADY_TAKEN : OWN_CHILD_ONLY) };
+    } else if (hat.role !== "coach") {
+      return { reply: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
     }
 
     // Merge just this one fixture's duty (and, for a newly set keeper, the

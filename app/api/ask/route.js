@@ -36,14 +36,10 @@ async function pickModel() {
 // person's team. Returns the viewer, or { error, message } to send back.
 //
 // The team is the one the asking page names for itself, or the cookies'
-// (lib/viewer.js), in team-code mode too: there a page opened with one
-// team's code is refused once another team's code has been entered, rather
-// than answered from that team. Team-code mode has no roles, so there the
-// asker is the code, not a coach (lib/askLog.js).
+// (lib/viewer.js).
 async function resolveTeam(req) {
   const { resolveViewer } = await import("@/lib/viewer");
-  const v = await resolveViewer(req);
-  return v.mode === "code" ? { mode: "code", team: v.team } : v;
+  return resolveViewer(req);
 }
 
 // Every question asked is kept with who asked it (lib/askLog.js), for the

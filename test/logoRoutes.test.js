@@ -5,13 +5,13 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // library's choice on each game it sends and takes it off again before a
 // save; the family view carries it; the browser's Dribl sync posts Dribl's
 // club list with the draws. Every name, number and address here is made up.
-const { auth, getData, setData, getClubLogos, setClubLogos, takeLock, dropLock, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+const { auth, getData, setData, getClubLogos, setClubLogos, takeLock, dropLock, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(), getClubLogos: vi.fn(), setClubLogos: vi.fn(), takeLock: vi.fn(), dropLock: vi.fn(),
-  teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
+  teamBySlug: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/store", async () => ({ getData, setData, getClubLogos, setClubLogos, takeLock, dropLock, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 import { familyItems } from "@/lib/familyWeek";
 import { syncDribl } from "@/lib/driblSync";

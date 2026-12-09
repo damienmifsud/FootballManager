@@ -33,11 +33,10 @@ describe("lib/roleMatrix — shape", () => {
 
 describe("lib/roleMatrix — facts the code enforces", () => {
 
-  it("a super admin can do everything; club features need account mode and are closed to coaches and parents", () => {
+  it("a super admin can do everything; club features are closed to coaches and parents", () => {
     expect(allRows.every((r) => ["yes", "any"].includes(r.admin))).toBe(true);
     for (const r of allRows.filter((r) => r.group === "Club")) {
       expect([r.coach, r.parent]).toEqual(["no", "no"]);
-      expect(r.code).toBe("na"); // needs account mode
     }
     // Club admins may run the team wizard but never touch access control.
     expect(byFeature("Open /admin").club).toBe("yes");
@@ -51,19 +50,19 @@ describe("lib/roleMatrix — facts the code enforces", () => {
     const doRows = allRows.filter((r) => r.group === "Do" && !/Switch team/.test(r.feature));
     expect(doRows.every((r) => r.club === "no")).toBe(true);
     expect(byFeature("Player ratings and coach notes").club).toBe("no");
-    expect(byFeature("Parents' contact details and family PINs").club).toBe("no");
+    expect(byFeature("Parents' contact details").club).toBe("no");
   });
 
   it("a parent replies only for their own children and sees only their own family's contacts", () => {
     expect(byFeature("Reply In or Out for games and training").parent).toBe("own");
     // Duties (S7): coaches assign and clear everything; parents claim fruit or
     // jersey duty for their own family; club admins read only.
-    expect(byFeature("Duties: fruit, jerseys and the goalkeeper")).toMatchObject({ coach: "yes", parent: "own", club: "no", code: "yes" });
+    expect(byFeature("Duties: fruit, jerseys and the goalkeeper")).toMatchObject({ coach: "yes", parent: "own", club: "no" });
     expect(byFeature("Duties: fruit, jerseys and the goalkeeper").note).toMatch(/never the goalkeeper/);
     expect(byFeature("Edit fixtures, scores, squad, staff, team details").parent).toBe("no");
-    expect(byFeature("Parents' contact details and family PINs").parent).toBe("own");
+    expect(byFeature("Parents' contact details").parent).toBe("own");
     expect(byFeature("Player ratings and coach notes").parent).toBe("no");
-    expect(byFeature("Lineup rules and the coach PIN").parent).toBe("no");
+    expect(byFeature("Lineup rules").parent).toBe("no");
     for (const f of ["Game plan before kick-off", "Live lineup and clock on game day", "Match record and minutes played"]) {
       expect(byFeature(f).parent).toBe("switch");
     }
@@ -73,16 +72,16 @@ describe("lib/roleMatrix — facts the code enforces", () => {
     const column = ROLES.find((r) => r.key === "parent");
     expect(column.label).toBe("Parent or player");
     expect(column.note).toMatch(/the player's own/);
-    expect(ROLES.map((r) => r.key)).toEqual(["admin", "club", "coach", "parent", "code"]); // no second set of rules
+    expect(ROLES.map((r) => r.key)).toEqual(["admin", "club", "coach", "parent"]); // no second set of rules, and no column for a team code
     expect(MARKS.own.label).toBe("Own family");
     expect(ROLE_MATRIX_NOTES.some((n) => /Own family means a parent's children, and for a player signed in with their own email, themselves/.test(n))).toBe(true);
   });
 
-  it("coach-level rows are identical for coach and super admin, and the team code matches the coach outside /admin", () => {
+  it("coach-level rows are identical for coach and super admin, and no row has a team-code mark", () => {
     for (const r of allRows.filter((r) => r.group !== "Club")) {
       expect(r.coach, r.feature).toBe(r.admin);
-      expect(r.code, r.feature).toBe(r.coach);
     }
+    expect(allRows.every((r) => !("code" in r))).toBe(true);
   });
 });
 

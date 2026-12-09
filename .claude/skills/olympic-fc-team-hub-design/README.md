@@ -23,7 +23,7 @@ page glow or a ScoreboardHero: Direction C has zero gradients and zero dark surf
   titles and player name · 17/800 focus · 15/800 header title and buttons · 14/800 row
   names · 14/400 body · 13 · 12 muted meta · 11/700 section labels · 10/700 tile labels ·
   9/800 `.06em` position tags.
-- DM Mono 500 for times, phone numbers and the team code (`.08em` on the code input).
+- DM Mono 500 for times and phone numbers.
 
 ## Position tags and result colours
 - GK `#FFF1DA`/`#B3760A` · DEF `#E6F0FF`/`#2563A8` · MID `#E6F6EC`/`#1F8A4C` · FWD

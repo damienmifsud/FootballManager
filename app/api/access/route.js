@@ -6,14 +6,10 @@ import { isAdminEmail, OVERRIDE_ROLES, viewingAs } from "@/lib/directory";
 
 export const dynamic = "force-dynamic";
 
-const AUTH_ON = !!process.env.AUTH_SECRET;
 const norm = (e) => (e || "").trim().toLowerCase();
 
-// Access-control management, super admin only. Roles only exist in account
-// mode (identity = email), so in legacy team-code mode this whole surface is
-// disabled rather than guessable.
+// Access-control management, super admin only.
 async function requireAdmin() {
-  if (!AUTH_ON) return { error: "Access control needs account login (set AUTH_SECRET).", status: 400 };
   const session = await auth();
   const email = session?.user?.email;
   if (!email) return { error: "unauthorized", status: 401 };

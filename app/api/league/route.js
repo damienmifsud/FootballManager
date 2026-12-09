@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 // read copies. This route is the key's only writer: lib/protect.js keeps the
 // whole-document save from ever writing or undoing it.
 //
-// GET: any member of the team (or anyone with the team code in legacy mode).
+// GET: any member of the team.
 // Response: { teamSlug, squadi, saved, draws }. `saved` is whether the team
 // has a setup of its own; `squadi` is that setup, or null when it has none.
 // `draws` is every draw the club's set-up holds a website link for (the
@@ -32,9 +32,8 @@ export const dynamic = "force-dynamic";
 // are the original team's) falls back to the pre-multi-team default; on any
 // other team that default's ids are taken out of a stored setup as it is read.
 //
-// POST: coach hat only in account mode; legacy team-code mode trusts any code
-// holder (the one-code-no-roles model, as the other narrow routes do). A
-// super admin "viewing as" someone is refused before anything else.
+// POST: coach hat only, as on the other narrow routes. A super admin "viewing
+// as" someone is refused before anything else.
 // Body: { teamSlug, squadi: { mode, url, org, yearId, comp, divisionId, teamId } }
 // teamSlug is the team the page loaded its set-up for (from GET). The team a
 // request acts on comes from cookies, which another tab can change, so a save
@@ -67,7 +66,7 @@ export async function POST(req) {
 
   const v = await resolveViewer(req, { write: true });
   if (v.error) return viewerError(v);
-  if (v.mode === "account" && v.hat.role !== "coach") {
+  if (v.hat.role !== "coach") {
     return NextResponse.json({ error: COACH_ONLY }, { status: 403 });
   }
   const team = v.team;

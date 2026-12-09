@@ -134,7 +134,7 @@ function fromCanvas(el, vals, map) {
 
 // What the page adds for the people using it, none of which changes the look:
 // the email button can't be pressed until it's ready, the club list says
-// whether it's open, and the team code's field takes the keyboard.
+// whether it's open, and a field may take the keyboard.
 const PAGE_ONLY = new Set(["disabled", "aria-expanded", "autofocus"]);
 function fromPage(el) {
   const out = [];

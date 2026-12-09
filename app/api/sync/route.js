@@ -91,11 +91,10 @@ export async function GET(req) {
   // so it is always a write (a super admin "viewing as" someone is refused).
   // The throttled sync-on-visit (?ifStale=1) is open to ANY hat — a parent
   // opening the dashboard keeps the fixtures near-live for everyone. A manual
-  // sync (no ifStale, the /league "Sync now" button) needs the coach hat in
-  // account mode; legacy team-code mode trusts anyone holding the code.
+  // sync (no ifStale, the /league "Sync now" button) needs the coach hat.
   const v = await resolveViewer(req, { write: true });
   if (v.error) return viewerError(v);
-  if (v.mode === "account" && !ifStale && v.hat?.role !== "coach") {
+  if (!ifStale && v.hat?.role !== "coach") {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
   const team = v.team;

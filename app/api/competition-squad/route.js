@@ -26,9 +26,8 @@ export const dynamic = "force-dynamic";
 // players still on the team) or null for everyone. This is what the picker in
 // Team settings lists.
 //
-// POST: coach hat only in account mode; legacy team-code mode trusts any code
-// holder, as the other narrow routes do. A super admin "viewing as" someone is
-// refused before anything else.
+// POST: coach hat only, as on the other narrow routes. A super admin "viewing
+// as" someone is refused before anything else.
 // Body: { comp, changes } or { comp, playerIds }. comp must be one of the
 // team's competitions, so a squad can never be written for a competition the
 // team does not have.
@@ -90,7 +89,7 @@ export async function POST(req) {
 
   const v = await resolveViewer(req, { write: true });
   if (v.error) return viewerError(v);
-  if (v.mode === "account" && v.hat.role !== "coach") {
+  if (v.hat.role !== "coach") {
     return NextResponse.json({ error: COACH_ONLY }, { status: 403 });
   }
   const team = v.team;

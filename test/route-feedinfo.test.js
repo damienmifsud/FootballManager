@@ -1,16 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { fakeRequest } from "./helpers/fakeRequest";
 
-// /api/feedinfo returns the team's calendar subscribe URL. Legacy mode
-// resolves the team from the site_auth cookie; account mode from the
-// session's memberships via the real lib/viewer (any hat — viewers can
-// subscribe too). AUTH_ON is module-load state, so each block re-imports
-// the route.
-const { auth, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
-  auth: vi.fn(), teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
+// /api/feedinfo returns the team's calendar subscribe URL, for the team
+// resolved from the session's memberships via the real lib/viewer (any hat —
+// viewers can subscribe too).
+const { auth, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+  auth: vi.fn(), teamBySlug: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
 let savedSecret;
@@ -28,32 +26,39 @@ async function loadRoute({ authOn }) {
   return import("@/app/api/feedinfo/route");
 }
 
-describe("legacy team-code mode", () => {
-  it("401s when the cookie resolves to no team", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
-    const { GET } = await loadRoute({ authOn: false });
-    expect((await GET(fakeRequest())).status).toBe(401);
+// Signed in, on team "a" (any role may subscribe).
+const signedIn = (team) => {
+  auth.mockResolvedValue({ user: { email: "mum@a.com" } });
+  membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", role: "viewer" }] });
+  teamBySlug.mockReturnValue(team);
+};
+
+describe("the feed URL", () => {
+  it("401s when nobody is signed in: a team code's cookie opens nothing", async () => {
+    auth.mockResolvedValue(null);
+    const { GET } = await loadRoute({ authOn: true });
+    expect((await GET(fakeRequest({ headers: { cookie: "site_auth=code" } }))).status).toBe(401);
   });
 
   it("500s when the team has no calendar key configured", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a", calendarKey: "" });
-    const { GET } = await loadRoute({ authOn: false });
+    signedIn({ slug: "a", calendarKey: "" });
+    const { GET } = await loadRoute({ authOn: true });
     const res = await GET(fakeRequest());
     expect(res.status).toBe(500);
     expect((await res.json()).error).toMatch(/no calendar key/);
   });
 
   it("builds the feed URL from the forwarded host and proto", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a", calendarKey: "key-a" });
-    const { GET } = await loadRoute({ authOn: false });
+    signedIn({ slug: "a", calendarKey: "key-a" });
+    const { GET } = await loadRoute({ authOn: true });
     const res = await GET(fakeRequest({ headers: { "x-forwarded-host": "team.example.com", "x-forwarded-proto": "https" } }));
     expect(res.status).toBe(200);
     expect((await res.json()).feedUrl).toBe("https://team.example.com/api/calendar?key=key-a");
   });
 
   it("falls back to the host header and https when forwarded headers are absent", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a", calendarKey: "key-a" });
-    const { GET } = await loadRoute({ authOn: false });
+    signedIn({ slug: "a", calendarKey: "key-a" });
+    const { GET } = await loadRoute({ authOn: true });
     const res = await GET(fakeRequest({ headers: { host: "localhost:3000" } }));
     expect((await res.json()).feedUrl).toBe("https://localhost:3000/api/calendar?key=key-a");
   });
@@ -68,7 +73,6 @@ describe("account mode", () => {
     const res = await GET(fakeRequest({ headers: { host: "x.test" } }));
     expect(res.status).toBe(200);
     expect((await res.json()).feedUrl).toBe("https://x.test/api/calendar?key=key-a");
-    expect(teamFromCookieHeader).not.toHaveBeenCalled();
   });
 
   it("401s when not signed in or without memberships", async () => {

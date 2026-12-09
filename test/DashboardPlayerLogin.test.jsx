@@ -175,21 +175,6 @@ describe("Player logins — the coach's field on a player's record", () => {
     expect(card.querySelector(".label").textContent).toBe("Family");
     expect(within(card).getByText("No family contacts yet.")).toBeTruthy();
   });
-
-  it("team-code mode has no logins, so no field; an email already on the record survives a save there", async () => {
-    await load(null);
-    await expectChip("Parent");
-    fireEvent.click(chip());
-    fireEvent.click(await screen.findByText("Coach mode"));
-    await expectChip("Coach");
-    await openEditor("Jo Park");
-    expect(screen.queryByLabelText("Player's own email (optional)")).toBeNull();
-    expect(screen.getByText("Family PIN (optional)")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Last name"), { target: { value: "Parker" } });
-    fireEvent.click(screen.getByText("Save player"));
-    await waitFor(() => expect(storage.set).toHaveBeenCalled());
-    expect(saved().players[0]).toMatchObject({ surname: "Parker", email: "jo@example.com" });
-  });
 });
 
 describe("Player logins — signed in as the player", () => {

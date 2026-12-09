@@ -4,17 +4,15 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // /api/team-settings writes ONLY the named team.* fields (parentsSee,
 // matchFormat, rules) and nothing else — players/fixtures/sessions come from
 // the fresh server-side read, so an RSVP that landed after the coach loaded
-// the settings screen survives their save. Coach-gated in account mode; any
-// code holder in legacy mode. AUTH_ON is module-load state, so each block
-// re-imports the route.
-const { auth, getData, setData, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+// the settings screen survives their save. The coach hat's alone.
+const { auth, getData, setData, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(),
-  teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(),
+  teamBySlug: vi.fn(),
   membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/store", async () => ({ getData, setData, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
 const PARENTS_SEE = { planBeforeKickoff: true, liveScore: false };
@@ -182,25 +180,6 @@ describe("POST /api/team-settings — account mode", () => {
     expect(teamBySlug).toHaveBeenCalledWith("b");
     expect(getData).toHaveBeenCalledWith("b");
     expect(setData.mock.calls[0][0]).toBe("b");
-  });
-});
-
-describe("POST /api/team-settings — legacy team-code mode", () => {
-  it("lets any code holder save settings without a session", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a" });
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await POST(fakeRequest({ body: { parentsSee: PARENTS_SEE }, headers: { cookie: "site_auth=code" } }));
-    expect(res.status).toBe(200);
-    expect(auth).not.toHaveBeenCalled();
-    expect(teamFromCookieHeader).toHaveBeenCalledWith("site_auth=code");
-    expect(setData.mock.calls[0][1].team.parentsSee).toMatchObject({ planBeforeKickoff: true, liveScore: false });
-  });
-
-  it("401s without a valid team-code cookie", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
-    const { POST } = await loadRoute({ authOn: false });
-    expect((await POST(fakeRequest({ body: { parentsSee: PARENTS_SEE } }))).status).toBe(401);
-    expect(setData).not.toHaveBeenCalled();
   });
 });
 

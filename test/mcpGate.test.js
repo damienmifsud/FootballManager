@@ -32,7 +32,6 @@ vi.mock("@/lib/teams", () => {
   const TEAMS = [{ slug: "u8", name: "U8 White" }, { slug: "u10", name: "U10 Red" }];
   return {
     teamBySlug: async (slug) => TEAMS.find((t) => t.slug === slug) || null,
-    teamFromCookieHeader: async () => null,
     getTeams: async () => TEAMS
   };
 });

@@ -6,6 +6,7 @@ import UnityTrophy, { UnityCard } from "@/components/UnityTrophy";
 import App from "@/components/Dashboard";
 import { isoLocal } from "@/lib/dashboardData";
 import { roundPlayers, cleanDay, UNITY_FORMAT } from "@/lib/unity";
+import { withCoach, signInAsCoach } from "./helpers/coachFetch";
 
 // The Unity Cup screens (components/UnityTrophy.jsx): set-up from who's at
 // training, the teams and a result per game, the leaderboards, the changes a
@@ -61,7 +62,7 @@ const tab = (name) => fireEvent.click(screen.getByRole("tab", { name }));
 
 beforeEach(() => {
   toast = vi.fn(); closed = vi.fn(); fail = "";
-  vi.stubGlobal("fetch", vi.fn());
+  vi.stubGlobal("fetch", withCoach(vi.fn()));
   stubFetch();
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete window.storage; });
@@ -280,8 +281,7 @@ describe("the card on a training", () => {
     render(<App />);
     const hat = await screen.findByRole("button", { name: "Viewing as" });
     if (coach) {
-      fireEvent.click(hat);
-      fireEvent.click(await screen.findByText("Coach mode"));
+      signInAsCoach();
       await waitFor(() => expect(screen.getByRole("button", { name: "Viewing as" }).textContent).toBe("Coach"));
     }
   };
@@ -301,16 +301,16 @@ describe("the card on a training", () => {
     expect(await screen.findByText("Who's training?", { selector: ".label" })).toBeTruthy();
   });
   it("nobody sees it with the switch off, on an activity, or without the coach hat", async () => {
+    await load(dash(), false);
+    await openTraining("Training", "Who's training?");
+    expect(card()).toBeNull();
+    cleanup();
     await load(dash({ on: false }), true);
     await openTraining("Training", "Who's training?");
     expect(card()).toBeNull();
     cleanup();
     await load(dash({ kind: "event" }), true);
     await openTraining("Photo day", "Who's coming?");
-    expect(card()).toBeNull();
-    cleanup();
-    await load(dash(), false);
-    await openTraining("Training", "Who's training?");
     expect(card()).toBeNull();
   });
   it("a parent sees it once the coach lets them and there are games, to look at only", async () => {

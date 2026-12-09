@@ -5,6 +5,7 @@ import App from "@/components/Dashboard";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
 import { isoLocal } from "@/lib/dashboardData";
 import { setPageView, clearPageView } from "@/lib/pageView";
+import { withCoach, signInAsCoach } from "./helpers/coachFetch";
 
 // Saves made on every tap, on a slow connection: a coach's ratings, the
 // Parents can see switches and the game plan. One save per thing is out at a
@@ -37,7 +38,7 @@ beforeEach(() => {
   server = { parentsSee: undefined, coach: {} };
   storage = { get: vi.fn(), set: vi.fn().mockResolvedValue({ ok: true }) };
   window.storage = storage;
-  vi.stubGlobal("fetch", vi.fn((url, init) => {
+  vi.stubGlobal("fetch", withCoach(vi.fn((url, init) => {
     const u = String(url);
     const path = ["/api/team-settings", "/api/player-coach", "/api/plan"].find((p) => u.includes(p));
     if (!path || init?.method !== "POST") return Promise.resolve({ ok: false, json: async () => ({}) });
@@ -61,7 +62,7 @@ beforeEach(() => {
       },
       fail: (status = 500, json = {}) => { if (path === "/api/plan") read += 1; resolve({ ok: false, status, json: async () => { read += 1; return json; } }); }
     }));
-  }));
+  })));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete window.storage; });
 
@@ -69,8 +70,8 @@ const answered = async (n) => { await waitFor(() => expect(read).toBe(n)); await
 const chip = () => screen.getByRole("button", { name: "Viewing as" });
 const openChip = async () => { fireEvent.click(await screen.findByRole("button", { name: "Viewing as" })); return screen.findByText("Viewing as", { selector: ".hs-title" }); };
 const enterCoachMode = async () => {
-  await openChip();
-  fireEvent.click(await screen.findByText("Coach mode"));
+  await screen.findByRole("button", { name: "Viewing as" });
+  signInAsCoach();
   await waitFor(() => expect(chip().textContent).toBe("Coach"));
 };
 const openSettings = async () => {

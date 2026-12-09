@@ -8,15 +8,12 @@ import { notifyHandedOn } from "@/lib/dutyNotify";
 
 export const dynamic = "force-dynamic";
 
-// Narrow RSVP endpoint. In account mode the WORN hat (lib/viewer.js) decides:
+// Narrow RSVP endpoint. The WORN hat (lib/viewer.js) decides:
 // a coach hat can set anyone (stamped "Coach"), a parent hat only the players
 // listed on that hat (their children, and themselves when they signed in as a
 // player; stamped with the player's name), a viewer hat nothing.
 // A coach who is also a parent and has chosen to act as the parent gets
 // exactly the parent's powers — the hat, not the email, is the permission.
-// In legacy team-code mode everyone with the code is trusted (the original
-// access model: one shared code, no roles), and the per-device whoami cookie
-// attributes the response.
 // Writes just one player's availability entry for one game or session — no
 // whole-object overwrite, so concurrent parents can't clobber each other and
 // nobody can smuggle in config/score changes.
@@ -39,13 +36,6 @@ export const dynamic = "force-dynamic";
 // holds there (fruit, jerseys, in goal) to a stand-in from the end of the rotation (nobody else's turn moves), and
 // flags the game so the Duties screen says so (lib/dutyRotation.js). The reply
 // then carries `handedOn: [{ fixtureId, duty, from, to }]` ("" for nobody).
-
-// Legacy mode: the per-device whoami_<slug> cookie says who is responding.
-function whoamiFromCookies(req, slug) {
-  const raw = req.cookies.get(`whoami_${slug}`)?.value;
-  if (!raw) return null;
-  try { return JSON.parse(decodeURIComponent(raw)); } catch { return null; }
-}
 
 const data0Name = (d) => d?.team?.name || "Your team";
 
@@ -84,20 +74,13 @@ export async function POST(req) {
 
     // Permission + attribution: the worn hat decides.
     let label;
-    if (v.mode === "account") {
-      const hat = v.hat || {};
-      if (hat.role === "coach") {
-        label = "Coach";
-      } else if (hat.role === "parent" && (hat.playerIds || []).includes(playerId)) {
-        label = player.name || "Parent";
-      } else {
-        return { reply: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
-      }
+    const hat = v.hat || {};
+    if (hat.role === "coach") {
+      label = "Coach";
+    } else if (hat.role === "parent" && (hat.playerIds || []).includes(playerId)) {
+      label = player.name || "Parent";
     } else {
-      // Anyone with the code may write; attribute from the device identity:
-      // this child's parent, or otherwise the coach.
-      const who = whoamiFromCookies(req, team.slug);
-      label = who?.kind === "parent" && who.pid === playerId ? (player.name || "Parent") : "Coach";
+      return { reply: NextResponse.json({ error: "forbidden" }, { status: 403 }) };
     }
 
     // Build the single entry. Stamp who/when for coach tools + display.

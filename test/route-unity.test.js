@@ -5,8 +5,8 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // training's games, record a result, draw rounds again, change bibs, delete a
 // day and bring days in. Coaches only, on a team with Unity Cup switched
 // on. The store is an in-memory stand-in with the real functions' names.
-const { auth, db, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
-  auth: vi.fn(), db: { data: {} }, teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
+const { auth, db, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+  auth: vi.fn(), db: { data: {} }, teamBySlug: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 const copy = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 vi.mock("@/auth", () => ({ auth }));
@@ -14,7 +14,7 @@ vi.mock("@/lib/store", () => ({
   getData: async (slug) => copy(db.data[slug]) ?? null,
   updateData: async (slug, change) => { const out = await change(copy(db.data[slug]) ?? null); if (out && out.write !== undefined) db.data[slug] = copy(out.write); return out; }
 }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs, isAdminEmail: () => false, isClubAdminEmail: async () => false }));
 
 const KIDS = ["p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8"];

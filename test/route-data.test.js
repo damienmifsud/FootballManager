@@ -5,22 +5,19 @@ import { READ_ONLY_MESSAGE } from "@/lib/viewer";
 
 // /api/data: GET is any-member read, redacted server-side for parents and
 // viewers by lib/visibility (real module, not mocked here); POST is the
-// coach-hat-only whole-object write in account mode, with the fields owned by
+// coach-hat-only whole-object write, with the fields owned by
 // the narrow routes protected by lib/protect (real module). The route sits on
 // the REAL lib/viewer and lib/hats: the worn hat (memberships + the act_as
 // cookie) decides what a login may see and do, so intent lives in membership
-// roles here. In legacy team-code mode the site_auth cookie maps to one team
-// and everyone with the code can read AND write the full document (the
-// original access model, no roles). AUTH_ON is read at module load, so each
-// block re-imports the route with the right env.
-const { auth, getData, setData, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+// roles here. A team code's cookie (site_auth) opens nothing.
+const { auth, getData, setData, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(),
-  teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(),
+  teamBySlug: vi.fn(),
   membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/store", async () => ({ getData, setData, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 
 let savedSecret;
@@ -389,45 +386,6 @@ describe("account mode (AUTH_SECRET set)", () => {
   });
 });
 
-describe("legacy team-code mode (no AUTH_SECRET)", () => {
-  it("GET resolves the team from the site_auth cookie without a session", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a" });
-    getData.mockResolvedValue({ team: { name: "A" } });
-    const { GET } = await loadRoute({ authOn: false });
-    const res = await GET(fakeRequest({ headers: { cookie: "site_auth=team-code" } }));
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ team: { name: "A" } });
-    expect(res.headers.get("X-Team-Slug")).toBe("a"); // the team the code opens
-    expect(auth).not.toHaveBeenCalled(); // never touches the session machinery
-  });
-
-  it("GET 401s when the cookie matches no team", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
-    const { GET } = await loadRoute({ authOn: false });
-    expect((await GET(fakeRequest())).status).toBe(401);
-  });
-
-  it("POST lets anyone with the team code write, with no coach check", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a" });
-    setData.mockResolvedValue();
-    const { POST } = await loadRoute({ authOn: false });
-    const body = { team: { name: "A" }, fixtures: [] };
-    const res = await POST(fakeRequest({ body, headers: { cookie: "site_auth=team-code" } }));
-    expect(res.status).toBe(200);
-    expect(setData).toHaveBeenCalledWith("a", body);
-    expect(auth).not.toHaveBeenCalled();
-    expect(membershipsForEmail).not.toHaveBeenCalled();
-  });
-
-  it("POST 401s without a valid team-code cookie", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await POST(fakeRequest({ body: {} }));
-    expect(res.status).toBe(401);
-    expect(setData).not.toHaveBeenCalled();
-  });
-});
-
 describe("account mode — view as (impersonation)", () => {
   it("GET reads as the impersonated user", async () => {
     auth.mockResolvedValue({ user: { email: "boss@dam.fund" } });
@@ -740,22 +698,6 @@ describe("account mode — visibility layer on GET", () => {
   });
 });
 
-describe("legacy team-code mode — no roles, so no redaction", () => {
-  it("serves the full document, coach-only fields included, to any code holder", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "a" });
-    const stored = {
-      team: { name: "A", rules: [{ id: "bi-period", text: "x", builtin: true }] },
-      players: [{ id: "p1", name: "Sam", coach: { ratings: { GK: 3 }, note: "n" } }],
-      fixtures: [{ id: "f1", dateISO: "2030-01-01", plan: { overrides: { p1: true }, hintSeen: true }, record: { oppNote: "secret", minutes: [] } }]
-    };
-    getData.mockResolvedValue(stored);
-    const { GET } = await loadRoute({ authOn: false });
-    const res = await GET(fakeRequest({ headers: { cookie: "site_auth=team-code" } }));
-    expect(await res.json()).toEqual(stored);
-    expect(membershipsForEmail).not.toHaveBeenCalled();
-  });
-});
-
 // The save bug: a coach with team A open in one tab opened team B in another
 // (My teams sets the team_slug cookie to B), then saved in the first tab, and
 // team A's players, games and training replaced team B's. A team's page now
@@ -834,15 +776,5 @@ describe("account mode — a save from a page whose team another tab has since c
     const res = await POST(fakeRequest({ body: STORED.b, cookies: { team_slug: "b", act_as: "coach" } }));
     expect(res.status).toBe(200);
     expect(setData.mock.calls[0][0]).toBe("b");
-  });
-});
-
-describe("legacy team-code mode — a save from a page whose code another tab has since changed", () => {
-  it("is refused, not saved over the other code's team", async () => {
-    teamFromCookieHeader.mockReturnValue({ slug: "b" }); // the code entered since, in another tab
-    const { POST } = await loadRoute({ authOn: false });
-    const res = await POST(fakeRequest({ body: { team: { name: "A" } }, headers: { cookie: "site_auth=code-b", "X-Page-Team": "a" } }));
-    expect(res.status).toBe(403);
-    expect(setData).not.toHaveBeenCalled();
   });
 });

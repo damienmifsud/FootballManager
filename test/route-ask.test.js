@@ -5,13 +5,13 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // Anthropic API. We mock the team resolution, the store and global fetch so we
 // can assert the gate behaviour and inspect exactly what prompt gets sent
 // (model selection, system prompt, doc budget, game summary, question slice).
-// Account mode goes through the real lib/viewer, so its dependencies (auth,
-// directory) are mocked too; the default is legacy team-code mode.
-const { teamFromCookieHeader, teamBySlug, getData, addAskLog, auth, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
-  teamFromCookieHeader: vi.fn(), teamBySlug: vi.fn(), getData: vi.fn(), addAskLog: vi.fn(),
+// The team comes from the real lib/viewer, so its dependencies (auth,
+// directory) are mocked too; the default is a parent signed in to Team A.
+const { teamBySlug, getData, addAskLog, auth, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+  teamBySlug: vi.fn(), getData: vi.fn(), addAskLog: vi.fn(),
   auth: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
-vi.mock("@/lib/teams", () => ({ teamFromCookieHeader, teamBySlug }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 vi.mock("@/lib/store", () => ({ getData, addAskLog }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
@@ -35,7 +35,9 @@ beforeEach(() => {
   for (const k of KEYS) { saved[k] = process.env[k]; delete process.env[k]; }
   process.env.ANTHROPIC_API_KEY = "sk-test";
   process.env.ANTHROPIC_MODEL = "claude-test-model"; // skip model discovery
-  teamFromCookieHeader.mockReturnValue({ slug: "a", name: "Team A" });
+  auth.mockResolvedValue({ user: { email: "mum@a.com" } });
+  membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", teamName: "Team A", role: "parent", playerId: "p1", playerName: "Sam" }] });
+  teamBySlug.mockResolvedValue({ slug: "a", name: "Team A" });
   getData.mockResolvedValue({ team: { name: "Team A", ageGroup: "U8", division: "Div 1" }, fixtures: [], sessions: [], players: [] });
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(anthropicOk()));
 });
@@ -47,8 +49,8 @@ afterEach(() => {
 const ask = async (body) => (await loadRoute()).POST(fakeRequest({ body }));
 
 describe("POST /api/ask — gates", () => {
-  it("401s when no team resolves", async () => {
-    teamFromCookieHeader.mockReturnValue(null);
+  it("401s when nobody is signed in", async () => {
+    auth.mockResolvedValue(null);
     expect((await ask({ question: "hi" })).status).toBe(401);
   });
 
@@ -72,9 +74,7 @@ describe("POST /api/ask — gates", () => {
   });
 });
 
-describe("POST /api/ask — account mode", () => {
-  beforeEach(() => { process.env.AUTH_SECRET = "test-secret"; });
-
+describe("POST /api/ask — who may ask", () => {
   it("lets a parent hat ask (any hat may read)", async () => {
     auth.mockResolvedValue({ user: { email: "mum@a.com" } });
     membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", teamName: "Team A", role: "parent", playerId: "p1", playerName: "Sam" }] });
@@ -82,7 +82,6 @@ describe("POST /api/ask — account mode", () => {
     const res = await ask({ question: "When is training?" });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ answer: "Here is your answer." });
-    expect(teamFromCookieHeader).not.toHaveBeenCalled();
     expect(getData).toHaveBeenCalledWith("a");
   });
 
@@ -140,21 +139,6 @@ describe("POST /api/ask — the asking page's own team", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("team-code mode: the page of the code's own team is answered", async () => {
-    const res = await askFrom("a");
-    expect(res.status).toBe(200);
-    expect(getData).toHaveBeenCalledWith("a");
-    // Still no one to name: the asker is the code, not a coach.
-    expect(addAskLog.mock.calls[0][1].who).toEqual({ label: "Someone with the team code" });
-  });
-
-  it("team-code mode: a page opened with another team's code is refused, not answered from this one", async () => {
-    const res = await askFrom("b");
-    expect(res.status).toBe(403);
-    expect((await res.json()).error).toBe(GONE);
-    expect(getData).not.toHaveBeenCalled();
-    expect(addAskLog).not.toHaveBeenCalled();
-  });
 });
 
 describe("POST /api/ask — prompt construction", () => {
@@ -216,7 +200,7 @@ describe("POST /api/ask — prompt construction", () => {
 
   it("gives a coming game in a competition with a format of its own that format, from the club's set-up", async () => {
     const soon = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);
-    teamFromCookieHeader.mockReturnValue({ slug: "a", name: "Team A", competitions: [{ id: "cfives", name: "Summer Fives", format: { playersOnField: 5, hasGK: true, periods: 2, gameLength: 30 } }] });
+    teamBySlug.mockResolvedValue({ slug: "a", name: "Team A", competitions: [{ id: "cfives", name: "Summer Fives", format: { playersOnField: 5, hasGK: true, periods: 2, gameLength: 30 } }] });
     getData.mockResolvedValue({ team: { name: "Team A", ageGroup: "U10" }, sessions: [], players: [], fixtures: [
       { id: "f1", dateISO: soon, time: "17:10", opponent: "Valley Vipers", venue: "Riverside Park – Field 1", homeAway: "H", status: "upcoming", comp: "cfives", compName: "Summer Fives", round: null, roundName: "Semi Finals" },
       { id: "f2", dateISO: soon, time: "09:00", opponent: "Wests", venue: "Wests Oval", homeAway: "A", status: "upcoming", round: 9 }
@@ -284,12 +268,6 @@ function sentBodyContent() {
 describe("POST /api/ask — the question kept with who asked", () => {
   const kept = () => addAskLog.mock.calls.map(([slug, entry, max]) => [slug, { ...entry, at: typeof entry.at }, max]);
 
-  it("keeps the question, the answer and who asked, in team-code mode with no one to name", async () => {
-    fetch.mockResolvedValue(anthropicOk("Training is Tuesdays at 5:30."));
-    expect((await ask({ question: " When is  training? " })).status).toBe(200);
-    expect(kept()).toEqual([["a", { at: "string", q: "When is training?", a: "Training is Tuesdays at 5:30.", how: "assistant", who: { label: "Someone with the team code" } }, 500]]);
-  });
-
   it("names the signed-in person and what they are on the team", async () => {
     process.env.AUTH_SECRET = "test-secret";
     auth.mockResolvedValue({ user: { email: "mum@a.com" } });
@@ -315,7 +293,7 @@ describe("POST /api/ask — the question kept with who asked", () => {
 
   it("keeps nothing for a request that is refused before it is asked", async () => {
     await ask({ question: "   " });
-    teamFromCookieHeader.mockReturnValue(null);
+    auth.mockResolvedValue(null);
     await ask({ question: "hi" });
     expect(addAskLog).not.toHaveBeenCalled();
   });

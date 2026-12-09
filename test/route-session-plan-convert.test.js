@@ -9,7 +9,7 @@ import { copyOf } from "./sessionPlanCheck.test.js";
 const { auth, who, claudeMessages, hits } = vi.hoisted(() => ({ auth: vi.fn(), who: { manager: false }, claudeMessages: vi.fn(), hits: { n: 0 } }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/store", () => ({ getData: async () => null, countHit: async () => ++hits.n }));
-vi.mock("@/lib/teams", () => ({ teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn() }));
+vi.mock("@/lib/teams", () => ({ teamBySlug: vi.fn() }));
 vi.mock("@/lib/directory", () => ({ membershipsForEmail: vi.fn(), viewingAs: () => null, isAdminEmail: () => false, isClubAdminEmail: async () => who.manager }));
 vi.mock("@/lib/claude", () => ({ claudeMessages, replyText: (res) => res.text }));
 

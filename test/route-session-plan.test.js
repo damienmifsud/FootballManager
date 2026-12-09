@@ -7,9 +7,9 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // plan's pages, and the one narrow write that puts a plan on a training.
 // Coaches only, on a team with Session plans switched on. The store is an
 // in-memory stand-in with the real functions' names.
-const { auth, db, who, claudeMessages, teamBySlug, teamFromCookieHeader, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+const { auth, db, who, claudeMessages, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
   auth: vi.fn(), db: { data: {}, index: [], plans: {}, pages: {} }, who: { manager: false }, claudeMessages: vi.fn(),
-  teamBySlug: vi.fn(), teamFromCookieHeader: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
+  teamBySlug: vi.fn(), membershipsForEmail: vi.fn(), viewingAs: vi.fn()
 }));
 const copy = (v) => (v == null ? v : JSON.parse(JSON.stringify(v)));
 vi.mock("@/auth", () => ({ auth }));
@@ -25,7 +25,7 @@ vi.mock("@/lib/store", () => ({
   setPlanPage: async (id, n, v) => { db.pages[`${id}:${n}`] = copy(v); },
   deletePlanDoc: async (id, pages) => { delete db.plans[id]; for (let n = 1; n <= pages; n++) delete db.pages[`${id}:${n}`]; }
 }));
-vi.mock("@/lib/teams", () => ({ teamBySlug, teamFromCookieHeader }));
+vi.mock("@/lib/teams", () => ({ teamBySlug }));
 // Whoever is signed in looks after the club's plans when who.manager says so.
 vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs, isAdminEmail: () => false, isClubAdminEmail: async () => who.manager }));
 vi.mock("@/lib/claude", () => ({ claudeMessages, replyText: (res) => res.text }));
@@ -296,13 +296,6 @@ describe("who may use them", () => {
     expect((await r.main.GET(get())).status).toBe(401);
   });
 
-  it("team-code mode, with no roles, behaves as /api/plan does: anyone with the code", async () => {
-    teamFromCookieHeader.mockResolvedValue({ slug: "a", name: "A" });
-    const r = await load({ authOn: false });
-    const id = await addPlan(r);
-    expect((await (await r.main.GET(get())).json()).plans).toHaveLength(1);
-    expect((await r.main.POST(post({ action: "attach", sessionId: "tue", occ: "2027-01-12", plan: id, session: 1 }))).status).toBe(200);
-  });
 });
 
 describe("the club's plans are the club's", () => {

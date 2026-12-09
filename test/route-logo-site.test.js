@@ -63,16 +63,13 @@ describe("POST /api/logo-site", () => {
     expect(readClubSite).toHaveBeenCalledTimes(2);
   });
 
-  it("refuses the signed out, anyone viewing as someone else, and team-code mode", async () => {
+  it("refuses the signed out, and anyone viewing as someone else", async () => {
     auth.mockResolvedValue(null);
     expect((await post(await route(), { action: "site", url: "valleywanderers.example" })).status).toBe(401);
     auth.mockResolvedValue({ user: { email: "owner@example.com" } });
     viewingAs.mockReturnValue("coach@example.com");
     const res = await post(await route(), { action: "image", url: SITE_LOGO });
     expect([res.status, (await res.json()).error]).toEqual([403, expect.stringMatching(/read only/)]);
-    viewingAs.mockReturnValue(null);
-    delete process.env.AUTH_SECRET;
-    expect((await post(await route(), { action: "site", url: "valleywanderers.example" })).status).toBe(400);
     expect(readClubSite).not.toHaveBeenCalled();
     expect(readLogoImage).not.toHaveBeenCalled();
   });

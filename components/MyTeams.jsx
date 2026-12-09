@@ -45,7 +45,7 @@ export default function MyTeams({ teams = [], email, admin = null, viewingAs = f
     setCookie("team_slug", team.teamSlug);
     // Strongest role first; the server falls back to it anyway if this is not held.
     setCookie("act_as", team.hats?.[0]?.role || "viewer");
-    // A per-device identity from team-code days must not outlive the account's role.
+    // A phone that once used a team code may still hold who replied from it.
     clearCookie(`whoami_${team.teamSlug}`);
     window.location.href = "/";
   };
