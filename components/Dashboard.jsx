@@ -34,6 +34,7 @@ import { seasonICS } from "@/lib/ics";
 import { competitionOf, countsForSeason, inSeason, roundLabel, hasSeveralDraws, byKickOff, competitionSquad, inSquad, playersFor, nextFixtureFor, squadSaveNote, SQUAD_NEEDS_SOMEONE, SQUAD_STILL_SAVING } from "@/lib/dashboardData";
 import { fieldOf, sharedGround, roundShort } from "@/lib/dashboardData";
 import { autoAssign, withDuty, dutyMode } from "@/lib/dutyRotation";
+import { outstandingReplies } from "@/lib/outstanding";
 import { gameDutyText, rosterText, loginLine, weekReminderText, reminderWeek } from "@/lib/dutyShare";
 import { roundNameText, roundTag } from "@/lib/rounds";
 import {
@@ -720,6 +721,10 @@ const CSS = `
 .rs-vol-row{display:flex;align-items:center;gap:10px;padding:8px 0;}
 .rs-vol-row .softpill{cursor:pointer;}
 .du-copy{margin-left:8px;border:none;cursor:pointer;font:inherit;}
+.owed{padding:12px 16px;border:1px solid var(--amber);background:var(--amber-tint);}
+.owed-row{display:flex;align-items:center;gap:10px;padding:8px 0;}
+.owed-row+.owed-row{border-top:1px solid var(--line);}
+.owed-btn{background:var(--pitch);color:#fff;}
 .wkrem{padding:12px 16px;}
 .wkrem.due{border:1px solid var(--amber);background:var(--amber-tint);}
 .wkrem-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
@@ -1680,6 +1685,7 @@ export default function App({ view } = {}) {
           );
         })()}
 
+        {!isCoach && screen === "home" && <OutstandingCard {...{ data, me, isCoach, setModal }} />}
         {isCoach && screen === "home" && <WeekReminder key={"top" + remTick} data={data} showToast={showToast} place="top" onShared={() => setRemTick((t) => t + 1)} />}
         {screen === "home" && <HomeTab {...{ data, stats, next, setModal, me, isCoach, openMatch, onOpen: push, onTab: goTab }} />}
         {isCoach && screen === "home" && <WeekReminder key={"foot" + remTick} data={data} showToast={showToast} place="foot" onShared={() => setRemTick((t) => t + 1)} />}
@@ -2211,6 +2217,37 @@ function WeekReminder({ data, showToast, place, onShared }) {
         <button className="washare du-share" onClick={() => { shareToWhatsApp(text, showToast); done(); }}><Send size={13} />Share to WhatsApp</button>
         <button className="softpill" onClick={() => { copyMessage(text, showToast); done(); }}>Copy message</button>
       </div>
+    </div>
+  );
+}
+
+// The first thing a family sees on Home: the replies it still owes for the
+// week ahead, each with a Reply button (the In / Out sheet). Gone once every
+// one is answered, by them or by the coach for them. Reminders being off
+// changes nothing here.
+function OutstandingCard({ data, me, isCoach, setModal }) {
+  const own = ownPlayers(data, { isCoach, me });
+  if (!own.length) return null;
+  const rows = outstandingReplies(data, own, isoLocal(new Date()), 7);
+  if (!rows.length) return null;
+  const n = rows.length;
+  return (
+    <div className="card owed" role="region" aria-label="Replies needed">
+      <div className="dc-label">{n === 1 ? "1 reply needed this week" : `${n} replies needed this week`}</div>
+      {rows.map((r) => {
+        const who = r.player.isSelf ? "You" : firstName(r.player.name);
+        const what = r.kind === "game" ? `${roundShort(r.fixture) ? `${roundShort(r.fixture)} ` : ""}${r.title}` : r.title;
+        const { player, dateISO, time, title, ...target } = r;
+        return (
+          <div className="owed-row" key={`${r.player.id}${r.kind === "game" ? r.fixture.id : r.session.id + r.occ}`}>
+            <div className="rr-body">
+              <div className="rr-name">{who} · {what}</div>
+              <div className="rr-hint">{fmtDate(r.dateISO)}{r.time ? ` · ${r.time}` : ""}</div>
+            </div>
+            <button className="rr-btn owed-btn" aria-label={`Reply for ${who}, ${what}`} onClick={() => setModal({ type: "reply", payload: { ...target, playerId: r.player.id } })}>Reply</button>
+          </div>
+        );
+      })}
     </div>
   );
 }

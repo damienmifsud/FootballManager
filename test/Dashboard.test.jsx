@@ -6897,3 +6897,38 @@ describe("App — the weekly availability reminder", () => {
     expect(await screen.findByText("Message copied")).toBeTruthy();
   });
 });
+
+describe("App — the replies a family still owes lead Home", () => {
+  const parent = () => {
+    const hat = { role: "parent", playerIds: ["p1", "p2"], playerNames: ["Sam Smith", "Alex Smith"] };
+    return { mode: "account", email: "x@a.com", admin: false, clubAdmin: false, teamSlug: "a", teamName: "Test FC", role: "parent", playerIds: ["p1", "p2"], playerNames: ["Sam Smith", "Alex Smith"],
+      hats: [hat], teams: [{ teamSlug: "a", teamName: "Test FC", hats: [hat] }], canSwitch: false, memberships: [] };
+  };
+  const load = async (fixtures) => {
+    fetch.mockImplementation((url) => (String(url).includes("/api/me") ? Promise.resolve({ ok: true, json: async () => parent() }) : Promise.resolve({ ok: true, json: async () => ({ ok: true }) })));
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData({
+      players: [{ id: "p1", name: "Sam Smith", number: 7 }, { id: "p2", name: "Alex Smith", number: 9 }, { id: "p3", name: "Milo Park", number: 4 }],
+      fixtures
+    })) });
+    render(<App />);
+    await waitForLoaded();
+  };
+  const game = (over) => ({ id: "f1", round: 7, status: "upcoming", dateISO: daysFromNow(3), time: "09:00", opponent: "Wests", homeAway: "H", venue: "Perry Park", availability: {}, ...over });
+
+  it("lists each child's unanswered events this week, and Reply opens the In / Out sheet", async () => {
+    await load([game({ availability: { p2: { status: "in", by: "Coach", at: 1 } } }), game({ id: "f2", round: 9, dateISO: daysFromNow(20), opponent: "Far FC" })]);
+    const card = await screen.findByRole("region", { name: "Replies needed" });
+    expect(within(card).getByText("1 reply needed this week")).toBeTruthy(); // Alex was answered by the coach; the far game isn't this week
+    expect(within(card).getByText(/^Sam · .*vs Wests$/)).toBeTruthy();
+    expect(within(card).queryByText(/Alex/)).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: /^Reply for Sam/ }));
+    expect(await screen.findByText("Reply for Sam", { selector: ".rs-title" })).toBeTruthy();
+    fireEvent.click(within(document.querySelector(".sheet")).getByRole("button", { name: "In" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Replies needed" })).toBeNull());
+  });
+
+  it("isn't there when nothing is owed", async () => {
+    await load([game({ availability: { p1: { status: "out", reason: "Away" }, p2: { status: "in" } } })]);
+    expect(screen.queryByRole("region", { name: "Replies needed" })).toBeNull();
+  });
+});

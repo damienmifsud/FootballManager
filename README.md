@@ -962,6 +962,11 @@ volunteered and can't take it; the family that has it can hand it back there. Wi
 asked of volunteers, a family may put its own player in goal (otherwise only a coach
 picks the keeper). The choice is kept in `team.dutyModes` through `/api/team-settings`.
 
+**Replies needed.** The first card on a family's Home lists the replies it still owes for
+the next seven days, one row for each of its players' games and training with no In or
+Out yet, each with a Reply button. A reply the coach or manager gave for them counts, and
+the card goes once nothing is owed (`lib/outstanding.js`).
+
 **Sharing to the team's WhatsApp group.** The site never posts to WhatsApp itself: a
 coach's Share to WhatsApp button copies the message and opens WhatsApp with it, to pick
 the group (Copy message only copies). Each message ends by asking people to log in to
