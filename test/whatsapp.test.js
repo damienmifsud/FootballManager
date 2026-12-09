@@ -21,7 +21,7 @@ describe("the settings", () => {
 
 describe("settings pasted from a web page", () => {
   it("are read without the quotes, spaces and invisible characters that came with them", () => {
-    const pasted = { WHATSAPP_TOKEN: ' "tok" ', WHATSAPP_PHONE_NUMBER_ID: "\u200B123456789012345\uFEFF", WHATSAPP_TEMPLATE: "'sign_in_code'\n", WHATSAPP_TEMPLATE_LANG: " en_AU " };
+    const pasted = { WHATSAPP_TOKEN: ' "tok" ', WHATSAPP_PHONE_NUMBER_ID: "\u202A\u200B1234567\u200E89012345\u202C\uFEFF", WHATSAPP_TEMPLATE: "'sign_in_code'\n", WHATSAPP_TEMPLATE_LANG: " en_AU " };
     expect(whatsappSetting(pasted)).toEqual({ token: "tok", phoneId: "123456789012345", template: "sign_in_code", lang: "en_AU", version: "v23.0" });
   });
 
