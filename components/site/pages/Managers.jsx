@@ -280,15 +280,45 @@ export default function ManagersPage({ priced = false, home = "/" }) {
             </div>
             <h2 className="fm-h2">{"A duty roster "}
               <em>nobody chases.</em></h2>
-            <p className="fm-lead">Fruit, jerseys and who's in goal, round by round. Families put their hand up and you fill the gaps.</p>
+            <p className="fm-lead">Fruit, jerseys and who's in goal, round by round. Let it assign itself down the squad, or let families put their hand up.</p>
             <ul className="fm-points">
               <li>
                 <span className="fm-disc">
-                  <Icon name="apple" size={20} />
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m17 2 4 4-4 4" />
+                    <path d="M3 11v-1a4 4 0 0 1 4-4h14" />
+                    <path d="m7 22-4-4 4-4" />
+                    <path d="M21 13v1a4 4 0 0 1-4 4H3" />
+                  </svg>
                 </span>
                 <div>
-                  <b>Families volunteer</b>
-                  <p>An empty fruit or jersey slot has an I'll do it button for families.</p>
+                  <b>Auto-assign or volunteers</b>
+                  <p>Choose for each duty: work down the squad in order, or an I'll do it button for families.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+                    <path d="M21 3v5h-5" />
+                    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+                    <path d="M8 16H3v5" />
+                  </svg>
+                </span>
+                <div>
+                  <b>Handed on, not dropped</b>
+                  <p>If the player on a duty replies Out, it passes to the next in line.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+                  </svg>
+                </span>
+                <div>
+                  <b>Shared to the group</b>
+                  <p>Send the round's duties to the WhatsApp group, with a link back to the app.</p>
                 </div>
               </li>
               <li>
@@ -307,15 +337,6 @@ export default function ManagersPage({ priced = false, home = "/" }) {
                 <div>
                   <b>Only the jobs your team runs</b>
                   <p>Duties are switched on team by team, so the ones you don't use stay out of everyone's way.</p>
-                </div>
-              </li>
-              <li>
-                <span className="fm-disc">
-                  <Icon name="sparkles" size={20} />
-                </span>
-                <div>
-                  <b>The assistant knows the roster</b>
-                  <p>Who's on fruit this week? Families ask the assistant instead of you.</p>
                 </div>
               </li>
             </ul>
@@ -358,6 +379,146 @@ export default function ManagersPage({ priced = false, home = "/" }) {
               <h3 className="fm-h3">This season's results so far</h3>
               <p>Paste one line per game and the season so far fills in.</p>
             </div>
+          </div>
+        </div>
+      </section>
+      <section id="ai" className="fm-sec">
+        <div className="fm-wrap fm-feat">
+          <div className="fm-feat-copy">
+            <div className="fm-eyebrow">
+              <i />AI assistants
+            </div>
+            <h2 className="fm-h2">{"Your AI, "}
+              <em>doing the admin.</em></h2>
+            <p className="fm-lead">Link ChatGPT, Claude, Grok or Microsoft Copilot, then ask who hasn't replied or fix a kick-off time without opening the app.</p>
+            <ul className="fm-points">
+              <li>
+                <span className="fm-disc">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+                  </svg>
+                </span>
+                <div>
+                  <b>Who hasn't replied?</b>
+                  <p>Replies, duties and the draw: ask, and it answers from your team.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+                    <path d="M21 3v5h-5" />
+                    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+                    <path d="M8 16H3v5" />
+                  </svg>
+                </span>
+                <div>
+                  <b>Changes, done for you</b>
+                  <p>Change a game's details, fetch the fixtures again, record a result or add a player. Each one is read back first.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                    <line x1="12" x2="12" y1="19" y2="22" />
+                  </svg>
+                </span>
+                <div>
+                  <b>Out loud, if you like</b>
+                  <p>Talk instead of typing, with your assistant's mic or Claude's voice mode.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                </span>
+                <div>
+                  <b>Your access, nothing more</b>
+                  <p>It changes only what you can, and deleting a game, training or player waits for your OK in the app.</p>
+                </div>
+              </li>
+            </ul>
+          </div>
+          <div className="fm-stage">
+            <div className="fm-picture">
+              <figure aria-label="A coach talking to their own AI assistant, linked to FootballMGR: recording a 3–1 win with the scorers, then asking who hasn't replied for training" style={{ position: "relative", margin: "0", flex: "0 0 auto", zoom: "var(--fm-ps,.8)" }}>
+                <div style={{ width: "410px", padding: "10px", borderRadius: "56px", background: "#1A1012", boxShadow: "0 50px 100px -40px rgba(6,20,13,.45),0 18px 40px rgba(6,20,13,.12),inset 0 0 0 1px rgba(255,255,255,.08)" }}>
+                  <div style={{ position: "relative", height: "844px", overflow: "hidden", borderRadius: "46px", background: "#F4F4F3", textAlign: "left" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "26px 18px 12px", background: "rgba(255,255,255,.96)", borderBottom: "1px solid #E7E3E3" }}>
+                      <span style={{ width: "36px", height: "36px", borderRadius: "12px", background: "#1A1012", color: "#FFFFFF", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
+                        <Icon name="sparkles" size={17} />
+                      </span>
+                      <div style={{ flex: "1", minWidth: "0" }}>
+                        <div style={{ fontSize: "15px", fontWeight: "800", lineHeight: "1.2" }}>Your AI assistant</div>
+                        <div style={{ marginTop: "2px", fontSize: "11px", fontWeight: "600", color: "#6B5A5D" }}>Linked to FootballMGR</div>
+                      </div>
+                      <span style={{ display: "inline-flex", alignItems: "center", flexShrink: "0", padding: "6px 11px", borderRadius: "999px", background: "#E6F6EC", color: "#17703D", fontSize: "11px", fontWeight: "800", lineHeight: "1.2" }}>Connected</span>
+                    </div>
+                    <div style={{ padding: "4px 16px 0" }}>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", marginTop: "12px" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10.5px", fontWeight: "700", color: "#6B5A5D", marginBottom: "4px" }}>
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                            <line x1="12" x2="12" y1="19" y2="22" />
+                          </svg>Said out loud
+                        </span>
+                        <div style={{ maxWidth: "82%", padding: "10px 13px", borderRadius: "18px 18px 4px 18px", background: "#1A1012", color: "#FFFFFF", fontSize: "14px", lineHeight: "1.4" }}>We won 3–1. Mia scored two and Ava got one.</div>
+                      </div>
+                      <div style={{ marginTop: "12px", maxWidth: "88%", padding: "11px 13px", borderRadius: "18px 18px 18px 4px", background: "#FFFFFF", border: "1px solid #E7E3E3", fontSize: "14px", lineHeight: "1.45", color: "#1A1012" }}>Round 6 against Bayside Rovers: Olympic FC U9 Reds 3, Bayside Rovers 1. Goals: Mia K. 2, Ava R. 1. Save it?</div>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", marginTop: "12px" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10.5px", fontWeight: "700", color: "#6B5A5D", marginBottom: "4px" }}>
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                            <line x1="12" x2="12" y1="19" y2="22" />
+                          </svg>Said out loud
+                        </span>
+                        <div style={{ maxWidth: "82%", padding: "10px 13px", borderRadius: "18px 18px 4px 18px", background: "#1A1012", color: "#FFFFFF", fontSize: "14px", lineHeight: "1.4" }}>Yes, save it.</div>
+                      </div>
+                      <div style={{ marginTop: "12px", maxWidth: "88%", padding: "11px 13px", borderRadius: "18px 18px 18px 4px", background: "#FFFFFF", border: "1px solid #E7E3E3", fontSize: "14px", lineHeight: "1.45", color: "#1A1012" }}>Saved. It's on the game for the team to see.
+                        <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "9px", padding: "9px 10px", borderRadius: "12px", background: "#F1EDEE" }}>
+                          <span style={{ width: "30px", height: "30px", borderRadius: "9px", background: "#FFF1DA", color: "#B3760A", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
+                            <Icon name="trophy" size={15} />
+                          </span>
+                          <div style={{ flex: "1", minWidth: "0" }}>
+                            <div style={{ fontSize: "13px", fontWeight: "800" }}>Round 6 · Won 3–1</div>
+                            <div style={{ fontSize: "11.5px", color: "#6B5A5D" }}>Goals: Mia K. 2, Ava R. 1</div>
+                          </div>
+                          <span style={{ display: "inline-flex", alignItems: "center", flexShrink: "0", padding: "6px 11px", borderRadius: "999px", background: "#E6F6EC", color: "#17703D", fontSize: "11px", fontWeight: "800", lineHeight: "1.2" }}>Saved</span>
+                        </div></div>
+                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", marginTop: "12px" }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "10.5px", fontWeight: "700", color: "#6B5A5D", marginBottom: "4px" }}>
+                          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                            <line x1="12" x2="12" y1="19" y2="22" />
+                          </svg>Said out loud
+                        </span>
+                        <div style={{ maxWidth: "82%", padding: "10px 13px", borderRadius: "18px 18px 4px 18px", background: "#1A1012", color: "#FFFFFF", fontSize: "14px", lineHeight: "1.4" }}>Who hasn't replied for Thursday's training?</div>
+                      </div>
+                      <div style={{ marginTop: "12px", maxWidth: "88%", padding: "11px 13px", borderRadius: "18px 18px 18px 4px", background: "#FFFFFF", border: "1px solid #E7E3E3", fontSize: "14px", lineHeight: "1.45", color: "#1A1012" }}>Three still to reply: Leo P., Noah T. and Finn C.</div>
+                    </div>
+                    <div style={{ position: "absolute", left: "0", right: "0", bottom: "0", display: "flex", alignItems: "center", gap: "10px", padding: "12px 16px 26px", background: "#FFFFFF", borderTop: "1px solid #E7E3E3" }}>
+                      <div style={{ flex: "1", minHeight: "44px", display: "flex", alignItems: "center", padding: "0 16px", borderRadius: "999px", background: "#F1EDEE", fontSize: "14px", color: "#6B5A5D" }}>Ask about your team</div>
+                      <span style={{ width: "44px", height: "44px", borderRadius: "50%", background: "#C8102E", color: "#FFFFFF", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                          <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                          <line x1="12" x2="12" y1="19" y2="22" />
+                        </svg>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </figure>
+            </div>
+            <p className="fm-stage-note">Recording a win out loud, then checking replies.</p>
           </div>
         </div>
       </section>
@@ -437,7 +598,17 @@ export default function ManagersPage({ priced = false, home = "/" }) {
                 <li>
                   <span>
                     <Icon name="check" size={18} />
+                  </span>The club's session plans on every training
+                </li>
+                <li>
+                  <span>
+                    <Icon name="check" size={18} />
                   </span>Duties, calendar and Ask
+                </li>
+                <li>
+                  <span>
+                    <Icon name="check" size={18} />
+                  </span>Link ChatGPT, Claude, Grok or Copilot
                 </li>
                 <li>
                   <span>
@@ -538,7 +709,7 @@ export default function ManagersPage({ priced = false, home = "/" }) {
                 <span>
                   <Icon name="plus" size={18} />
                 </span></summary>
-              <p>Coaches and managers can assign or clear any duty. Families can claim fruit and jersey duty for their own family.</p>
+              <p>Coaches and managers. Set each duty to assign itself down the squad or to take volunteers, and assign, change or clear any slot yourself. Families can claim fruit and jersey duty for their own family.</p>
             </details>
             <details>
               <summary>What does it cost?

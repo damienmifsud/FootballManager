@@ -193,12 +193,12 @@ export default function ClubsPage({ priced = false, home = "/" }) {
             <div className="fm-card">
               <span className="fm-num gk" aria-hidden="true">1</span>
               <h3 className="fm-h3">Team name and age group</h3>
-              <p>The age group sets the match format: 4-a-side at U6 and U7, 7-a-side at U8 and U9, 9-a-side at U10 and U11.</p>
+              <p>U8 to U16. The age group sets the match format: 7-a-side at U8 and U9, 9-a-side from U10 to U12, and 11-a-side from U13.</p>
             </div>
             <div className="fm-card">
               <span className="fm-num" aria-hidden="true">2</span>
-              <h3 className="fm-h3">Playing kit</h3>
-              <p>Home and away kits, so the app tells families what to wear to each game.</p>
+              <h3 className="fm-h3">Club and kit</h3>
+              <p>Pick the club first, and its logo and home and away kit colours come with it, so families know what to wear to each game.</p>
             </div>
             <div className="fm-card">
               <span className="fm-num" aria-hidden="true">3</span>
@@ -413,8 +413,133 @@ export default function ClubsPage({ priced = false, home = "/" }) {
           </figure>
         </div>
       </section>
-      <section id="teams" className="fm-sec white">
+      <section id="sessions" className="fm-sec white">
         <div className="fm-wrap fm-feat rev">
+          <div className="fm-feat-copy">
+            <div className="fm-eyebrow">
+              <i />Session plans
+            </div>
+            <h2 className="fm-h2">{"Your session plans, "}
+              <em>on every coach's phone.</em></h2>
+            <p className="fm-lead">Email the week's plan to FootballMGR. It's read line by line, checked by a club admin, and then every coach can run it from their training.</p>
+            <ul className="fm-points">
+              <li>
+                <span className="fm-disc">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect width="20" height="16" x="2" y="4" rx="2" />
+                    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+                  </svg>
+                </span>
+                <div>
+                  <b>Emailed, not uploaded</b>
+                  <p>Send each plan's PDF to the club's plans address. Nobody has to download or upload a thing.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <Icon name="shield-check" size={20} />
+                </span>
+                <div>
+                  <b>Checked before coaches see it</b>
+                  <p>Each plan is read line by line, then waits for a club admin to look it over and add it to the library.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <Icon name="calendar-days" size={20} />
+                </span>
+                <div>
+                  <b>Kept to its week</b>
+                  <p>Each plan is kept for the week it's written for, from the Monday it begins.</p>
+                </div>
+              </li>
+              <li>
+                <span className="fm-disc">
+                  <Icon name="clipboard-list" size={20} />
+                </span>
+                <div>
+                  <b>The club's words, kept</b>
+                  <p>Coaches get the plan as written, with the club's diagrams. A coach's own sessions are marked as drafted, never as the club's.</p>
+                </div>
+              </li>
+            </ul>
+          </div>
+          <div className="fm-stage">
+            <div className="fm-picture">
+              <figure aria-label="Club admin: session plans that arrived by email, one ready to review and one still being read" style={{ position: "relative", margin: "0", width: "540px", maxWidth: "100%", color: "#1A1012", fontFamily: "var(--fm-f-dm-sans),system-ui,sans-serif" }}>
+                <div style={{ borderRadius: "18px", background: "#FFFFFF", boxShadow: "0 50px 100px -40px rgba(6,20,13,.6),0 18px 40px rgba(6,20,13,.2)", overflow: "hidden", textAlign: "left" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "6px", padding: "11px 14px", background: "#F1EDEE", borderBottom: "1px solid #E7E3E3" }}>
+                    <span style={{ width: "10px", height: "10px", borderRadius: "50%", background: "#D9D2D3" }} />
+                    <span style={{ width: "10px", height: "10px", borderRadius: "50%", background: "#D9D2D3" }} />
+                    <span style={{ width: "10px", height: "10px", borderRadius: "50%", background: "#D9D2D3" }} />
+                    <span style={{ marginLeft: "10px", flex: "1", maxWidth: "280px", padding: "5px 12px", borderRadius: "8px", background: "#FFFFFF", fontSize: "12px", color: "#6B5A5D" }}>footballmgr.au/admin</span>
+                  </div>
+                  <div style={{ padding: "18px", background: "#F4F4F3" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "14px" }}>
+                      <img src="/site-assets/crest-olympic-fc.png" alt="" style={{ width: "34px", height: "34px", objectFit: "contain" }} />
+                      <div>
+                        <div style={{ fontSize: "15px", fontWeight: "800" }}>Olympic FC</div>
+                        <div style={{ fontSize: "12px", color: "#6B5A5D" }}>Club admin · Session plans</div>
+                      </div>
+                      <span style={{ marginLeft: "auto" }}>
+                        <span style={{ padding: "3px 9px", borderRadius: "999px", background: "#F1EDEE", color: "#6B5A5D", fontSize: "11.5px", fontWeight: "800", whiteSpace: "nowrap" }}>5 in the library</span>
+                      </span>
+                    </div>
+                    <div style={{ padding: "16px 18px", background: "#FFFFFF", border: "1px solid #E7E3E3", borderRadius: "18px" }}>
+                      <div style={{ fontSize: "11px", fontWeight: "700", letterSpacing: ".14em", textTransform: "uppercase", color: "#6B5A5D", marginBottom: "2px" }}>Received by email</div>
+                      <div style={{ display: "flex", gap: "12px", padding: "13px 0", borderBottom: "1px solid #E7E3E3" }}>
+                        <span style={{ width: "38px", height: "44px", borderRadius: "8px", background: "#FDEAEC", color: "#C8102E", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+                            <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+                            <path d="M10 9H8" />
+                            <path d="M16 13H8" />
+                            <path d="M16 17H8" />
+                          </svg>
+                        </span>
+                        <div style={{ flex: "1", minWidth: "0" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                            <span style={{ fontSize: "15px", fontWeight: "800" }}>Cycle 1 · Week 6</span>
+                            <span style={{ padding: "3px 9px", borderRadius: "999px", background: "#E6F6EC", color: "#17703D", fontSize: "11.5px", fontWeight: "800", whiteSpace: "nowrap" }}>Ready to review</span>
+                          </div>
+                          <div style={{ marginTop: "3px", fontSize: "12.5px", color: "#6B5A5D" }}>Week beginning Mon 15 Feb</div>
+                          <div style={{ marginTop: "6px", fontSize: "13px", lineHeight: "1.45", color: "#1A1012" }}>Nothing to answer. Look it over and add it.</div>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: "10px" }}>
+                            <span style={{ display: "inline-flex", alignItems: "center", minHeight: "32px", padding: "0 12px", borderRadius: "10px", background: "#1A1012", color: "#FFFFFF", fontSize: "12.5px", fontWeight: "800" }}>Add to the library</span>
+                            <span style={{ display: "inline-flex", alignItems: "center", minHeight: "32px", padding: "0 12px", borderRadius: "10px", background: "#F1EDEE", color: "#1A1012", fontSize: "12.5px", fontWeight: "800" }}>Dismiss</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ display: "flex", gap: "12px", padding: "13px 0" }}>
+                        <span style={{ width: "38px", height: "44px", borderRadius: "8px", background: "#FDEAEC", color: "#C8102E", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: "0" }}>
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+                            <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+                            <path d="M10 9H8" />
+                            <path d="M16 13H8" />
+                            <path d="M16 17H8" />
+                          </svg>
+                        </span>
+                        <div style={{ flex: "1", minWidth: "0" }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                            <span style={{ fontSize: "15px", fontWeight: "800" }}>Cycle 1 · Week 7</span>
+                            <span style={{ padding: "3px 9px", borderRadius: "999px", background: "#F1EDEE", color: "#6B5A5D", fontSize: "11.5px", fontWeight: "800", whiteSpace: "nowrap" }}>Reading the plan…</span>
+                          </div>
+                          <div style={{ marginTop: "3px", fontSize: "12.5px", color: "#6B5A5D" }}>Arrived 2 minutes ago</div>
+                          <div style={{ marginTop: "6px", fontSize: "13px", lineHeight: "1.45", color: "#1A1012" }}>This can take a minute or two.</div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </figure>
+            </div>
+            <p className="fm-stage-note">Plans that arrived by email, waiting for a club admin.</p>
+          </div>
+        </div>
+      </section>
+      <section id="teams" className="fm-sec">
+        <div className="fm-wrap fm-feat">
           <div className="fm-feat-copy">
             <div className="fm-eyebrow">
               <i />Every team
@@ -464,6 +589,21 @@ export default function ClubsPage({ priced = false, home = "/" }) {
                   <p>Each team's assistant answers from its own schedule and the documents its coaches add, like the club's wet weather policy.</p>
                 </div>
               </li>
+              <li>
+                <span className="fm-disc">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="13.5" cy="6.5" r=".5" fill="currentColor" />
+                    <circle cx="17.5" cy="10.5" r=".5" fill="currentColor" />
+                    <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
+                    <circle cx="6.5" cy="12.5" r=".5" fill="currentColor" />
+                    <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 11.994 2z" />
+                  </svg>
+                </span>
+                <div>
+                  <b>In your club's colours</b>
+                  <p>Sign-in, club admin and every team's pages wear the club's colours and crest.</p>
+                </div>
+              </li>
             </ul>
           </div>
           <div className="fm-stage">
@@ -472,7 +612,7 @@ export default function ClubsPage({ priced = false, home = "/" }) {
           </div>
         </div>
       </section>
-      <section id="pricing" className="fm-sec">
+      <section id="pricing" className="fm-sec white">
         <div className="fm-wrap">
           <div className="fm-head-c">
             <div className="fm-eyebrow">
@@ -605,6 +745,20 @@ export default function ClubsPage({ priced = false, home = "/" }) {
                   <Icon name="plus" size={18} />
                 </span></summary>
               <p>No. Draws come from Squadi, Dribl or Majestri, and a team can import its games from a spreadsheet instead.</p>
+            </details>
+            <details>
+              <summary>How do our session plans get in?
+                <span>
+                  <Icon name="plus" size={18} />
+                </span></summary>
+              <p>Email each plan's PDF to the club's plans address. FootballMGR reads it line by line, and a club admin checks it and adds it to the library before coaches see it.</p>
+            </details>
+            <details>
+              <summary>Can the club use Microsoft Copilot with it?
+                <span>
+                  <Icon name="plus" size={18} />
+                </span></summary>
+              <p>Yes. With a club Microsoft account, the club can add FootballMGR as an agent in Copilot and Teams. Anyone can also link ChatGPT, Claude or Grok themselves.</p>
             </details>
             <details>
               <summary>Does the club pay, or each team?

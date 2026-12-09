@@ -21,7 +21,7 @@ describe("the public site's pages", () => {
       expect(p.title, p.key).toMatch(/^FootballMGR · |· FootballMGR$/);
       expect(p.description.length, p.key).toBeGreaterThan(40);
     }
-    expect(OVERVIEW.title).toBe("FootballMGR · Saturday, sorted");
+    expect(OVERVIEW.title).toBe("FootballMGR · Weekends, sorted");
   });
 
   it("pageFor finds a /for page by its name, and nothing else", () => {
