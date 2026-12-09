@@ -10,7 +10,7 @@ vi.mock("@/lib/store", () => ({ countHit, peekCount }));
 vi.mock("@/lib/mobileSignIn", () => ({ emailForMobile, newCode, mobileKey: (m) => "key-" + m }));
 vi.mock("@/lib/whatsapp", async (orig) => ({ ...(await orig()), sendCode }));
 
-const KEYS = ["AUTH_SECRET", "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_TEMPLATE", "WHATSAPP_CODES_PER_DAY"];
+const KEYS = ["AUTH_SECRET", "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_TEMPLATE", "WHATSAPP_CODES_PER_DAY", "APP_ENV"];
 let saved, counts, log;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -57,6 +57,16 @@ describe("POST /api/sign-in-code", () => {
     delete process.env.WHATSAPP_TOKEN;
     expect((await post({ mobile: "0412 345 678" })).status).toBe(404);
     expect(emailForMobile).not.toHaveBeenCalled();
+  });
+
+  it("half set up, says which setting is wrong: in the log, and in the answer on a development site only", async () => {
+    process.env.WHATSAPP_PHONE_NUMBER_ID = "+1 555 909 1796";
+    let res = await post({ mobile: "0412 345 678" });
+    expect([res.status, await res.json()]).toEqual([404, { error: "off" }]);
+    expect(log.mock.calls[0][0]).toBe("WhatsApp sign-in is off: WHATSAPP_PHONE_NUMBER_ID should be digits only (the number's ID, not the phone number)");
+    process.env.APP_ENV = "development";
+    res = await post({ mobile: "0412 345 678" });
+    expect(await res.json()).toEqual({ error: "off", why: "WHATSAPP_PHONE_NUMBER_ID should be digits only (the number's ID, not the phone number)" });
   });
 
   it("sends one number three codes in a while, then says wait", async () => {
