@@ -44,6 +44,11 @@ describe("GET /api/find-team", () => {
     expect([...counts.keys()].join(" ")).not.toMatch(/203\.0|198\.51/);
   });
 
+  it("counts by the address the site's proxy added, not one the sender wrote in front of it", async () => {
+    for (let i = 0; i < SEARCHES_PER_ADDRESS; i++) expect((await ask("q=sea", `10.0.${i >> 8}.${i & 255}, 203.0.113.7`)).status).toBe(200);
+    expect((await ask("q=sea", "10.9.9.9, 203.0.113.7")).status).toBe(429);
+  });
+
   it("still searches when the count can't be read, and says so when the index can't", async () => {
     countHit.mockRejectedValue(new Error("down"));
     expect((await ask("q=sea")).status).toBe(200);

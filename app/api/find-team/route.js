@@ -1,8 +1,7 @@
-import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { readLibrary } from "@/lib/clubLogoStore";
 import { countHit } from "@/lib/store";
-import { addressGroup } from "@/lib/mcp/oauth";
+import { senderOf } from "@/lib/mcp/oauth";
 import { buildIndex, findTeams, findClubs } from "@/lib/teamFinder";
 
 export const dynamic = "force-dynamic";
@@ -32,18 +31,15 @@ async function currentIndex() {
 export function forgetIndex() { index = null; builtAt = 0; }
 
 const json = (body, status = 200, extra = {}) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store", ...extra } });
-const sender = (req) => {
-  const fwd = req.headers.get("x-forwarded-for") || "";
-  const who = addressGroup(fwd.split(",")[0].trim() || req.headers.get("x-real-ip") || "unknown");
-  return createHash("sha256").update(who).digest("hex").slice(0, 24);
-};
 
 export async function GET(req) {
   const url = new URL(req.url);
   const kind = url.searchParams.get("kind") === "club" ? "club" : "team";
   const q = url.searchParams.get("q") || "";
-  // A count that can't be read never stops a search.
-  const hits = await countHit(`find:from:${sender(req)}`, SEARCH_SECONDS).catch(() => 0);
+  // Counted by the address the site's own proxy saw (senderOf: the last in
+  // X-Forwarded-For, never the first, which the sender writes), under a hash
+  // of it. A count that can't be read never stops a search.
+  const hits = await countHit(`find:from:${senderOf(req)}`, SEARCH_SECONDS).catch(() => 0);
   if (hits > SEARCHES_PER_ADDRESS) return json({ error: "too many" }, 429);
   let idx;
   try {
