@@ -899,6 +899,10 @@ its email can reach is on a row that names the same mobile:
   two children needs the mobile on both records, and a coach named only in the team's
   `coachEmails`, or a player with their own email, signs in with the email.
 
+When someone says no code came, the super admin, signed in, opens
+`/api/sign-in-code?mobile=0412345678`, which says whether that mobile can sign in and,
+if not, why.
+
 Anyone this leaves out is sent no code and signs in with their email as before; the
 page says the same thing either way ("If 0412 345 678 is on a team, we've sent it a
 code"), so it can't be used to find out whose numbers the club holds. It is checked

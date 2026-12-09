@@ -6,7 +6,9 @@ import { addressGroup } from "@/lib/mcp/oauth";
 import { normaliseMobile } from "@/lib/mobile";
 import { whatsappSetting, whatsappProblem, sendCode } from "@/lib/whatsapp";
 import { isDevSite } from "@/lib/siteEnv";
-import { emailForMobile, newCode, mobileKey } from "@/lib/mobileSignIn";
+import { emailForMobile, mobileAnswer, newCode, mobileKey } from "@/lib/mobileSignIn";
+import { auth } from "@/auth";
+import { isAdminEmail } from "@/lib/directory";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +24,9 @@ export const dynamic = "force-dynamic";
 //   429 { error: "wait" } too many codes asked for from one address, or for
 //                         one number, in a short while
 //   503 { error: "send" } the day's codes are used up, or WhatsApp refused
+// GET ?mobile=  the super admin asks why a mobile gets no code: { mobile,
+//   canSignIn, email?, why? }. For "a parent says no code came". 403 to
+//   anyone else, as the reasons name emails, teams and players.
 // Each code costs money, so they are capped three ways.
 export const PER_ADDRESS = 10;
 export const PER_MOBILE = 3;
@@ -73,4 +78,17 @@ export async function POST(req) {
   }
   await countHit(day, 2 * 24 * 3600);
   return json({ ok: true });
+}
+
+export async function GET(req) {
+  const session = await auth();
+  if (!isAdminEmail(session?.user?.email)) return json({ error: "forbidden" }, 403);
+  const typed = new URL(req.url).searchParams.get("mobile");
+  const answer = await mobileAnswer(typed);
+  return json({
+    mobile: normaliseMobile(typed),
+    canSignIn: !!answer.email,
+    ...(answer.email ? { email: answer.email } : { why: answer.why }),
+    ...(whatsappSetting() ? {} : { whatsapp: "WhatsApp sign-in is off on this site: " + (whatsappProblem() || "its settings are missing") })
+  });
 }

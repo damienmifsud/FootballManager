@@ -114,6 +114,19 @@ describe("emailForMobile", () => {
   });
 });
 
+describe("mobileAnswer", () => {
+  it("says why a mobile can't sign in, for the super admin", async () => {
+    docs.a.players.push({ id: "p3", name: "Eli", guardians: [{ name: "Mum", mobile: "", email: "mum@a.com" }] });
+    docs.b.players[0].guardians = [{ name: "Boss", mobile: "0477 000 000", email: "owner@club.com" }];
+    const { mobileAnswer } = await load();
+    expect(await mobileAnswer("0400111222")).toEqual({ email: "kim@a.com" });
+    expect((await mobileAnswer("nope")).why).toBe("That isn't a mobile number.");
+    expect((await mobileAnswer("0455 555 555")).why).toContain("isn't beside an email on any record");
+    expect((await mobileAnswer("0477 000 000")).why).toBe("This mobile is beside owner@club.com, a super admin, and a super admin can't sign in with a mobile. Sign in with the email.");
+    expect((await mobileAnswer(MUM)).why).toBe("This mobile is beside mum@a.com, which is also parent of Eli in Team A (the mobile isn't on that record beside this email). Everything the email reaches must name this mobile. Sign in with the email.");
+  });
+});
+
 describe("mobileStillBacks", () => {
   it("says whether the mobile still signs in as the email, kept for half a minute", async () => {
     const { mobileStillBacks, forgetMobileChecks } = await load();

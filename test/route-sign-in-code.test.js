@@ -3,11 +3,13 @@ import { fakeRequest } from "./helpers/fakeRequest";
 
 // /api/sign-in-code: sends a code to a mobile on WhatsApp. The store, the
 // lookup and WhatsApp are stand-ins.
-const { countHit, peekCount, emailForMobile, newCode, sendCode } = vi.hoisted(() => ({
-  countHit: vi.fn(), peekCount: vi.fn(), emailForMobile: vi.fn(), newCode: vi.fn(), sendCode: vi.fn()
+const { countHit, peekCount, emailForMobile, mobileAnswer, newCode, sendCode, auth } = vi.hoisted(() => ({
+  countHit: vi.fn(), peekCount: vi.fn(), emailForMobile: vi.fn(), mobileAnswer: vi.fn(), newCode: vi.fn(), sendCode: vi.fn(), auth: vi.fn()
 }));
+vi.mock("@/auth", () => ({ auth }));
+vi.mock("@/lib/directory", () => ({ isAdminEmail: (e) => e === "owner@club.com" }));
 vi.mock("@/lib/store", () => ({ countHit, peekCount }));
-vi.mock("@/lib/mobileSignIn", () => ({ emailForMobile, newCode, mobileKey: (m) => "key-" + m }));
+vi.mock("@/lib/mobileSignIn", () => ({ emailForMobile, mobileAnswer, newCode, mobileKey: (m) => "key-" + m }));
 vi.mock("@/lib/whatsapp", async (orig) => ({ ...(await orig()), sendCode }));
 
 const KEYS = ["AUTH_SECRET", "WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID", "WHATSAPP_TEMPLATE", "WHATSAPP_CODES_PER_DAY", "APP_ENV"];
@@ -97,5 +99,30 @@ describe("POST /api/sign-in-code", () => {
     expect([res.status, await res.json()]).toEqual([503, { error: "send" }]);
     expect(log).toHaveBeenCalledWith("sign-in code not sent (HTTP 400 code 131030 OAuthException)");
     expect([...counts.keys()].some((k) => k.startsWith("signin:day:"))).toBe(false);
+  });
+});
+
+describe("GET /api/sign-in-code", () => {
+  const get = async (mobile) => {
+    const { GET } = await import("@/app/api/sign-in-code/route");
+    return GET(fakeRequest({ url: "https://x.test/api/sign-in-code?mobile=" + encodeURIComponent(mobile) }));
+  };
+
+  it("tells the super admin why a mobile gets no code, or whom it signs in as", async () => {
+    auth.mockResolvedValue({ user: { email: "owner@club.com" } });
+    mobileAnswer.mockResolvedValue({ email: null, why: "This mobile is beside two emails." });
+    let res = await get("0412 345 678");
+    expect([res.status, await res.json()]).toEqual([200, { mobile: "+61412345678", canSignIn: false, why: "This mobile is beside two emails." }]);
+    mobileAnswer.mockResolvedValue({ email: "mum@a.com" });
+    res = await get("0412 345 678");
+    expect(await res.json()).toEqual({ mobile: "+61412345678", canSignIn: true, email: "mum@a.com" });
+  });
+
+  it("tells nobody else", async () => {
+    auth.mockResolvedValue({ user: { email: "coach@a.com" } });
+    expect((await get("0412 345 678")).status).toBe(403);
+    auth.mockResolvedValue(null);
+    expect((await get("0412 345 678")).status).toBe(403);
+    expect(mobileAnswer).not.toHaveBeenCalled();
   });
 });
