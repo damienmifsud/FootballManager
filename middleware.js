@@ -12,7 +12,7 @@ export default auth((req) => {
 
   const action = decideAccess({
     pathname,
-    authed: !!req.auth, // signed in via Google / Microsoft / magic-link
+    authed: !!req.auth, // signed in via Google / Microsoft / Apple / magic-link
     // A scheduled job's key goes to the route to be checked (lib/access.js KEYED_PATHS).
     bearer: hasBearer(req.headers.get("authorization")),
     // From the request's own headers: Auth.js has already swapped the address

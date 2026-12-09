@@ -7,7 +7,7 @@ squad, stats, match video) with the things the chat artifact could **not** do:
 2. **A live, subscribable calendar feed** that Google Calendar and Outlook/Microsoft 365
    keep in sync automatically.
 3. **One shared password** protecting the whole site — or, optionally, account
-   login (Google / Microsoft / magic-link) with real roles.
+   login (Google / Microsoft / Apple / magic-link) with real roles.
 
 The dashboard UI is reused unchanged in `components/Dashboard.jsx` (only a `"use client";`
 line was added). A shim (`lib/clientStorage.js`) gives it a server-backed `window.storage`.
@@ -18,11 +18,11 @@ The colour scheme is set with the CSS variables at the top of `components/Dashbo
 
 ## Access model
 
-Everyone signs in with their own email: Google, Microsoft or a magic link. What they can
+Everyone signs in with their own email: Google, Microsoft, Apple or a magic link. What they can
 see and do depends on their role: super admin, club admin, coach, parent or player, with
 optional per-person overrides. The full ladder, how each role is assigned and what it
 can do is in
-[Account login and roles](#account-login-and-roles-google--microsoft--magic-link)
+[Account login and roles](#account-login-and-roles-google--microsoft--apple--magic-link)
 below.
 
 It needs `AUTH_SECRET` and at least one sign-in provider. Until `AUTH_SECRET` is set
@@ -116,7 +116,9 @@ Setting it up, once:
    - Sign-in by email link: copy `AUTH_RESEND_KEY` and `AUTH_EMAIL_FROM` as they are.
      Google or Microsoft sign-in: copy their ids and secrets, and add the development
      address's callback to the same app (`…/api/auth/callback/google` in Google Cloud,
-     `…/api/auth/callback/microsoft-entra-id` in Microsoft Entra).
+     `…/api/auth/callback/microsoft-entra-id` in Microsoft Entra). Apple sign-in: copy
+     its four `AUTH_APPLE_` settings, and add the development address's domain and
+     `…/api/auth/callback/apple` to the same Services ID.
    - `ANTHROPIC_API_KEY`, for Ask, if wanted
    - `SITE_CLUB` = `olympic-fc`, to see a club's name and icon when the site is put on a
      phone's home screen (the development address is no club's), or `none` to see
@@ -360,7 +362,7 @@ logo tile (`/share.png`). There are no analytics.
 **Signing in works from either address.** Sign-in always finishes at `AUTH_URL`'s
 address (on the real site, `olympicfc.footballmgr.au`), so someone who signs in at
 `www.footballmgr.au/login` lands in their team at the club's address, exactly as if they
-had started there. For Google and Microsoft that needs the one-time checks a sign-in
+had started there. For Google, Microsoft and Apple that needs the one-time checks a sign-in
 leaves in cookies to reach the club's address, so when `AUTH_URL` is a `footballmgr.au`
 address they are kept for the whole domain (`lib/authCookies.js`). The sign-in itself
 (the session cookie) stays with the club's address, as before: someone signed in there
@@ -380,8 +382,8 @@ the card in `SignInCard.jsx`). Which one shows depends only on the address
   `colour`). "About FootballMGR" goes to www's overview and "Not Olympic FC?" to
   `www.footballmgr.au/login`; on a development site both stay on it.
 
-The card shows the sign-in form (Google and Microsoft when they're set up, and the email
-link), then "Check your email" once a link is sent.
+The card shows the sign-in form (Google, Microsoft and Apple when they're set up, and the
+email link), then "Check your email" once a link is sent.
 A sign-in link used or out of date comes back as `/login?error=Verification`
 (`pages.error` in `auth.config.js`), which shows "That link has expired", and "Send a new
 link" goes back to the form. Any other `?error=` shows the form with "That sign-in didn't
@@ -839,7 +841,7 @@ The code is in `app/api/mcp` (the endpoint), `lib/mcp/tools` (what an assistant 
 
 ---
 
-## Account login and roles (Google / Microsoft / magic-link)
+## Account login and roles (Google / Microsoft / Apple / magic-link)
 
 `AUTH_SECRET` switches sign-in on, and the site needs it: until it is set nobody can
 sign in. Each provider activates only when its keys are present, so you can start with
@@ -857,6 +859,35 @@ Requires the Upstash adapter (already wired) to store the one-time tokens.
 **Microsoft:** Entra ID → App registrations. Redirect URI
 `https://YOUR-DOMAIN/api/auth/callback/microsoft-entra-id`. Set the three
 `AUTH_MICROSOFT_ENTRA_ID_*` vars.
+
+**Apple:** needs the Apple Developer Program (a paid membership; Apple waives the fee
+for a registered nonprofit that asks). In the Apple Developer account, Certificates,
+Identifiers & Profiles:
+
+1. **Identifiers**, add an **App ID** with "Sign in with Apple" ticked (Apple wants one
+   even with no iPhone app).
+2. **Identifiers**, add a **Services ID** (like `au.footballmgr.signin`; its description
+   is the name people see when they sign in). Tick "Sign in with Apple", **Configure**:
+   the App ID from step 1, under Domains every address people sign in at
+   (`olympicfc.footballmgr.au`, `www.footballmgr.au`), and under Return URLs
+   `https://YOUR-DOMAIN/api/auth/callback/apple` for `AUTH_URL`'s address. Apple takes
+   https addresses only, so it can't be tried on localhost.
+3. **Keys**, add a key with "Sign in with Apple" ticked, for the App ID from step 1.
+   Download the `.p8` file: Apple offers it once.
+
+Set `AUTH_APPLE_ID` (the Services ID's identifier), `AUTH_APPLE_TEAM_ID` (the Team ID,
+top right of the account page), `AUTH_APPLE_KEY_ID` (the key's ID) and
+`AUTH_APPLE_PRIVATE_KEY` (the `.p8` file's contents; where a host keeps a setting on one
+line, put `\n` where the line breaks were). Apple's client secret lasts six months at
+most, so the site makes its own from the key (`lib/appleSignIn.js`) and there is nothing
+to renew. A key that can't be read turns Apple sign-in off and is logged.
+
+Apple offers each person **Hide My Email**, which gives the site an address Apple made
+up. It is on no team, so "No team for this email" tells them how to share their real
+one instead: on the iPhone, Settings, their name, Sign in with Apple, FootballMGR, stop
+using Apple ID, then sign in again and choose Share My Email. The site sends no email
+to Apple's made-up addresses, so there is nothing to register under Apple's "Sign in
+with Apple for Email Communication".
 
 `AUTH_URL` should be your site URL.
 
