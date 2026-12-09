@@ -241,10 +241,6 @@ AUTH_GOOGLE_SECRET|Google sign-in|1|0
 AUTH_MICROSOFT_ENTRA_ID_ID|Microsoft sign-in|0|0
 AUTH_MICROSOFT_ENTRA_ID_SECRET|Microsoft sign-in|1|0
 AUTH_MICROSOFT_ENTRA_ID_ISSUER|Microsoft sign-in|0|0
-AUTH_APPLE_ID|Apple sign-in|0|0
-AUTH_APPLE_TEAM_ID|Apple sign-in|0|0
-AUTH_APPLE_KEY_ID|Apple sign-in|0|0
-AUTH_APPLE_PRIVATE_KEY|Apple sign-in|1|0
 WHATSAPP_TOKEN|sign-in codes on WhatsApp|1|0
 WHATSAPP_PHONE_NUMBER_ID|sign-in codes on WhatsApp|0|0
 WHATSAPP_TEMPLATE|sign-in codes on WhatsApp|0|0

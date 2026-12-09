@@ -5,15 +5,11 @@ import Icon from "@/components/site/Icon";
 import { signOutClean } from "@/lib/signOut";
 import { normaliseMobile, showMobile } from "@/lib/mobile";
 
-// An address Apple made up for someone who chose "Hide My Email" (as
-// lib/appleSignIn.js, which is server-only).
-const isAppleRelay = (email) => /@privaterelay\.appleid\.com$/i.test(String(email || "").trim());
-
 // The sign-in card and the head over it (SignInPage.jsx), as the design canvas
 // draws them in Login.dc.html and LoginClub.dc.html: the same markup, classes
 // and words. Both addresses share it, so the sign-in logic is here only:
-//  - whatever /api/auth/providers reports: Google, Microsoft and Apple when
-//    they're set up, and the email link, then "Check your email". With none (a site
+//  - whatever /api/auth/providers reports: Google and Microsoft when they're
+//    set up, and the email link, then "Check your email". With none (a site
 //    not set up yet, or the list couldn't be read) the card says so, in the
 //    app's own words, not the canvas's;
 //  - a mobile number, when WhatsApp codes are set up ("whatsapp" in that
@@ -27,8 +23,7 @@ const isAppleRelay = (email) => /@privaterelay\.appleid\.com$/i.test(String(emai
 //    (`error` "expired"), whose "Send a new link" returns to the form; for any
 //    other ("failed"), the form with one line over its button;
 //  - signed in but on no team (`screen` "noteam"): "No team for this email",
-//    with Sign out, or a super admin's view-as words. Someone who signed in
-//    with Apple and hid their email is told how to share it instead. "noteams": a club or super
+//    with Sign out, or a super admin's view-as words. "noteams": a club or super
 //    admin of a club with no teams yet, sent to club admin.
 // `club` is the club whose card it is, fixed on its own address. On www, one
 // can be picked from `clubs` ("Your club"), which brands the card the same way
@@ -129,7 +124,7 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
   const loading = providers === null;
   const accounts = !loading && Object.keys(providers).length > 0;
   const noWay = !loading && !accounts;
-  const sso = has("google") || has("microsoft-entra-id") || has("apple");
+  const sso = has("google") || has("microsoft-entra-id");
   const magic = has("resend");
   const whatsapp = has("whatsapp");
   const mobileLine = mobileErr && <p className="fm-err" role="alert">{MOBILE_WORDS[mobileErr]}</p>;
@@ -182,7 +177,6 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
               <div className="fm-si-sso">
                 {has("google") && <button type="button" className="fm-btn fm-btn-out fm-btn-block" onClick={() => signIn("google", { callbackUrl })}>Continue with Google</button>}
                 {has("microsoft-entra-id") && <button type="button" className="fm-btn fm-btn-out fm-btn-block" onClick={() => signIn("microsoft-entra-id", { callbackUrl })}>Continue with Microsoft</button>}
-                {has("apple") && <button type="button" className="fm-btn fm-btn-out fm-btn-block" onClick={() => signIn("apple", { callbackUrl })}>Continue with Apple</button>}
               </div>
             )}
             {sso && (magic || whatsapp) && <div className="fm-si-or" aria-hidden="true">or</div>}
@@ -246,8 +240,6 @@ export default function SignInCard({ club: own = null, clubs = [], change = "/lo
             <b>No team for this email</b>
             {viewAs
               ? <p>You&apos;re viewing as <span className="fm-si-mail">{who}</span>, who has no team access. Head back to <a href="/admin" style={{ color: "var(--fm-ink)", fontWeight: 800 }}>/admin</a> to exit view-as.</p>
-              : isAppleRelay(who)
-                ? <p>You signed in with Apple and chose Hide My Email, so your team can&apos;t be found. On your iPhone, open Settings, your name, Sign in with Apple, FootballMGR, and stop using Apple ID. Then sign in again and choose Share My Email, with the email your coach has for you.</p>
               : <p><span className="fm-si-mail"><span>{who}</span></span> isn&apos;t on a team{club && <span>{" at " + club.name}</span>} yet. Ask your coach to add it to your child&apos;s record, or to your own if you play, then sign in again.</p>}
             {viewAs
               ? <a className="fm-btn fm-btn-out" href="/admin">Back to club admin</a>

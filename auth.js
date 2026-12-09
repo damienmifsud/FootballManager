@@ -2,10 +2,6 @@
 // magic-link (Resend) provider can store verification tokens. Google/Microsoft
 // work with JWT sessions and don't require the adapter.
 //
-// Apple is here too, not in auth.config.js: its client secret is made from a
-// key with node:crypto (lib/appleSignIn.js), which edge middleware can't run.
-// Middleware only reads the session, so it doesn't need the provider.
-//
 // The Resend (email) provider MUST be defined here, in the same config as the
 // adapter — Auth.js refuses to initialise an email provider without an adapter
 // (the MissingAdapter error). Google/Microsoft stay in auth.config.js so they
@@ -14,8 +10,6 @@ import NextAuth from "next-auth";
 import { UpstashRedisAdapter } from "@auth/upstash-redis-adapter";
 import { Redis } from "@upstash/redis";
 import Resend from "next-auth/providers/resend";
-import Apple from "next-auth/providers/apple";
-import { appleSettings, appleSecret, appleCookies } from "@/lib/appleSignIn";
 import { authConfig } from "@/auth.config";
 import Credentials from "next-auth/providers/credentials";
 import { currentCaller } from "@/lib/mcp/caller";
@@ -45,15 +39,6 @@ if (process.env.AUTH_RESEND_KEY) {
   }));
 }
 
-// Apple, when its four settings are present. Its secret runs out, so the
-// config is put together per request and the secret is whichever is current.
-function appleProviders() {
-  const settings = appleSettings();
-  const clientSecret = settings && appleSecret();
-  if (!clientSecret) return [];
-  return [Apple({ clientId: settings.clientId, clientSecret, allowDangerousEmailAccountLinking: true })];
-}
-
 // A mobile number and a code sent to it on WhatsApp (lib/mobileSignIn.js),
 // when WhatsApp's settings are present. The person signs in as the email
 // beside that mobile on their record, and the session remembers the mobile.
@@ -72,17 +57,13 @@ function mobileProviders() {
   })];
 }
 
-const nextAuth = NextAuth(() => {
-  const apple = appleProviders();
-  return {
-    ...authConfig,
-    // Combine OAuth providers (from the edge-safe config) with Apple and the
-    // email provider (defined here alongside the adapter).
-    providers: [...authConfig.providers, ...apple, ...mobileProviders(), ...emailProviders],
-    cookies: apple.length ? { ...authConfig.cookies, ...appleCookies() } : authConfig.cookies,
-    adapter
-  };
-});
+const nextAuth = NextAuth(() => ({
+  ...authConfig,
+  // Combine OAuth providers (from the edge-safe config) with the WhatsApp
+  // code and the email provider (defined here alongside the adapter).
+  providers: [...authConfig.providers, ...mobileProviders(), ...emailProviders],
+  adapter
+}));
 export const { handlers, signIn, signOut } = nextAuth;
 
 // Who is signed in. While an AI assistant's tool call runs (app/api/mcp), the

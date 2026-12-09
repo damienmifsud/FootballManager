@@ -50,7 +50,6 @@ afterEach(() => {
 
 const GOOGLE = { google: { id: "google", name: "Google" } };
 const MICROSOFT = { "microsoft-entra-id": { id: "microsoft-entra-id", name: "Microsoft" } };
-const APPLE = { apple: { id: "apple", name: "Apple" } };
 const RESEND = { resend: { id: "resend", name: "Resend" } };
 const ALL = { ...GOOGLE, ...MICROSOFT, ...RESEND };
 
@@ -459,34 +458,6 @@ describe("what the old sign-in page did, kept", () => {
     expect(signIn).toHaveBeenCalledWith("microsoft-entra-id", { callbackUrl: "/" });
     const buttons = [...document.querySelectorAll(".fm-si-sso button")].map((b) => b.textContent);
     expect(buttons).toEqual(["Continue with Google", "Continue with Microsoft"]);
-  });
-
-  it("shows Continue with Apple when Apple is configured, last of the three", async () => {
-    providersReply = { ...ALL, ...APPLE };
-    show();
-    fireEvent.click(await screen.findByRole("button", { name: "Continue with Apple" }));
-    expect(signIn).toHaveBeenCalledWith("apple", { callbackUrl: "/" });
-    const buttons = [...document.querySelectorAll(".fm-si-sso button")];
-    expect(buttons.map((b) => b.textContent)).toEqual(["Continue with Google", "Continue with Microsoft", "Continue with Apple"]);
-    expect(buttons[2].className).toBe("fm-btn fm-btn-out fm-btn-block");
-    expect(document.querySelector(".fm-si-or")).toBeTruthy();
-  });
-
-  it("Apple alone shows its button, with no divider and no email form", async () => {
-    providersReply = { ...APPLE };
-    show();
-    await screen.findByRole("button", { name: "Continue with Apple" });
-    expect(document.querySelector(".fm-si-or")).toBeNull();
-    expect(screen.queryByLabelText("Your email")).toBeNull();
-  });
-
-  it("someone who hid their email from Apple is told how to share it, not that a made-up address is on no team", () => {
-    show({ host: CLUB, screen: "noteam", email: "abc123@privaterelay.appleid.com" });
-    const done = screen.getByRole("status");
-    expect(done.querySelector("b").textContent).toBe("No team for this email");
-    expect(done.querySelector("p").textContent).toBe("You signed in with Apple and chose Hide My Email, so your team can't be found. On your iPhone, open Settings, your name, Sign in with Apple, FootballMGR, and stop using Apple ID. Then sign in again and choose Share My Email, with the email your coach has for you.");
-    expect(done.textContent).not.toContain("privaterelay");
-    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
   });
 
   describe("a mobile and a code on WhatsApp", () => {
