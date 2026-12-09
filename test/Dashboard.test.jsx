@@ -1618,7 +1618,9 @@ describe("Settings — match format, a choice made while a save is out", () => {
     fireEvent.click(screen.getByRole("button", { name: "9v9" }));
     await waitFor(() => expect(sent()).toHaveLength(1), { timeout: 2500 });
     fireEvent.click(screen.getByRole("button", { name: "4 quarters" }));
+    const at = performance.now(); // the page's clock is set to a fixed day: this one runs
     expect([lit("9v9"), lit("4 quarters")]).toEqual([true, true]);
+    return at; // when the newer choice was made: its half second runs from here
   };
 
   it("the answer leaves the newer choice on the screen, says nothing yet, and the newer choice goes next, alone", async () => {
@@ -1667,10 +1669,14 @@ describe("Settings — match format, a choice made while a save is out", () => {
   });
 
   it("an answer does not send a newer choice before its own half second is up", async () => {
-    await twoChoices();
+    const chosen = await twoChoices();
     await act(async () => { gates[0].answer(); });
-    await pause(150);
-    expect(sent()).toHaveLength(1);
+    // Watched against the clock, not a fixed pause: on a slow machine the half
+    // second can be up by the time the answer is in, and then it may go.
+    while (performance.now() - chosen < 400) {
+      expect(sent(), `${Math.round(performance.now() - chosen)}ms after the newer choice`).toHaveLength(1);
+      await pause(20);
+    }
     expect(screen.queryByText("Saved")).toBeNull();
     await waitFor(() => expect(sent()).toHaveLength(2), { timeout: 2500 });
     expect(sent()[1]).toEqual({ periods: 4 });
