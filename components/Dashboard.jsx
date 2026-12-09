@@ -34,7 +34,7 @@ import { seasonICS } from "@/lib/ics";
 import { competitionOf, countsForSeason, inSeason, roundLabel, hasSeveralDraws, byKickOff, competitionSquad, inSquad, playersFor, nextFixtureFor, squadSaveNote, SQUAD_NEEDS_SOMEONE, SQUAD_STILL_SAVING } from "@/lib/dashboardData";
 import { fieldOf, sharedGround, roundShort } from "@/lib/dashboardData";
 import { autoAssign, withDuty, dutyMode } from "@/lib/dutyRotation";
-import { gameDutyText, rosterText, loginLine } from "@/lib/dutyShare";
+import { gameDutyText, rosterText, loginLine, weekReminderText, reminderWeek } from "@/lib/dutyShare";
 import { roundNameText, roundTag } from "@/lib/rounds";
 import {
   FORMATION_PRESETS, fallbackFormation, defaultFormatForAgeGroup, resolveFormat, parseFormation,
@@ -719,6 +719,11 @@ const CSS = `
 .rs-vol-h{font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;}
 .rs-vol-row{display:flex;align-items:center;gap:10px;padding:8px 0;}
 .rs-vol-row .softpill{cursor:pointer;}
+.du-copy{margin-left:8px;border:none;cursor:pointer;font:inherit;}
+.wkrem{padding:12px 16px;}
+.wkrem.due{border:1px solid var(--amber);background:var(--amber-tint);}
+.wkrem-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;}
+.wkrem-row .softpill{cursor:pointer;}
 .du-share{margin:10px 0 8px;border:none;cursor:pointer;font:inherit;}
 .du-mode{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 0 0;}
 .du-mode+.du-mode{border-top:1px solid var(--line);margin-top:10px;}
@@ -1169,6 +1174,7 @@ export default function App({ view } = {}) {
   // Read again whenever the page comes back into view: the person asks in
   // their assistant's app, then comes back here.
   const [aiWaiting, setAiWaiting] = useState(null);
+  const [remTick, setRemTick] = useState(0); // the weekly reminder was shared: both places read it again
   // Toast: one short line saying what just happened (a refused write, an
   // undone save). 2.2s, then gone. Every notice surfaces here.
   const [toast, setToast] = useState(null);
@@ -1674,7 +1680,9 @@ export default function App({ view } = {}) {
           );
         })()}
 
+        {isCoach && screen === "home" && <WeekReminder key={"top" + remTick} data={data} showToast={showToast} place="top" onShared={() => setRemTick((t) => t + 1)} />}
         {screen === "home" && <HomeTab {...{ data, stats, next, setModal, me, isCoach, openMatch, onOpen: push, onTab: goTab }} />}
+        {isCoach && screen === "home" && <WeekReminder key={"foot" + remTick} data={data} showToast={showToast} place="foot" onShared={() => setRemTick((t) => t + 1)} />}
         {screen === "calendar" && <CalendarTab {...{ data, isCoach, me, setModal, openMatch, openPlayer, season, months: calMonths, month: calMonth, setMonth: setCalMonth }} />}
         {screen === "results" && <ResultsTab {...{ data, stats, isCoach, setModal, openMatch, onOpen: push }} />}
         {screen === "match" && screenFixture && <MatchScreen {...{ data, f: screenFixture, persist, patchLocal, isCoach, me, setModal, onOpen: push, showToast, openPlayer }} />}
@@ -2170,6 +2178,41 @@ function shareToWhatsApp(text, showToast) {
   try { const c = navigator.clipboard; if (c?.writeText) Promise.resolve(c.writeText(text)).catch(() => {}); } catch {}
   window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener");
   showToast("Message copied — paste it in the group");
+}
+
+// Copies a message for pasting anywhere (the group on a computer, a text).
+function copyMessage(text, showToast) {
+  try { const c = navigator.clipboard; if (c?.writeText) Promise.resolve(c.writeText(text)).catch(() => {}); } catch {}
+  showToast("Message copied");
+}
+
+// The weekly "update your availability" reminder (coach only): the week's
+// training and games with the link to log in, for the coach or manager to
+// share to the team's WhatsApp group. On a Sunday and Monday it leads Home
+// ("ready to share") until it has been shared from this device; the rest of
+// the week it sits quietly at the foot of Home. Nothing in a week with no
+// training and no games.
+function WeekReminder({ data, showToast, place, onShared }) {
+  const todayISO = isoLocal(new Date());
+  const week = reminderWeek(todayISO);
+  const storeKey = `fm-week-reminder:${data.team?.name || ""}:${week.key}`;
+  const [shared, setShared] = useState(() => { try { return !!window.localStorage.getItem(storeKey); } catch { return false; } });
+  const text = weekReminderText(data, todayISO, { link: appLink() });
+  if (!text) return null;
+  const day = new Date(todayISO + "T00:00:00").getDay();
+  const due = (day === 0 || day === 1) && !shared;
+  if ((place === "top") !== due) return null;
+  const done = () => { try { window.localStorage.setItem(storeKey, "1"); } catch {} setShared(true); onShared?.(); };
+  return (
+    <div className={"card wkrem" + (due ? " due" : "")}>
+      <div className="dc-label">{due ? "This week's reminder is ready to share" : "This week's reminder"}</div>
+      <div className="du-auto-note">Asks everyone to update their availability for this week's training and games, with the link to log in.{shared ? " Shared from this device this week." : ""}</div>
+      <div className="wkrem-row">
+        <button className="washare du-share" onClick={() => { shareToWhatsApp(text, showToast); done(); }}><Send size={13} />Share to WhatsApp</button>
+        <button className="softpill" onClick={() => { copyMessage(text, showToast); done(); }}>Copy message</button>
+      </div>
+    </div>
+  );
 }
 
 // Duties card (S2): one slot per duty feature that's on, who has it ("Sam S.'s
@@ -3003,11 +3046,12 @@ function DutiesTab({ data, isCoach, me, setModal, patchLocal, showToast }) {
               </div>
             );
           })}
-          {upcoming.length > 0 && (
+          {upcoming.length > 0 && (<>
             <button className="washare du-share" onClick={() => shareToWhatsApp(rosterText(data, [...upcoming].sort(byKickOff), { link: appLink() }), showToast)}>
               <Send size={13} />Share the roster to WhatsApp
             </button>
-          )}
+            <button className="softpill du-copy" onClick={() => copyMessage(rosterText(data, [...upcoming].sort(byKickOff), { link: appLink() }), showToast)}>Copy message</button>
+          </>)}
         </div>
       )}
       {fixtures.length === 0 && <div className="card quiet">No games on the calendar yet.</div>}

@@ -962,6 +962,15 @@ volunteered and can't take it; the family that has it can hand it back there. Wi
 asked of volunteers, a family may put its own player in goal (otherwise only a coach
 picks the keeper). The choice is kept in `team.dutyModes` through `/api/team-settings`.
 
+**Sharing to the team's WhatsApp group.** The site never posts to WhatsApp itself: a
+coach's Share to WhatsApp button copies the message and opens WhatsApp with it, to pick
+the group (Copy message only copies). Each message ends by asking people to log in to
+Football MGR, with the team's link. Duties has one for each game still to come and one
+for the roster. The weekly reminder ("please update your availability for this week's
+training and games", with the week's events) leads a coach's Home on a Sunday and Monday
+until it's shared from that device, and sits at the foot of Home the rest of the week;
+it isn't shown in a week with nothing on (`lib/dutyShare.js`).
+
 **When someone on duty replies Out.** An Out reply for a game still to come hands on any
 duty that player holds there, without moving anyone else's planned turn: the stand-in is
 the player due at the end of the rotation (next in squad order after whoever has the

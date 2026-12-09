@@ -6869,3 +6869,31 @@ describe("App — duties shared to the WhatsApp group", () => {
     expect(decodeURIComponent(open.mock.calls[1][0])).toContain("Test FC duties");
   });
 });
+
+describe("App — the weekly availability reminder", () => {
+  it("a coach shares or copies it from Home; families don't see it", async () => {
+    const open = vi.fn();
+    vi.stubGlobal("open", open);
+    try { window.localStorage.clear(); } catch {}
+    // A game later today is in the week whatever day the test runs on... unless
+    // today is Sunday, when the week starts tomorrow: so one tomorrow as well.
+    const d = makeData({ fixtures: [
+      { id: "f1", round: 7, status: "upcoming", dateISO: daysFromNow(0), time: "23:59", opponent: "Wests", homeAway: "H", venue: "Perry Park", availability: {} },
+      { id: "f2", round: 8, status: "upcoming", dateISO: daysFromNow(1), time: "09:00", opponent: "Easts", homeAway: "A", venue: "Oval", availability: {} }
+    ] });
+    storage.get.mockResolvedValue({ value: JSON.stringify(d) });
+    render(<App />);
+    await waitForLoaded();
+    expect(screen.queryByText(/This week's reminder/)).toBeNull();
+    await enterCoachMode();
+    expect(await screen.findByText(/This week's reminder/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Share to WhatsApp" }));
+    const text = decodeURIComponent(open.mock.calls[0][0].replace("https://wa.me/?text=", ""));
+    expect(text).toContain("Please update your availability for this week's training and games");
+    expect(text).toMatch(/vs (Wests|Easts)/);
+    expect(text).toContain("👉 Please log in to Football MGR to reply In or Out and see all the details:");
+    expect(await screen.findByText(/Shared from this device this week\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Copy message" }));
+    expect(await screen.findByText("Message copied")).toBeTruthy();
+  });
+});
