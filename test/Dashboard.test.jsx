@@ -4481,7 +4481,7 @@ describe("S6 Availability — Direction C", () => {
     await load(makeData({ players: kids, fixtures: [game({ availability: { p2: { status: "in", by: "Coach" } } })] }));
     await expectChip("Coach");
     await openWhosIn();
-    const text = `Round 7 vs Wests, ${nd(gameISO)} 09:00. Still need In or Out from Sam and Milo. Reply in the app please: ${window.location.origin + window.location.pathname}`;
+    const text = `Round 7 vs Wests, ${nd(gameISO)} 09:00. Still need In or Out from Sam and Milo.\n\n👉 Please log in to Football MGR to reply In or Out and see all the details:\n${window.location.origin + window.location.pathname}`;
     const btn = screen.getByRole("button", { name: "Nudge the 2 who haven't replied" });
     expect(btn.className).toBe("nudge");
     fireEvent.click(btn);
@@ -4501,7 +4501,7 @@ describe("S6 Availability — Direction C", () => {
     const link = fam[1].querySelector("a.fd-link");
     expect(link.textContent).toBe("Remind");
     expect(link.getAttribute("target")).toBe("_blank");
-    expect(link.getAttribute("href")).toBe("https://wa.me/61400000000?text=" + encodeURIComponent(`Hi Jo, could you mark Milo In or Out for Round 7 vs Wests (${nd(gameISO)}) in the app? ${window.location.origin + window.location.pathname} Thanks.`));
+    expect(link.getAttribute("href")).toBe("https://wa.me/61400000000?text=" + encodeURIComponent(`Hi Jo, could you mark Milo In or Out for Round 7 vs Wests (${nd(gameISO)})? Thanks.\n\n👉 Please log in to Football MGR to reply In or Out and see all the details:\n${window.location.origin + window.location.pathname}`));
     // One left: the singular label. None left: no nudge at all.
     fireEvent.click(within(rowOf("Milo Park")).getByRole("button", { name: "In" }));
     expect(screen.getByRole("button", { name: "Nudge the 1 who hasn't replied" })).toBeTruthy();
@@ -6863,7 +6863,7 @@ describe("App — duties shared to the WhatsApp group", () => {
     expect(text).toContain("vs Wests");
     expect(text).toContain("🍊 Fruit: Sam S.'s family");
     expect(text).toContain("🧤 In goal: volunteer needed, put your hand up in the app");
-    expect(text).toContain(`Reply In or Out and volunteer in the app: ${window.location.origin + window.location.pathname}`);
+    expect(text).toContain(`👉 Please log in to Football MGR to reply In or Out, volunteer and see all the details:\n${window.location.origin + window.location.pathname}`);
     expect(await screen.findByText("Message copied — paste it in the group")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Share the roster to WhatsApp" }));
     expect(decodeURIComponent(open.mock.calls[1][0])).toContain("Test FC duties");

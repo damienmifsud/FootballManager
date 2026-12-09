@@ -190,7 +190,7 @@ describe("messages for the WhatsApp group", () => {
     expect(one).toContain("🍊 Fruit: Bea R.'s family (change: Abe S. can't make it)");
     expect(one).toContain("🧤 In goal: volunteer needed, put your hand up in the app");
     expect(one).not.toContain("Jerseys");
-    expect(one.endsWith("Reply In or Out and volunteer in the app: https://example.test/t")).toBe(true);
+    expect(one.endsWith("👉 Please log in to Football MGR to reply In or Out, volunteer and see all the details:\nhttps://example.test/t")).toBe(true);
     const all = rosterText(d, d.fixtures, { link: "https://example.test/t", max: 1 });
     expect(all).toContain("Test FC duties");
     expect(all).toContain("Plus 1 more in the app.");

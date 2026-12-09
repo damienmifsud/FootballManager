@@ -34,7 +34,7 @@ import { seasonICS } from "@/lib/ics";
 import { competitionOf, countsForSeason, inSeason, roundLabel, hasSeveralDraws, byKickOff, competitionSquad, inSquad, playersFor, nextFixtureFor, squadSaveNote, SQUAD_NEEDS_SOMEONE, SQUAD_STILL_SAVING } from "@/lib/dashboardData";
 import { fieldOf, sharedGround, roundShort } from "@/lib/dashboardData";
 import { autoAssign, withDuty, dutyMode } from "@/lib/dutyRotation";
-import { gameDutyText, rosterText } from "@/lib/dutyShare";
+import { gameDutyText, rosterText, loginLine } from "@/lib/dutyShare";
 import { roundNameText, roundTag } from "@/lib/rounds";
 import {
   FORMATION_PRESETS, fallbackFormation, defaultFormatForAgeGroup, resolveFormat, parseFormation,
@@ -5072,7 +5072,8 @@ function MatchScreen({ data, f, persist, patchLocal, isCoach, me, setModal, onOp
             : `${fmtDate(f.dateISO)} · ${f.time}\n📍 ${f.venue || "TBC"}`) +
           (gameKit(data.team, f) ? `\n👕 Strip: ${kitLabel(gameKit(data.team, f)).replace(/ kit$/, "")}` : "") +
           (f.focusTitle ? `\n🎯 Focus: ${f.focusTitle}` : "") +
-          (f.fruit ? `\n🍊 Fruit: ${pname(f.fruit)}` : "")
+          (f.fruit ? `\n🍊 Fruit: ${pname(f.fruit)}` : "") +
+          `\n\n${loginLine(appLink(), f.status === "played" ? "see the full result" : "reply In or Out")}`
         )}>
         Share to WhatsApp
       </a>
@@ -5119,13 +5120,13 @@ function WhosInScreen({ data, events, setShow, isCoach, me, setModal, patchLocal
   // D7: nothing is sent from here. The reminder is copied and WhatsApp opened
   // with it; the toast says exactly that.
   const eventName = isSession ? s.title : `${roundLabel(f) ? `${roundLabel(f)} ` : ""}vs ${f.opponent}`;
-  const reminder = `${eventName}, ${nudgeDate(dateISO)}${time ? " " + time : ""}. Still need In or Out from ${listNames(noReply)}. Reply in the app please: ${appLink()}`;
+  const reminder = `${eventName}, ${nudgeDate(dateISO)}${time ? " " + time : ""}. Still need In or Out from ${listNames(noReply)}.\n\n${loginLine(appLink())}`;
   const nudge = () => {
     try { const c = navigator.clipboard; if (c?.writeText) Promise.resolve(c.writeText(reminder)).catch(() => {}); } catch {}
     window.open("https://wa.me/?text=" + encodeURIComponent(reminder), "_blank", "noopener");
     showToast("Reminder copied — paste it in the group");
   };
-  const familyText = (p, parent) => `Hi${parent ? " " + parent : ""}, could you mark ${firstName(p.name)} In or Out for ${eventName} (${nudgeDate(dateISO)}) in the app? ${appLink()} Thanks.`;
+  const familyText = (p, parent) => `Hi${parent ? " " + parent : ""}, could you mark ${firstName(p.name)} In or Out for ${eventName} (${nudgeDate(dateISO)})? Thanks.\n\n${loginLine(appLink())}`;
   const n = noReply.length;
 
   // A family replies for its players who are on this list: all of them for
