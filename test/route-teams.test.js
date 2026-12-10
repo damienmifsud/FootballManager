@@ -47,8 +47,59 @@ describe("gates", () => {
     const { GET } = await loadRoute();
     auth.mockResolvedValue(null);
     expect((await GET()).status).toBe(401);
-    auth.mockResolvedValue({ user: { email: "coach@a.com" } });
+    auth.mockResolvedValue({ user: { email: "parent@a.com" } });
     expect((await GET()).status).toBe(403);
+  });
+});
+
+// A coach reaches this from their team's Settings (Fixtures): their own team
+// alone, and of it only where its fixtures come from.
+describe("a coach sets up their own team's fixtures and nothing else", () => {
+  const asCoach = async () => {
+    process.env.TEAMS = JSON.stringify([
+      { slug: "env-a", name: "Env A", calendarKey: "key-a", coachEmails: ["coach@a.com"] },
+      { slug: "env-b", name: "Env B", calendarKey: "key-b", coachEmails: ["other@b.com"] }
+    ]);
+    const route = await loadRoute();
+    auth.mockResolvedValue({ user: { email: "coach@a.com" } });
+    return route;
+  };
+
+  it("lists only the team they coach, without its calendar key", async () => {
+    const { GET } = await asCoach();
+    const j = await (await GET()).json();
+    expect(j.teams.map((t) => t.slug)).toEqual(["env-a"]);
+    expect(j.teams[0].calendarKey).toBeUndefined();
+  });
+
+  it("can change where their team's fixtures come from", async () => {
+    const { PATCH } = await asCoach();
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "env-a", seasonName: "FQ Season" } }));
+    expect(res.status).toBe(200);
+    expect(setStoredTeams.mock.calls.at(-1)[0].find((t) => t.slug === "env-a").seasonName).toBe("FQ Season");
+  });
+
+  it("can't change anything else of their team, change another team, or create one", async () => {
+    const { PATCH, POST, DELETE } = await asCoach();
+    for (const body of [{ name: "Renamed" }, { features: { fruit: false } }, { coachEmails: ["me@x.com"] }, { club: "Other FC" }, { rotateCalendarKey: true }, { calendarKey: "mine" }]) {
+      const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "env-a", ...body } }));
+      expect(res.status, JSON.stringify(body)).toBe(403);
+    }
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "env-b", seasonName: "Mine now" } }))).status).toBe(404);
+    expect((await POST(fakeRequest({ body: { name: "My own team" } }))).status).toBe(403);
+    expect((await DELETE(fakeRequest({ body: { slug: "env-a" } }))).status).toBe(403);
+    expect(setStoredTeams).not.toHaveBeenCalled();
+    expect(setData).not.toHaveBeenCalled();
+  });
+});
+
+describe("viewing as someone is read only here too", () => {
+  it("the super admin's save and new team are refused while viewing as someone", async () => {
+    const { PATCH, POST } = await asAdmin();
+    const viewing = (body) => fakeRequest({ body, cookies: { view_as: "mum@example.com" } });
+    expect((await PATCH(viewing({ changedOnly: true, slug: "env-a", seasonName: "X" }))).status).toBe(403);
+    expect((await POST(viewing({ name: "New while viewing" }))).status).toBe(403);
+    expect(setStoredTeams).not.toHaveBeenCalled();
   });
 });
 
@@ -2074,11 +2125,10 @@ describe("the team's own logo: its size in the circle and the website it came fr
     expect(res.status).toBe(404);
   });
 
-  it("only an admin gets a team's logo", async () => {
+  it("only someone who runs the team gets its logo", async () => {
     const { GET } = await loadRoute();
-    auth.mockResolvedValue({ user: { email: "coach@a.com" } });
+    auth.mockResolvedValue({ user: { email: "parent@a.com" } });
     expect((await GET(fakeRequest({ url: "http://localhost/api/teams?logo=env-a" }))).status).toBe(403);
-    expect(getData).not.toHaveBeenCalled();
   });
 
   it("a new team keeps its logo's size and website, and none without a logo", async () => {

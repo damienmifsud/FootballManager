@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { isAdminEmail, isClubAdminEmail } from "@/lib/directory";
+import { isAdminEmail, isClubAdminEmail, membershipsForEmail } from "@/lib/directory";
 import { parseFeedLink } from "@/lib/feedLinks";
 import { lookupSquadiLink } from "@/lib/squadiLookup";
 import { lookupMajestriLink } from "@/lib/majestriDraw";
@@ -40,7 +40,10 @@ export async function POST(req) {
   const session = await auth();
   const email = session?.user?.email;
   if (!email) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  if (!isAdminEmail(email) && !(await isClubAdminEmail(email))) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  // The people who set up a team's fixtures: the club's admins, and a coach
+  // (from their team's Settings). The link read is a public page.
+  const coach = async () => (await membershipsForEmail(email)).memberships.some((m) => m.role === "coach");
+  if (!isAdminEmail(email) && !(await isClubAdminEmail(email)) && !(await coach())) return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
   let body;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "bad json" }, { status: 400 }); }

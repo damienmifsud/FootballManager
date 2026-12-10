@@ -6,11 +6,11 @@ import { NOT_A_FEED_LINK, SQUADI_NEEDS_TEAM, DRIBL_NEEDS_COMPETITION } from "@/l
 // POST /api/feed-link: reads a fixtures link pasted into the team wizard and
 // says what it found. The link reader is real; the session, the directory and
 // the Squadi lookup are mocked. Every key and id is made up.
-const { auth, isAdminEmail, isClubAdminEmail, lookupSquadiLink } = vi.hoisted(() => ({
-  auth: vi.fn(), isAdminEmail: vi.fn(), isClubAdminEmail: vi.fn(), lookupSquadiLink: vi.fn()
+const { auth, isAdminEmail, isClubAdminEmail, membershipsForEmail, lookupSquadiLink } = vi.hoisted(() => ({
+  auth: vi.fn(), isAdminEmail: vi.fn(), isClubAdminEmail: vi.fn(), membershipsForEmail: vi.fn(async () => ({ memberships: [] })), lookupSquadiLink: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/directory", () => ({ isAdminEmail, isClubAdminEmail }));
+vi.mock("@/lib/directory", () => ({ isAdminEmail, isClubAdminEmail, membershipsForEmail }));
 vi.mock("@/lib/squadiLookup", () => ({ lookupSquadiLink }));
 
 const SQUADI = "https://registration.squadi.com/liveScoreSeasonFixture?competitionUniqueKey=11111111-2222-4333-8444-555555555555&divisionId=20001&teamId=300001";
@@ -38,13 +38,18 @@ async function loadRoute({ authOn = true } = {}) {
 const post = async (POST, body) => { const res = await POST(fakeRequest({ body })); return { status: res.status, body: await res.json() }; };
 
 describe("POST /api/feed-link", () => {
-  it("is for the people who set teams up: a super admin or a club admin, signed in", async () => {
+  it("is for the people who set a team's fixtures up: a super admin, a club admin or a coach, signed in", async () => {
     const POST = await loadRoute();
     auth.mockResolvedValue(null);
     expect(await post(POST, { link: SQUADI })).toEqual({ status: 401, body: { error: "unauthorized" } });
-    auth.mockResolvedValue({ user: { email: "coach@example.com" } });
+    auth.mockResolvedValue({ user: { email: "parent@example.com" } });
+    membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", role: "parent" }] });
     expect(await post(POST, { link: SQUADI })).toEqual({ status: 403, body: { error: "forbidden" } });
-    expect(lookupSquadiLink).not.toHaveBeenCalled(); // a coach or a parent cannot make the server ask Squadi anything
+    expect(lookupSquadiLink).not.toHaveBeenCalled(); // a parent cannot make the server ask Squadi anything
+    // A coach sets up their own team's fixtures, in its Settings.
+    membershipsForEmail.mockResolvedValue({ memberships: [{ teamSlug: "a", role: "coach" }] });
+    expect((await post(POST, { link: SQUADI })).status).toBe(200);
+    membershipsForEmail.mockResolvedValue({ memberships: [] });
     isClubAdminEmail.mockResolvedValue(true);
     expect((await post(POST, { link: SQUADI })).status).toBe(200);
   });
@@ -135,6 +140,7 @@ describe("POST /api/feed-link — a Majestri link", () => {
     global.fetch = vi.fn();
     isAdminEmail.mockReturnValue(false);
     isClubAdminEmail.mockResolvedValue(false);
+    membershipsForEmail.mockResolvedValue({ memberships: [] });
     const POST = await loadRoute();
     expect((await post(POST, { link: MAJESTRI_COMP })).status).toBe(403);
     expect(global.fetch).not.toHaveBeenCalled();

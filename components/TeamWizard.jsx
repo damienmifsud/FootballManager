@@ -716,7 +716,11 @@ function coachList(t) {
 // onTeamsChanged: told after a team is created, edited or removed, so the
 // page around the wizard can refresh anything that lists teams. scope: "super"
 // (the site's owner) or "club" (a club admin), see the top of this file.
-export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
+// only / onlySteps / heading: one team's form on its own, as a team's Settings
+// shows it (components/Dashboard.jsx, Fixtures): no list of teams and nothing
+// to add, the form of the team `only` (a slug) open at the steps named, and
+// opened again as saved after each save. scope "coach" there: a coach's own team.
+export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", onlySteps = null, heading = "" }) {
   const superAdmin = scope === "super";
   const uid = useId();
   const [teams, setTeams] = useState(null);
@@ -761,6 +765,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
   // The club a club admin runs, when they were given one (/api/teams): the
   // list is that club's teams, and a new team is made in it.
   const [ownClub, setOwnClub] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
   const load = useCallback(async () => {
     try {
       const r = await teamsRequest({ cache: "no-store" });
@@ -768,8 +773,12 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
       const j = await r.json();
       setTeams(j.teams);
       setOwnClub(typeof j.club === "string" ? j.club : "");
-    } catch (e) { setErr(String(e.message || e)); }
-  }, []);
+      setLoadFailed(false);
+    } catch (e) {
+      // One team's form on its own says so quietly, in its place on the page.
+      if (only) setLoadFailed(true); else setErr(String(e.message || e));
+    }
+  }, [only]);
   useEffect(() => { load(); }, [load]);
 
   const copy = (text, tag) => {
@@ -794,7 +803,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
   // from it, so saving the form saves it as shown.
   const showForm = (f, stored = f) => {
     asOpened.current = formShape(f); opened.current = stored; setOpens((n) => n + 1); setForm(f);
-    setStepKey("team"); setCreated(null); setSaved(""); fail("");
+    setStepKey(only && onlySteps?.length ? onlySteps[0] : "team"); setCreated(null); if (!only) setSaved(""); fail("");
   };
   const openCreate = () => {
     setEditSlug(null); foundLogo.current = "none";
@@ -1026,7 +1035,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
   };
 
   // The steps this form has: an edit has no players, training or check.
-  const steps = STEPS.filter((s) => !(editSlug && s.create));
+  const steps = STEPS.filter((s) => !(editSlug && s.create)).filter((s) => !only || !onlySteps || onlySteps.includes(s.key));
   const stepAt = Math.max(0, steps.findIndex((s) => s.key === stepKey));
   const go = (key) => { moved.current = true; setStepKey(key); };
   // Moving to a step takes the focus to its title, and the form's top into view.
@@ -1056,6 +1065,14 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
     setTimeout(() => wizardRef.current?.scrollIntoView?.({ block: "start" }), 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teams]);
+  // One team's form on its own: open whenever it isn't (as the teams arrive,
+  // and again after a save or Undo changes, from what is now saved).
+  const onlyTeam = only && teams ? teams.find((t) => t.slug === only) || null : null;
+  useEffect(() => {
+    if (!only || form || !onlyTeam || onlyTeam.readFailed) return;
+    openEdit(onlyTeam);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [only, form, onlyTeam]);
   // The new team's panel takes the focus, and comes into view, as it appears.
   useEffect(() => {
     if (!created) return;
@@ -1187,7 +1204,8 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
   const stepId = (key) => `${uid}-${key}`;
   const stepProps = (key) => {
     const at = steps.findIndex((s) => s.key === key);
-    const s = steps[at];
+    // A step this form leaves out (one team's form on its own) is never shown.
+    const s = steps[at] || STEPS.find((x) => x.key === key);
     return { n: at + 1, id: stepId(key), title: s.title, optional: s.optional, active: stepKey === key };
   };
   const has = (key) => steps.some((s) => s.key === key);
@@ -1217,7 +1235,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
 
   return (
     <section className="adm-card" aria-labelledby="adm-teams">
-      <h2 className="adm-label" id="adm-teams">Teams</h2>
+      <h2 className="adm-label" id="adm-teams">{only ? heading || "Team set-up" : "Teams"}</h2>
       {err && <div className="adm-msg err" role="alert" style={{ marginTop: 10 }}>{err}</div>}
 
       {created && (
@@ -1257,9 +1275,11 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
         </div>
       )}
 
-      {!teams ? (
+      {only && (loadFailed || (teams && (!onlyTeam || onlyTeam.readFailed))) ? (
+        <div className="adm-empty">This couldn't be loaded just now. <button type="button" className="adm-link" onClick={() => { setLoadFailed(false); load(); }}>Try again</button></div>
+      ) : !teams ? (
         <div className="adm-empty">Loading…</div>
-      ) : (
+      ) : only ? null : (
         <>
           {teams.map((t) => {
             const coaches = coachList(t);
@@ -1315,16 +1335,16 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
       )}
 
       {!form ? (
-        <button className="adm-btn" style={{ marginTop: 14 }} onClick={openCreate}><Plus size={16} aria-hidden="true" />{teams && teams.length === 0 ? "Set up the first team" : "Add a team"}</button>
+        !only && <button className="adm-btn" style={{ marginTop: 14 }} onClick={openCreate}><Plus size={16} aria-hidden="true" />{teams && teams.length === 0 ? "Set up the first team" : "Add a team"}</button>
       ) : (
         // Keyed by each opening, so a form opened afresh (another team's, or the
         // same team's started again) starts with fresh pickers, and nothing on
         // its way to the form as it was reaches it.
         <div className="adm-wizard" key={opens} ref={wizardRef}>
-          <h3 className="adm-wizard-title">{editSlug ? `Edit ${editing?.name || editSlug}` : "New team"}</h3>
+          {!only && <h3 className="adm-wizard-title">{editSlug ? `Edit ${editing?.name || editSlug}` : "New team"}</h3>}
           <fieldset className="adm-fieldset" disabled={saving} aria-busy={saving}>
 
-          <nav className="adm-stepnav" aria-label={editSlug ? "Parts of the team's setup" : "Steps of the team's setup"}>
+          <nav className="adm-stepnav" hidden={steps.length < 2} aria-label={editSlug ? "Parts of the team's setup" : "Steps of the team's setup"}>
             <div className="adm-progress" aria-hidden="true">{editSlug ? "Go to" : `Step ${stepAt + 1} of ${steps.length}`}</div>
             <ol className="adm-steps">
               {steps.map((s, i) => (
@@ -1879,7 +1899,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
           <div className="adm-actions">
             {editSlug ? (<>
               <button disabled={busy} className="adm-btn" onClick={submit}>{saving ? "Saving…" : "Save changes"}</button>
-              <button type="button" disabled={saving} className="adm-btn soft" onClick={() => { if (mayLeaveForm("close the form")) closeForm(); }}>Cancel</button>
+              <button type="button" disabled={saving} className="adm-btn soft" onClick={() => { if (mayLeaveForm(only ? "start again from what is saved" : "close the form")) closeForm(); }}>{only ? "Undo changes" : "Cancel"}</button>
             </>) : (<>
               {stepAt > 0
                 ? <button type="button" className="adm-btn soft" onClick={() => go(steps[stepAt - 1].key)}><ChevronLeft size={16} aria-hidden="true" />Back</button>

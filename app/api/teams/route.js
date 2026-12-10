@@ -3,7 +3,7 @@ import crypto from "crypto";
 import { updateStoredTeams, getData, updateData, deleteData, StoreBusyError } from "@/lib/store";
 import { getTeams, mergeTeams, clearTeamsCache } from "@/lib/teams";
 import { auth } from "@/auth";
-import { isAdminEmail, clubAdminClub, sameClub, inAdminClub } from "@/lib/directory";
+import { isAdminEmail, clubAdminClub, sameClub, inAdminClub, membershipsForEmail, viewingAs } from "@/lib/directory";
 import { defaultFormatForAgeGroup } from "@/lib/planner";
 import { sanitizePlayers } from "@/lib/majestri";
 import { sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo, DEFAULT_FEATURES, sanitizeParentsSee, DEFAULT_PARENTS_SEE, sanitizeSeason, sanitizeStrip, sanitizeKit, kitOver, sanitizeClub, sanitizeSuggestCoaches, teamFeatures, teamParentsSee, getStaff, staffError } from "@/lib/teamSetup";
@@ -38,11 +38,21 @@ async function requireTeamManager() {
   // A club admin runs one club's teams (`club`; "" for one given every club).
   const club = await clubAdminClub(email);
   if (club !== null) return { email, clubAdmin: true, club };
+  // A coach, from their team's Settings: the teams they coach and no others,
+  // and of those only where the fixtures come from (COACH_KEYS). Like a club
+  // admin they are never shown a calendar key and can't touch Suggest.
+  const coached = [...new Set((await membershipsForEmail(email)).memberships.filter((m) => m.role === "coach").map((m) => m.teamSlug))];
+  if (coached.length) return { email, clubAdmin: true, coach: true, slugs: coached };
   return { error: "forbidden", status: 403 };
 }
+// What a coach's save may hold: the team it is for, and its fixtures step.
+const COACH_KEYS = ["slug", "changedOnly", "squadi", "sides", "seasonName", "competitions"];
+const COACH_ONLY_FIXTURES = "Only the club's admins can change that. A coach can change where the team's fixtures come from.";
+const VIEW_AS_READ_ONLY = "Read only while viewing as someone else.";
 // Is this team one the person may list and change? Everyone's for the super
 // admin; for a club admin, a team of the club they run.
 const runs = async (gate, team) => {
+  if (gate.coach) return gate.slugs.includes(team.slug);
   if (!gate.clubAdmin || !gate.club) return true;
   const doc = await Promise.resolve(getData(team.slug)).catch(() => null);
   return inAdminClub(gate.club, team, doc);
@@ -262,6 +272,7 @@ export async function GET(req) {
   let teams;
   try { teams = await getTeams({ strict: true }); }
   catch { return NextResponse.json({ error: "Couldn't load the teams. Try again." }, { status: 503 }); }
+  if (gate.coach) teams = teams.filter((t) => gate.slugs.includes(t.slug));
   const enriched = await Promise.all(teams.map(async (t) => {
     let doc = null, readFailed = false;
     try { doc = await getData(t.slug); } catch { readFailed = true; }
@@ -321,6 +332,8 @@ export async function POST(req) {
   let body;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "bad json" }, { status: 400 }); }
 
+  if (gate.coach) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+  if (viewingAs(req, gate.email)) return NextResponse.json({ error: VIEW_AS_READ_ONLY }, { status: 403 });
   // A club admin's new team is in the club they run, whatever was sent.
   if (gate.clubAdmin && gate.club && body && typeof body === "object") body.club = gate.club;
   const name = String(body?.name || "").trim();
@@ -450,6 +463,11 @@ export async function PATCH(req) {
     return NextResponse.json({ error: "Club admin has been updated. Reload the page, then make your change again." }, { status: 409 });
   }
   const slug = String(body?.slug || "").trim();
+  if (viewingAs(req, gate.email)) return NextResponse.json({ error: VIEW_AS_READ_ONLY }, { status: 403 });
+  if (gate.coach) {
+    if (!gate.slugs.includes(slug)) return NextResponse.json({ error: "no such team" }, { status: 404 });
+    if (Object.keys(body).some((k) => !COACH_KEYS.includes(k))) return NextResponse.json({ error: COACH_ONLY_FIXTURES }, { status: 403 });
+  }
   clearTeamsCache();
   // A club admin changes only their own club's teams, and can't move one to
   // another club. Another club's team is answered as one that isn't there.

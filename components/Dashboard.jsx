@@ -54,6 +54,8 @@ import { cannedQuestions, cannedAnswer, askFallback } from "@/lib/askCanned";
 import { signOut } from "next-auth/react";
 import { tabSaves } from "@/lib/tabSaves";
 import SessionPlan, { SessionPlanCard, SessionPlansSheet, SESSION_PLAN_CSS } from "@/components/SessionPlan";
+import TeamWizard from "@/components/TeamWizard";
+import { AdminStyle } from "@/components/AdminShell";
 import UnityTrophy, { UnityCard, UNITY_CSS } from "@/components/UnityTrophy";
 import { unityDays } from "@/lib/unity";
 
@@ -581,10 +583,17 @@ const CSS = `
 .set-tabs a{flex:1;border-radius:var(--r-seg-thumb);padding:10px;font-size:13px;font-weight:800;min-height:40px;color:var(--muted);
   text-decoration:none;display:inline-flex;align-items:center;justify-content:center;}
 .set-tabs{margin-bottom:12px;}
-.set-groups{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 14px;padding:0 16px 2px;}
-.set-groups::-webkit-scrollbar{display:none;}
-.set-groups .chip{flex-shrink:0;min-height:36px;font:inherit;font-size:12.5px;font-weight:700;}
-.set-row:last-child{border-bottom:none;padding-bottom:0;}
+.set-groups{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px;}
+.set-help{display:block;padding:4px 2px 12px;text-align:left;}
+/* The team's fixtures set-up is club admin's own form (components/TeamWizard.jsx), in its own styles */
+.fqd .adm.adm-embed{min-height:0;background:none;margin-bottom:var(--card-gap,14px);}
+.fqd .adm-embed h2.adm-label{font-family:inherit;font-weight:700;letter-spacing:.14em;}
+.fqd .adm-embed h4{font-family:inherit;}
+.adm-embed .adm-wizard{border-top:none;margin-top:8px;padding-top:0;}
+.adm-embed .adm-step{margin-top:0;}
+/* The one step's own title repeats the card's: kept for screen readers only */
+.adm-embed .adm-step-h{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}
+.set-groups .chip{padding:7px 11px;min-height:36px;font:inherit;font-size:12.5px;font-weight:700;}
 .hgear{width:32px;height:32px;border-radius:50%;border:none;background:var(--soft);color:var(--ink);display:inline-flex;align-items:center;
   justify-content:center;cursor:pointer;flex-shrink:0;text-decoration:none;padding:0;}
 .fqd h2.set-h{margin:10px 2px -4px;scroll-margin-top:76px;font-family:inherit;font-size:11px;letter-spacing:.14em;text-transform:uppercase;
@@ -1664,7 +1673,7 @@ export default function App({ view } = {}) {
         {screen === "ask" && <AskTab {...{ data, isCoach, account }} />}
         {screen === "duties" && <DutiesTab {...{ data, isCoach, me, setModal, patchLocal, showToast }} />}
         {screen === "stats" && <StatsTab {...{ data, stats, openMatch, openPlayer }} />}
-        {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current, squadSaves: squadSaves.current, queueFor, onOpen: push, isAdmin, teamSlug: me?.teamSlug || "", group: settingsGroup, setGroup: setSettingsGroup }} />}
+        {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current, squadSaves: squadSaves.current, queueFor, onOpen: push, isAdmin, teamSlug: me?.teamSlug || "", siteAdmin: !!me?.admin, viewOnly: !!(me?.viewingAs || view?.viewingAs), group: settingsGroup, setGroup: setSettingsGroup }} />}
       </div>
 
       <nav className={"nav" + (typing ? " hide" : "")} aria-label="Main">
@@ -3503,26 +3512,14 @@ const teamDetails = (team) => {
 
 // Team settings in groups, in the order of the chips at the top of the page
 // (and of the page itself under "All"). `coach`: nothing in it for anyone else.
-// `admin`: the team's set-up in club admin, for the people who run the club.
-// The steps of a team's form in club admin (components/TeamWizard.jsx STEPS),
-// each reached from the team's own Settings by an admin.
-const CLUB_SETUP = [
-  ["team", "Club, age group and division", "And the team's name"],
-  ["coaches", "Coaches", "Who coaches this team and can sign in to run it"],
-  ["fixtures", "Fixtures", "Where this team's draw comes from, and its competitions"],
-  ["extras", "Extras", "Duties and features this team uses, and the rest"]
-];
 const SETTINGS_GROUPS = [
   { id: "team", title: "Team" },
-  { id: "setup", title: "Club set-up", admin: true },
-  { id: "look", title: "Logo and kit", coach: true },
   { id: "matchday", title: "Match day", coach: true },
-  { id: "parents", title: "Parents and Ask" },
-  { id: "data", title: "Fixtures and data", coach: true },
-  { id: "help", title: "How it works" }
+  { id: "parents", title: "Parents" },
+  { id: "data", title: "Fixtures", coach: true }
 ];
 
-function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves, squadSaves, queueFor, onOpen, isAdmin = false, teamSlug = "", group: picked = "all", setGroup = () => {} }) {
+function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves, squadSaves, queueFor, onOpen, isAdmin = false, siteAdmin = false, viewOnly = false, teamSlug = "", group: picked = "all", setGroup = () => {} }) {
   // Draft of the Team-details fields only (name, age group, division, staff,
   // WhatsApp, PIN). data.team also changes when a settings card writes
   // parentsSee/matchFormat/rules through its narrow route, so the draft only
@@ -3549,9 +3546,10 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
   // One group shows at a time, chosen from the chips under the tabs ("All"
   // shows every group down the page, each under its heading). A group that is
   // not this person's (a coach's, for anyone else) falls back to the first.
-  const groups = SETTINGS_GROUPS.filter((g) => (isCoach || !g.coach) && ((isAdmin && teamSlug) || !g.admin));
+  const groups = SETTINGS_GROUPS.filter((g) => isCoach || !g.coach);
   const showing = picked === "all" || groups.some((g) => g.id === picked) ? picked : groups[0].id;
   const on = (id) => showing === "all" || showing === id;
+  const [help, setHelp] = useState(false);
   const group = (id) => {
     const g = showing === "all" && groups.find((x) => x.id === id);
     return g ? <h2 className="label set-h">{g.title}</h2> : null;
@@ -3599,21 +3597,7 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
       {isCoach && <SeasonCard team={data.team} patchLocal={patchLocal} />}
       </>}
 
-      {isAdmin && teamSlug && on("setup") && <>
-        {group("setup")}
-        <div className="card">
-          <div className="note" style={{ marginBottom: 4 }}>What the club sets for this team. Each opens this team's form in club admin, at that step.</div>
-          {CLUB_SETUP.map(([step, title, sub]) => (
-            <a key={step} className="hs-row set-row" href={`/admin?edit=${encodeURIComponent(teamSlug)}&step=${step}`}>
-              <span className="txt"><b>{title}</b><span>{sub}</span></span>
-              {chevron}
-            </a>
-          ))}
-        </div>
-      </>}
-
-      {isCoach && on("look") && <>
-        {group("look")}
+      {isCoach && on("team") && <>
         <ClubLogoCard team={data.team} patchLocal={patchLocal} sites={!!account} />
         <KitCard team={data.team} patchLocal={patchLocal} />
       </>}
@@ -3643,9 +3627,18 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
 
       {isCoach && on("data") && <>
         {group("data")}
+        {/* Where the games come from: the team's own part of club admin's team
+            form, saved through /api/teams (a coach's own team, its fixtures only).
+            Not while viewing as someone: it would be the viewer's own access. */}
+        {teamSlug && !viewOnly && (
+          <div className="adm adm-embed">
+            <AdminStyle />
+            <TeamWizard scope={siteAdmin ? "super" : "coach"} only={teamSlug} onlySteps={["fixtures"]} heading="Where fixtures come from" />
+          </div>
+        )}
         <a className="card set-link" href="/league">
           <span className="ico"><Trophy size={16} aria-hidden="true" /></span>
-          <span className="txt"><b>League page</b><span>The draw and ladder, and where this team's fixtures come from</span></span>
+          <span className="txt"><b>League page</b><span>This team's draw and ladder</span></span>
           {chevron}
         </a>
         <div className="card">
@@ -3656,8 +3649,8 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
         </div>
       </>}
 
-      {on("help") && <>
-      {group("help")}
+      {showing !== "all" && !help && <button type="button" className="ghostlink set-help" onClick={() => setHelp(true)}>How sharing, match videos and calendar sync work</button>}
+      {(showing === "all" || help) && <>
       <div className="card">
         <div className="label" style={{ marginBottom: 8 }}>How sharing works</div>
         <div className="note">

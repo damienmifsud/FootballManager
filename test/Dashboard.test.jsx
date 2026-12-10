@@ -291,7 +291,7 @@ describe("App — account-mode roles (/api/me)", () => {
     expect(headerTitle()).toBe("Team settings");
     // The button is the way in, so it is not offered again on the page it opens.
     expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
-    expect(chipNames()).toEqual(["Team", "Logo and kit", "Match day", "Parents and Ask", "Fixtures and data", "How it works", "All"]);
+    expect(chipNames()).toEqual(["Team", "Match day", "Parents", "Fixtures", "All"]);
     expect(pressed()).toEqual(["Team"]);
     expect(cards()).toContain("Team details");
     expect(cards()).toContain("Team staff");
@@ -299,13 +299,16 @@ describe("App — account-mode roles (/api/me)", () => {
     expect(cards()).not.toContain("How sharing works");
     expect(settingsGroups()).toEqual([]);
 
-    fireEvent.click(groupChips().getByRole("button", { name: "Fixtures and data" }));
-    expect(pressed()).toEqual(["Fixtures and data"]);
+    fireEvent.click(groupChips().getByRole("button", { name: "Fixtures" }));
+    expect(pressed()).toEqual(["Fixtures"]);
     expect(cards()).toEqual(["Import & data"]);
     expect(screen.getByRole("link", { name: /^League page/ }).getAttribute("href")).toBe("/league");
+    // Where the games come from is here too: the team's own part of club admin's team form.
+    expect(screen.getByRole("heading", { name: "Where fixtures come from" })).toBeTruthy();
 
-    fireEvent.click(groupChips().getByRole("button", { name: "How it works" }));
-    expect(cards()).toEqual(["How sharing works", "Match videos", "Sync with Gmail / Microsoft 365"]);
+    // The help is a link at the foot of each group, opened in place.
+    fireEvent.click(screen.getByRole("button", { name: "How sharing, match videos and calendar sync work" }));
+    expect(cards()).toEqual(["Import & data", "How sharing works", "Match videos", "Sync with Gmail / Microsoft 365"]);
   });
 
   it("All shows every group down the page under its heading, and the group chosen is kept when Settings is left and opened again", async () => {
@@ -314,14 +317,14 @@ describe("App — account-mode roles (/api/me)", () => {
     await enterCoachMode();
     await openFromHeader();
     fireEvent.click(groupChips().getByRole("button", { name: "All" }));
-    expect(settingsGroups()).toEqual(["Team", "Logo and kit", "Match day", "Parents and Ask", "Fixtures and data", "How it works"]);
+    expect(settingsGroups()).toEqual(["Team", "Match day", "Parents", "Fixtures"]);
     const order = [...document.querySelectorAll("h2.set-h, .wrap .card > .label:first-child")].map((el) => el.textContent);
     const at = (t) => { const i = order.indexOf(t); expect(i, t).toBeGreaterThan(-1); return i; };
     expect(at("Team details")).toBeGreaterThan(at("Team"));
-    expect(at("Team staff")).toBeLessThan(at("Logo and kit"));
-    expect(at("Team knowledge (for Ask)")).toBeGreaterThan(at("Parents and Ask"));
-    expect(at("Import & data")).toBeGreaterThan(at("Fixtures and data"));
-    expect(at("How sharing works")).toBeGreaterThan(at("How it works"));
+    expect(at("Team staff")).toBeLessThan(at("Match day"));
+    expect(at("Team knowledge (for Ask)")).toBeGreaterThan(at("Parents"));
+    expect(at("Import & data")).toBeGreaterThan(at("Fixtures"));
+    expect(at("How sharing works")).toBeGreaterThan(at("Import & data"));
 
     fireEvent.click(groupChips().getByRole("button", { name: "Match day" }));
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -465,14 +468,9 @@ describe("App — account-mode roles (/api/me)", () => {
     const tabs = within(await screen.findByRole("navigation", { name: "Settings" }));
     expect(tabs.getByRole("button", { name: "Team" }).getAttribute("aria-current")).toBe("page");
     expect(tabs.getByRole("link", { name: "Club" }).getAttribute("href")).toBe("/admin");
-    // Club set-up: each step of this team's form in club admin, one tap away.
+    // No shortcut group into club admin's form: what a team needs is in its own groups.
     const chips = within(screen.getByRole("group", { name: "Team settings sections" }));
-    expect(chips.getAllByRole("button").map((b) => b.textContent)).toEqual(["Team", "Club set-up", "Logo and kit", "Match day", "Parents and Ask", "Fixtures and data", "How it works", "All"]);
-    fireEvent.click(chips.getByRole("button", { name: "Club set-up" }));
-    expect([...document.querySelectorAll(".set-row")].map((el) => [el.querySelector("b").textContent, el.getAttribute("href")])).toEqual([
-      ["Club, age group and division", "/admin?edit=a&step=team"], ["Coaches", "/admin?edit=a&step=coaches"],
-      ["Fixtures", "/admin?edit=a&step=fixtures"], ["Extras", "/admin?edit=a&step=extras"]
-    ]);
+    expect(chips.getAllByRole("button").map((b) => b.textContent)).toEqual(["Team", "Match day", "Parents", "Fixtures", "All"]);
   });
 
   it("a super admin on no team themselves gets Club admin and no Switch team", async () => {

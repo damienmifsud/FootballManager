@@ -1058,3 +1058,38 @@ describe("TeamWizard — a club admin who runs one club", () => {
     expect(free.readOnly).toBe(false);
   });
 });
+
+describe("TeamWizard — one team's fixtures on their own (a team's Settings)", () => {
+  const openOnly = async (slug = U8.slug) => {
+    render(<TeamWizard scope="coach" only={slug} onlySteps={["fixtures"]} heading="Where fixtures come from" />);
+    await screen.findByRole("heading", { name: "Where fixtures come from" });
+  };
+
+  it("shows that team's Fixtures step alone: no list of teams, nothing to add, no other steps", async () => {
+    await openOnly();
+    expect(await screen.findByRole("heading", { level: 4, name: "Fixtures" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add a team" })).toBeNull();
+    expect(screen.queryByRole("button", { name: `Open ${U8.name}` })).toBeNull();
+    expect(screen.queryByRole("heading", { name: `Edit ${U8.name}` })).toBeNull();
+    expect(document.querySelector(".adm-stepnav").hidden).toBe(true);
+    expect(screen.getByRole("button", { name: "Undo changes" })).toBeTruthy();
+  });
+
+  it("a save sends only what changed, says so, and leaves the form open on what is saved", async () => {
+    await openOnly();
+    fireEvent.change(await screen.findByLabelText("Its name on games"), { target: { value: "FQ Season" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(calls.length).toBe(1));
+    expect(calls[0].method).toBe("PATCH");
+    expect(Object.keys(calls[0].body).sort()).toEqual(["changedOnly", "seasonName", "slug"]);
+    expect(await screen.findByText(/Saved the changes to/)).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 4, name: "Fixtures" })).toBeTruthy();
+  });
+
+  it("a team that isn't in the list, or a list that won't load, is said quietly with a way to try again", async () => {
+    await openOnly("not-a-team");
+    expect(await screen.findByText(/This couldn't be loaded just now\./)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});
