@@ -4,7 +4,7 @@ import crypto from "crypto";
 import { updateStoredTeams, getData, updateData, deleteData, StoreBusyError } from "@/lib/store";
 import { getTeams, mergeTeams, clearTeamsCache } from "@/lib/teams";
 import { auth } from "@/auth";
-import { isAdminEmail, clubAdminClub, sameClub, inAdminClub, membershipsForEmail, viewingAs } from "@/lib/directory";
+import { isAdminEmail, clubAdminClub, sameClub, inAdminClub, membershipsForEmail, viewingAs, coachClubTeams } from "@/lib/directory";
 import { defaultFormatForAgeGroup } from "@/lib/planner";
 import { sanitizePlayers } from "@/lib/majestri";
 import { sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo, DEFAULT_FEATURES, sanitizeParentsSee, DEFAULT_PARENTS_SEE, sanitizeSeason, sanitizeStrip, sanitizeKit, kitOver, sanitizeClub, sanitizeSuggestCoaches, teamFeatures, teamParentsSee, getStaff, staffError } from "@/lib/teamSetup";
@@ -43,7 +43,8 @@ async function requireTeamManager() {
   // and of those only where the fixtures come from (COACH_KEYS). Like a club
   // admin they are never shown a calendar key and can't touch Suggest.
   const coached = [...new Set((await membershipsForEmail(email)).memberships.filter((m) => m.role === "coach").map((m) => m.teamSlug))];
-  if (coached.length) return { email, clubAdmin: true, coach: true, slugs: coached };
+  // `full`: those whose club has no club admin, where the coach stands in for one.
+  if (coached.length) return { email, clubAdmin: true, coach: true, slugs: coached, full: await coachClubTeams(email) };
   return { error: "forbidden", status: 403 };
 }
 // The look of a club's teams, from the first other team in it: null with none.
@@ -482,7 +483,7 @@ export async function PATCH(req) {
   if (viewingAs(req, gate.email)) return NextResponse.json({ error: VIEW_AS_READ_ONLY }, { status: 403 });
   if (gate.coach) {
     if (!gate.slugs.includes(slug)) return NextResponse.json({ error: "no such team" }, { status: 404 });
-    if (Object.keys(body).some((k) => !COACH_KEYS.includes(k))) return NextResponse.json({ error: COACH_ONLY_FIXTURES }, { status: 403 });
+    if (!gate.full.includes(slug) && Object.keys(body).some((k) => !COACH_KEYS.includes(k))) return NextResponse.json({ error: COACH_ONLY_FIXTURES }, { status: 403 });
   }
   clearTeamsCache();
   // A club admin changes only their own club's teams, and can't move one to

@@ -721,7 +721,7 @@ function coachList(t) {
 // shows it (components/Dashboard.jsx, Fixtures): no list of teams and nothing
 // to add, the form of the team `only` (a slug) open at the steps named, and
 // opened again as saved after each save. scope "coach" there: a coach's own team.
-export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", onlySteps = null, heading = "", footer = null }) {
+export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", onlySteps = null, heading = "", footer = null, canAdd = true }) {
   const superAdmin = scope === "super";
   const uid = useId();
   const [teams, setTeams] = useState(null);
@@ -1336,7 +1336,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
       )}
 
       {!form ? (
-        !only && <button className="adm-btn" style={{ marginTop: 14 }} onClick={openCreate}><Plus size={16} aria-hidden="true" />{teams && teams.length === 0 ? "Set up the first team" : "Add a team"}</button>
+        !only && canAdd && <button className="adm-btn" style={{ marginTop: 14 }} onClick={openCreate}><Plus size={16} aria-hidden="true" />{teams && teams.length === 0 ? "Set up the first team" : "Add a team"}</button>
       ) : (
         // Keyed by each opening, so a form opened afresh (another team's, or the
         // same team's started again) starts with fresh pickers, and nothing on

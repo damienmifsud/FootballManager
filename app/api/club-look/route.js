@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getTeams } from "@/lib/teams";
 import { getData, updateData } from "@/lib/store";
-import { isAdminEmail, clubAdminClub, sameClub, viewingAs } from "@/lib/directory";
+import { isAdminEmail, clubAdminClub, sameClub, viewingAs, coachClubTeams } from "@/lib/directory";
 import { sanitizeClub, sanitizeKit, sanitizeLogo } from "@/lib/teamSetup";
 import { clubName } from "@/lib/clubDirectory";
 import { cleanFill } from "@/lib/clubs";
@@ -27,18 +27,20 @@ async function gate() {
   if (!email) return { error: "unauthorized", status: 401 };
   if (isAdminEmail(email)) return { email, club: "" };
   const club = await clubAdminClub(email);
-  if (club === null) return { error: "forbidden", status: 403 };
-  return { email, club };
+  if (club !== null) return { email, club };
+  // A coach whose club has no club admin stands in for one, for their own teams.
+  const slugs = await coachClubTeams(email);
+  return slugs.length ? { email, club: "", slugs } : { error: "forbidden", status: 403 };
 }
 
 // The site's teams by club: [{ club, name, teams: [{ slug, team }] }], those `only` runs.
-async function clubsOf(only) {
+async function clubsOf(only, slugs) {
   const teams = await getTeams();
   const docs = await Promise.all(teams.map((t) => Promise.resolve(getData(t.slug)).catch(() => null)));
   const clubs = [];
   teams.forEach((t, i) => {
     const club = sanitizeClub(docs[i]?.team?.club ?? t.club);
-    if (!club || (only && !sameClub(only, club))) return;
+    if (!club || (only && !sameClub(only, club)) || (slugs && !slugs.includes(t.slug))) return;
     let c = clubs.find((x) => sameClub(x.club, club));
     if (!c) clubs.push(c = { club, name: clubName(club) || club, teams: [] });
     c.teams.push({ slug: t.slug, team: docs[i]?.team || null });
@@ -49,7 +51,7 @@ async function clubsOf(only) {
 export async function GET() {
   const g = await gate();
   if (g.error) return NextResponse.json({ error: g.error }, { status: g.status });
-  const clubs = (await clubsOf(g.club)).map((c) => {
+  const clubs = (await clubsOf(g.club, g.slugs)).map((c) => {
     const looks = c.teams.map((t) => lookOf(t.team));
     return { club: c.club, name: c.name, teams: c.teams.length, ...looks[0], mixed: looks.some((l) => !sameLook(l, looks[0])) };
   });
@@ -63,7 +65,7 @@ export async function POST(req) {
   let body;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "bad json" }, { status: 400 }); }
   const club = sanitizeClub(body?.club);
-  const found = club ? (await clubsOf(g.club)).find((c) => sameClub(c.club, club)) : null;
+  const found = club ? (await clubsOf(g.club, g.slugs)).find((c) => sameClub(c.club, club)) : null;
   if (!found) return NextResponse.json({ error: "No such club." }, { status: 404 });
   const logo = sanitizeLogo(body.logo) || "";
   if (body.logo && !logo) return NextResponse.json({ error: "That picture can't be used as the logo. Try a smaller one." }, { status: 400 });

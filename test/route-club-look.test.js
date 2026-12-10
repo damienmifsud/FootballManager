@@ -18,7 +18,7 @@ beforeEach(() => {
   saved = {};
   for (const k of KEYS) { saved[k] = process.env[k]; delete process.env[k]; }
   process.env.ADMIN_EMAILS = "boss@site.com";
-  process.env.TEAMS = JSON.stringify([{ slug: "a", name: "A", password: "pa" }, { slug: "b", name: "B", password: "pb" }, { slug: "c", name: "C", password: "pc" }]);
+  process.env.TEAMS = JSON.stringify([{ slug: "a", name: "A", password: "pa", coachEmails: ["coach@river.com"] }, { slug: "b", name: "B", password: "pb" }, { slug: "c", name: "C", password: "pc", coachEmails: ["coach@hill.com"] }]);
   docs = {
     a: { team: { name: "A", club: "Riverside FC", kit: { home: "sky" }, strip: "Red" }, players: [{ id: "p1" }] },
     b: { team: { name: "B", club: "Riverside FC", strip: "Blue" }, players: [] },
@@ -64,6 +64,18 @@ describe("/api/club-look", () => {
     expect(docs.a.players).toEqual([{ id: "p1" }]);
     expect(docs.c.team.kit).toEqual({ home: "green" });
     expect((await (await GET()).json()).clubs[0].mixed).toBe(false);
+  });
+
+  it("a coach stands in where the club has no club admin: their own team's club, and not a club that has one", async () => {
+    const { GET, POST } = await load();
+    as("coach@river.com");
+    expect((await GET()).status).toBe(403);
+    as("coach@hill.com");
+    expect((await (await GET()).json()).clubs.map((c) => [c.name, c.teams])).toEqual([["Hilltop FC", 1]]);
+    expect((await POST(fakeRequest({ body: { club: "Riverside FC", kit: { home: "navy" } } }))).status).toBe(404);
+    expect(await (await POST(fakeRequest({ body: { club: "Hilltop FC", kit: { home: "navy" } } }))).json()).toEqual({ ok: true, teams: 1 });
+    expect(docs.c.team.kit).toEqual({ home: "navy" });
+    expect(docs.a.team.kit).toEqual({ home: "sky" });
   });
 
   it("refuses a picture that is not a logo", async () => {

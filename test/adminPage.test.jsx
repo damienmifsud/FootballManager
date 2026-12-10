@@ -6,15 +6,15 @@ import { render, screen, cleanup } from "@testing-library/react";
 // and render what it returns. It decides who reaches club admin (super admin:
 // everything; club admin: the wizard and the role table) and shows the two
 // dead ends in the sign-in shell rather than the old red gradient splash.
-const { auth, isAdminEmail, isClubAdminEmail, redirect, signOut, adminClubFor } = vi.hoisted(() => ({
-  auth: vi.fn(), isAdminEmail: vi.fn(), isClubAdminEmail: vi.fn(), redirect: vi.fn(), signOut: vi.fn(), adminClubFor: vi.fn()
+const { auth, isAdminEmail, isClubAdminEmail, coachClubTeams, redirect, signOut, adminClubFor } = vi.hoisted(() => ({
+  auth: vi.fn(), isAdminEmail: vi.fn(), isClubAdminEmail: vi.fn(), coachClubTeams: vi.fn(), redirect: vi.fn(), signOut: vi.fn(), adminClubFor: vi.fn()
 }));
 vi.mock("@/lib/adminClub", () => ({ adminClubFor }));
 vi.mock("@/auth", () => ({ auth }));
-vi.mock("@/lib/directory", () => ({ isAdminEmail, isClubAdminEmail }));
+vi.mock("@/lib/directory", () => ({ isAdminEmail, isClubAdminEmail, coachClubTeams }));
 vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("next-auth/react", () => ({ signOut }));
-function AccessManagerStub({ adminEmail, scope }) { return <div data-testid="access" data-email={adminEmail} data-scope={scope} />; }
+function AccessManagerStub({ adminEmail, scope, standIn }) { return <div data-testid="access" data-email={adminEmail} data-scope={scope} data-stand-in={String(!!standIn)} />; }
 vi.mock("@/components/AccessManager", () => ({ default: AccessManagerStub }));
 
 let savedSecret;
@@ -24,6 +24,7 @@ beforeEach(() => {
   auth.mockResolvedValue({ user: { email: "me@a.com" } });
   isAdminEmail.mockReturnValue(false);
   isClubAdminEmail.mockResolvedValue(false);
+  coachClubTeams.mockResolvedValue([]);
   adminClubFor.mockResolvedValue(null);
   // The real redirect() throws to stop rendering; mirror that.
   redirect.mockImplementation((to) => { throw new Error("REDIRECT:" + to); });
@@ -76,6 +77,15 @@ describe("app/admin/page", () => {
     Page = await loadPage();
     render(await Page());
     expect(document.querySelector("style")).toBeNull();
+  });
+
+  it("a coach whose club has no club admin gets the club page as its stand-in", async () => {
+    coachClubTeams.mockResolvedValue(["new-a"]);
+    const Page = await loadPage();
+    render(await Page());
+    const el = screen.getByTestId("access");
+    expect(el.getAttribute("data-scope")).toBe("club");
+    expect(el.getAttribute("data-stand-in")).toBe("true");
   });
 
   it("anyone else is told why, with a way back and a sign out", async () => {

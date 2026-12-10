@@ -38,7 +38,7 @@ const sectionInAddress = () => {
   } catch { return "teams"; }
 };
 
-export default function AccessManager({ adminEmail, scope = "super" }) {
+export default function AccessManager({ adminEmail, scope = "super", standIn = false }) {
   const superAdmin = scope === "super";
   const [state, setState] = useState(null); // { teams, clubAdmins, envClubAdmins, overrides, roles }
   const [err, setErr] = useState("");
@@ -143,7 +143,7 @@ export default function AccessManager({ adminEmail, scope = "super" }) {
           lost by looking something up; it also tells this page when the team
           list changes so the override form's team menu stays current. */}
       <div className={"adm-sect" + (showing("teams") ? "" : " off")}>
-        <TeamWizard scope={scope} onTeamsChanged={superAdmin ? load : undefined} />
+        <TeamWizard scope={scope} canAdd={!standIn} onTeamsChanged={superAdmin ? load : undefined} />
       </div>
 
       {/* The club's own look, under its teams: one logo and two kit colours for all of them. */}
@@ -154,7 +154,7 @@ export default function AccessManager({ adminEmail, scope = "super" }) {
       {showing("logos") && <ClubLogos />}
 
       {/* Session plans: a club admin has no sections, so theirs sit under the teams. */}
-      {(superAdmin ? section === "plans" : true) && <ClubPlans />}
+      {(superAdmin ? section === "plans" : !standIn) && <ClubPlans />}
 
       {showing("questions") && <AskLog />}
 

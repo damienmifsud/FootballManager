@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { isAdminEmail, viewingAs, clubHasAdmin } from "@/lib/directory";
+import { isAdminEmail, viewingAs, clubHasAdmin, coachClubTeams } from "@/lib/directory";
 import { getData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { hatsFor, teamsFor, hasChoice } from "@/lib/hats";
@@ -28,6 +28,8 @@ export const dynamic = "force-dynamic";
 const clubSetsLook = async (team) => {
   try { const doc = await getData(team.slug); return await clubHasAdmin(doc?.team?.club ?? team.club); } catch { return false; }
 };
+
+const standsIn = async (email, slug) => { try { return (await coachClubTeams(email)).includes(slug); } catch { return false; } };
 
 export async function GET(req) {
   const v = await resolveViewer(req);
@@ -62,6 +64,8 @@ export async function GET(req) {
     clubAdmin: memberships.some((m) => !!m.clubAdmin),
     // The team's club has signed up, so the club sets the logo and kit colours.
     ...(await clubSetsLook(team) ? { clubSetsLook: true } : {}),
+    // A coach whose club has no club admin stands in for one, for their own team.
+    ...(await standsIn(email, team.slug) ? { clubFallback: true } : {}),
     ...(impersonating ? { viewingAs: impersonating, realAdmin: true } : {}),
     teamSlug: team.slug,
     teamName: team.name,

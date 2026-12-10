@@ -55,7 +55,9 @@ describe("gates", () => {
 // A coach reaches this from their team's Settings (Fixtures): their own team
 // alone, and of it only where its fixtures come from.
 describe("a coach sets up their own team's fixtures and nothing else", () => {
-  const asCoach = async () => {
+  // `signedUp`: the club has a club admin, so the coach has the fixtures alone.
+  const asCoach = async ({ signedUp = true } = {}) => {
+    if (signedUp) process.env.CLUB_ADMIN_EMAILS = "club@club.com"; else delete process.env.CLUB_ADMIN_EMAILS;
     process.env.TEAMS = JSON.stringify([
       { slug: "env-a", name: "Env A", calendarKey: "key-a", coachEmails: ["coach@a.com"] },
       { slug: "env-b", name: "Env B", calendarKey: "key-b", coachEmails: ["other@b.com"] }
@@ -90,6 +92,29 @@ describe("a coach sets up their own team's fixtures and nothing else", () => {
     expect((await DELETE(fakeRequest({ body: { slug: "env-a" } }))).status).toBe(403);
     expect(setStoredTeams).not.toHaveBeenCalled();
     expect(setData).not.toHaveBeenCalled();
+  });
+});
+
+// Before a club comes on board there is no club admin: the coach of a team
+// stands in for one, for their own team and no other.
+describe("a coach whose club has no club admin has the club admin's part for their own team", () => {
+  it("can change the team's details and features, never its calendar key, another team, or the list of teams", async () => {
+    process.env.CLUB_ADMIN_EMAILS = "";
+    process.env.TEAMS = JSON.stringify([]);
+    getStoredTeams.mockResolvedValue([
+      { slug: "new-a", name: "New A", calendarKey: "key-a", coachEmails: ["coach@a.com"] },
+      { slug: "new-b", name: "New B", calendarKey: "key-b", coachEmails: ["other@b.com"] }
+    ]);
+    const { PATCH, POST, DELETE } = await loadRoute();
+    auth.mockResolvedValue({ user: { email: "coach@a.com" } });
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "new-a", name: "Renamed", calendarKey: "mine" } }))).status).toBe(200);
+    const kept = setStoredTeams.mock.calls.at(-1)[0].find((t) => t.slug === "new-a");
+    expect(kept.name).toBe("Renamed");
+    expect(kept.calendarKey).toBe("key-a");
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "new-b", name: "Mine now" } }))).status).toBe(404);
+    expect((await POST(fakeRequest({ body: { name: "My own team" } }))).status).toBe(403);
+    expect((await DELETE(fakeRequest({ body: { slug: "new-a" } }))).status).toBe(403);
+    expect(setStoredTeams.mock.calls.at(-1)[0].find((t) => t.slug === "new-b").name).toBe("New B");
   });
 });
 

@@ -1508,7 +1508,7 @@ export default function App({ view } = {}) {
     ? ((me.hats || []).find((h) => h.role === me.role) || { role: me.role, playerNames: me.playerNames, staffRole: me.staffRole, admin: me.admin })
     : null;
   const hatText = me ? (me.role || !me.admin ? hatLabel(currentHat) : "Super admin") : "";
-  const isAdmin = !!(me && (me.admin || me.clubAdmin));
+  const isAdmin = !!(me && (me.admin || me.clubAdmin || me.clubFallback));
   // Wear a hat: the choice lives in two plain cookies the server
   // validates on every request — a cookie can only narrow what the login holds.
   const wear = (slug, role) => {
