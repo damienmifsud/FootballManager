@@ -643,3 +643,22 @@ describe("viewingAs (super-admin impersonation)", () => {
     expect(viewingAs(fakeRequest({ cookies: { view_as: "junk" } }), "boss@dam.fund")).toBeNull(); // not an email
   });
 });
+
+describe("clubHasAdmin — has the club signed up", () => {
+  it("is true for a club one admin was given, and for any club when an admin runs every club", async () => {
+    const saved = process.env.CLUB_ADMIN_EMAILS;
+    delete process.env.CLUB_ADMIN_EMAILS;
+    vi.resetModules();
+    const store = await import("@/lib/store");
+    const { clubHasAdmin } = await import("@/lib/directory");
+    store.getClubAccess.mockResolvedValue({ clubAdmins: ["rita@riverside.com"], adminClubs: { "rita@riverside.com": "Riverside FC" } });
+    expect(await clubHasAdmin("Riverside FC")).toBe(true);
+    expect(await clubHasAdmin("Hilltop FC")).toBe(false);
+    expect(await clubHasAdmin("")).toBe(false);
+    store.getClubAccess.mockResolvedValue({ clubAdmins: ["any@site.com"] });
+    expect(await clubHasAdmin("Hilltop FC")).toBe(true);
+    store.getClubAccess.mockResolvedValue({});
+    expect(await clubHasAdmin("Hilltop FC")).toBe(false);
+    if (saved !== undefined) process.env.CLUB_ADMIN_EMAILS = saved;
+  });
+});

@@ -4,7 +4,7 @@ import { render, screen, fireEvent, cleanup, waitFor, within, act } from "@testi
 import App from "@/components/Dashboard";
 import { isoLocal } from "@/lib/dashboardData";
 import { OUR_CREST } from "@/lib/clubs";
-import { withCoach, signInAsCoach } from "./helpers/coachFetch";
+import { withCoach, signInAsCoach, signInAs, COACH } from "./helpers/coachFetch";
 
 // A team's club and the colours of its two kits, on the team hub: the crest
 // the team shows as its own follows its club (lib/clubs.js ourCrest), a game's
@@ -228,5 +228,24 @@ describe("Team settings: the colours of the two kits", () => {
     await load(makeData({ strip: "Red", kit: { home: "sky", away: "sky" } }));
     const card = await toSettings();
     expect(within(card).getByText("The home and away kits are the same colour, so switching kits won't help with a colour clash.")).toBeTruthy();
+  });
+});
+
+describe("a club that has signed up sets the logo and kit colours", () => {
+  it("Team settings keeps which kit the team wears, and has no logo card or colour swatches", async () => {
+    await load(makeData({ club: "Riverside FC", kit: { home: "sky" } }));
+    await waitForLoaded();
+    signInAs({ ...COACH, clubSetsLook: true });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Viewing as" }).textContent).toBe("Coach"));
+    await openChip();
+    fireEvent.click(await screen.findByText("Team settings"));
+    fireEvent.click(within(screen.getByRole("group", { name: "Team settings sections" })).getByRole("button", { name: "All" }));
+    const card = (await screen.findByText("Playing kit", { selector: ".label" })).closest(".card");
+    expect(within(card).getByRole("group", { name: "Playing kit" })).toBeTruthy();
+    expect(within(card).getByText(/The club sets the logo and the kit colours for all its teams\./)).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Home kit colour" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save logo" })).toBeNull();
+    // A coach who is no admin is not sent to the Club page.
+    expect(within(card).queryByRole("link", { name: "Change them in Club" })).toBeNull();
   });
 });

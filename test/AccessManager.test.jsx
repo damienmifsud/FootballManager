@@ -24,6 +24,7 @@ vi.mock("@/components/PeopleDirectory", () => ({
 }));
 
 // The questions asked have their own test file too (test/AskLog.test.jsx).
+vi.mock("@/components/ClubLook", () => ({ default: () => <div data-testid="look">look stub</div> }));
 vi.mock("@/components/AskLog", () => ({ default: () => <div data-testid="questions">questions stub</div> }));
 // The club's session plans have their own test file too.
 vi.mock("@/components/ClubPlans", () => ({ default: () => <div data-testid="plans">plans stub</div> }));
@@ -110,7 +111,7 @@ describe("AccessManager — the shell", () => {
   it("a super admin gets sections and lands on Teams: the wizard, with the league page left to the team's own settings", async () => {
     render(<AccessManager adminEmail="boss@club.com" scope="super" />);
     expect(["Teams", "People", "Access"].map((n) => sectionButton(n).getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
-    expect(column()).toEqual(["sections", "wizard"]);
+    expect(column()).toEqual(["sections", "wizard", "look"]);
     expect(screen.queryByRole("link", { name: /League page/ })).toBeNull();
     // The access cards are a section away, not further down the page.
     await waitFor(() => expect(global.fetch).toHaveBeenCalled());
@@ -335,7 +336,7 @@ describe("AccessManager — club admin scope", () => {
     expect(screen.getByTestId("wizard").getAttribute("data-hook")).toBe("no");
     // One page, nothing to choose between, and no people directory.
     expect(screen.queryByRole("group", { name: "Club admin sections" })).toBeNull();
-    expect(column()).toEqual(["wizard", "plans", "Who can do what", "League page"]);
+    expect(column()).toEqual(["wizard", "look", "plans", "Who can do what", "League page"]);
     expect(screen.queryByTestId("people")).toBeNull();
     expect(screen.getByRole("link", { name: /League page/ })).toBeTruthy();
     for (const h of ["Club admins", "View as a user", "Per-team role overrides"]) expect(screen.queryByRole("heading", { name: h })).toBeNull();
@@ -348,7 +349,7 @@ describe("AccessManager — club admin scope and the address", () => {
   it("a club admin's address cannot open the other sections", async () => {
     window.history.replaceState(null, "", "/admin?section=people");
     render(<AccessManager adminEmail="td@club.com" scope="club" />);
-    expect(column()).toEqual(["wizard", "plans", "Who can do what", "League page"]);
+    expect(column()).toEqual(["wizard", "look", "plans", "Who can do what", "League page"]);
     expect(screen.queryByTestId("people")).toBeNull();
     expect(global.fetch).not.toHaveBeenCalled();
   });

@@ -16,6 +16,7 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { ChevronRight, Eye, Trophy } from "lucide-react";
 import TeamWizard from "@/components/TeamWizard";
+import ClubLook from "@/components/ClubLook";
 import PeopleDirectory from "@/components/PeopleDirectory";
 import ClubLogos from "@/components/ClubLogos";
 import ClubPlans from "@/components/ClubPlans";
@@ -144,6 +145,9 @@ export default function AccessManager({ adminEmail, scope = "super" }) {
       <div className={"adm-sect" + (showing("teams") ? "" : " off")}>
         <TeamWizard scope={scope} onTeamsChanged={superAdmin ? load : undefined} />
       </div>
+
+      {/* The club's own look, under its teams: one logo and two kit colours for all of them. */}
+      {showing("teams") && <ClubLook />}
 
       {showing("people") && <PeopleDirectory onChanged={load} />}
 

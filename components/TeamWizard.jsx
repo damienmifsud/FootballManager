@@ -652,7 +652,7 @@ function ClubField({ id, value, onChange, autoFocus }) {
 // A kit's colour: one round swatch for each colour of the palette
 // (lib/clubDirectory.js), the one chosen pressed. `label` names the group
 // ("Home kit colour"); each swatch is named by its colour.
-function KitSwatches({ label, hex, onPick }) {
+export function KitSwatches({ label, hex, onPick }) {
   return (
     <div className="adm-swatches" role="group" aria-label={label}>
       {KIT_COLOURS.map((c) => (

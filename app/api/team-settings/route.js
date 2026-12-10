@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { updateData } from "@/lib/store";
+import { updateData, getData } from "@/lib/store";
+import { clubHasAdmin } from "@/lib/directory";
+import { CLUB_SETS_LOOK } from "@/lib/clubLook";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { sanitizeParentsSee, teamParentsSee, sanitizeMatchFormat, formationFits, sanitizeRules, teamRules, applyRuleChanges, sanitizeSeason, sanitizeStrip, kitOver, sanitizeLogo } from "@/lib/teamSetup";
 import { cleanFill } from "@/lib/clubs";
@@ -40,6 +42,7 @@ export const dynamic = "force-dynamic";
 // see whole, every switch; the rules whole). rulesFull: true when a rule
 // added was left out, there being no room for it.
 const KIT_RELOAD = "Team settings has been updated. Reload the page, then change the colour again.";
+const CLUB_KEYS = ["kitChanges", "logo", "logoFill", "logoSite"];
 const SETTING_KEYS = ["dutyModes", "parentsSee", "matchFormat", "rules", "ruleChanges", "season", "strip", "kit", "kitChanges", "logo", "logoFill", "logoSite"];
 
 export async function POST(req) {
@@ -59,6 +62,13 @@ export async function POST(req) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
   const team = v.team;
+
+  // A club that has signed up sets the logo and the kits' colours for all its
+  // teams (app/api/club-look); the team still says which kit it wears.
+  if (CLUB_KEYS.some((k) => k in body)) {
+    const doc = await getData(team.slug).catch(() => null);
+    if (await clubHasAdmin(doc?.team?.club ?? team.club)) return NextResponse.json({ error: CLUB_SETS_LOOK }, { status: 403 });
+  }
 
   // Made over the document as stored, and again over a write that lands
   // meanwhile (lib/store.js updateData), so neither undoes the other.

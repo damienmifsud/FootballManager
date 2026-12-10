@@ -5,15 +5,15 @@ import { fakeRequest } from "./helpers/fakeRequest";
 // matchFormat, rules) and nothing else — players/fixtures/sessions come from
 // the fresh server-side read, so an RSVP that landed after the coach loaded
 // the settings screen survives their save. The coach hat's alone.
-const { auth, getData, setData, teamBySlug, membershipsForEmail, viewingAs } = vi.hoisted(() => ({
+const { auth, getData, setData, teamBySlug, membershipsForEmail, viewingAs, clubHasAdmin } = vi.hoisted(() => ({
   auth: vi.fn(), getData: vi.fn(), setData: vi.fn(),
   teamBySlug: vi.fn(),
-  membershipsForEmail: vi.fn(), viewingAs: vi.fn()
+  membershipsForEmail: vi.fn(), viewingAs: vi.fn(), clubHasAdmin: vi.fn()
 }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/store", async () => ({ getData, setData, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
 vi.mock("@/lib/teams", () => ({ teamBySlug }));
-vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
+vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs, clubHasAdmin }));
 
 const PARENTS_SEE = { planBeforeKickoff: true, liveScore: false };
 const DATA = () => ({
@@ -46,6 +46,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   savedSecret = process.env.AUTH_SECRET;
   getData.mockResolvedValue(DATA());
+  clubHasAdmin.mockResolvedValue(false);
   setData.mockResolvedValue();
   // clearAllMocks keeps return values, so a view-as test would otherwise
   // leak its impersonation into every later test.
@@ -599,6 +600,21 @@ describe("POST /api/team-settings — the team's own logo, its size in the circl
     const { POST } = await loadRoute({ authOn: true });
     expect((await POST(fakeRequest({ body: { logo: NEW } }))).status).toBe(403);
     expect(setData).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/team-settings — a club that has signed up sets the logo and kit colours", () => {
+  it("refuses a coach's kit colours and logo, saving nothing, and still takes which kit the team wears", async () => {
+    coachSession();
+    clubHasAdmin.mockResolvedValue(true);
+    const { POST } = await loadRoute({ authOn: true });
+    for (const body of [{ kitChanges: { home: "sky" } }, { logo: "" }, { logoFill: 1.2 }, { logoSite: "https://club.example" }]) {
+      const res = await POST(fakeRequest({ body }));
+      expect(res.status).toBe(403);
+      expect((await res.json()).error).toMatch(/^The club sets the logo and kit colours/);
+    }
+    expect(setData).not.toHaveBeenCalled();
+    expect((await POST(fakeRequest({ body: { strip: "Blue" } }))).status).toBe(200);
   });
 });
 

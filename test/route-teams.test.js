@@ -185,6 +185,8 @@ describe("a club admin runs their own club's teams only", () => {
     expect(res.status).toBe(200);
     const doc = setData.mock.calls.find(([slug]) => slug === "riverside-u10")?.[1];
     expect(doc.team.club).toBe("Riverside FC");
+    // It starts with the club's logo, as its other team has it.
+    expect(doc.team.logo).toBe("data:image/png;base64,AAAA");
   });
 
   it("can edit their own club's team but not another club's, and can't move a team to another club", async () => {
