@@ -98,6 +98,8 @@ const onSquadi = (link) => feedProvider(String(link || "").trim()) === "squadi";
 const seasonFeedsForEdit = (squadi) => (Array.isArray(squadi) && squadi.length ? squadi.slice(0, 2).map(squadiRow) : [squadiRow(squadi || {})]);
 const rowFilled = (r) => !!(String(r.competitionId).trim() || String(r.divisionId).trim() || String(r.teamId).trim() || String(r.link).trim());
 const SIDE_LABEL_MAX = 12;
+// The two teams' names when both rows have one and neither has a draw: [a, b], else [].
+const namedSides = (form) => (form.squadi.length === 2 && !form.squadi.some(rowFilled) && form.squadi.every((r) => r.label.trim()) ? form.squadi.map((r) => r.label.trim()) : []);
 const BLANK = {
   // The team's club, as the box holds it: the directory's name for a club
   // picked from the list (lib/clubDirectory.js), or whatever was typed.
@@ -344,6 +346,9 @@ function teamPayload(form, { editSlug = null, imported = null, superAdmin = fals
   const linkOf = (r) => (r.link.trim() ? { link: r.link.trim() } : {});
   const idsOf = ({ competitionId, divisionId, teamId }) => ({ competitionId, divisionId, teamId });
   const squadi = rows.length === 2 ? rows.map((r) => ({ label: r.label.trim(), ...idsOf(r), ...linkOf(r) })) : rows.length === 1 ? { ...idsOf(rows[0]), ...linkOf(rows[0]) } : null;
+  // Two rows with a name each and no draw yet: the squad plays as two teams
+  // all the same, and games added by hand can be given one.
+  const sides = namedSides(form);
   // A row nobody filled in is not sent. A named row with no ids is: the
   // competition is kept and synced once its ids are added.
   const competitions = form.competitions
@@ -372,6 +377,9 @@ function teamPayload(form, { editSlug = null, imported = null, superAdmin = fals
     coachEmails: form.coachEmails, ...(squadi ? { squadi } : editSlug ? { squadi: {} } : {}),
     // Always sent, so emptying the name makes the season "Season" again.
     seasonName: form.seasonName.trim(),
+    // Always sent, so going back to one team (or to two draws, whose labels
+    // are the names) takes these away.
+    sides,
     // On an edit the list is always sent, so removing a row removes it.
     ...(editSlug || competitions.length ? { competitions } : {}),
     division: form.division, whatsapp: form.whatsapp, season, features: form.features, parentsSee: form.parentsSee,
@@ -806,7 +814,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
       kit: sanitizeKit(t.kit), kitFrom: "",
       coachEmails: (t.coachEmails || []).join(", "),
       division: t.division || "", whatsapp: t.whatsapp || "", season: seasonForEdit(t.season),
-      squadi: seasonFeedsForEdit(t.squadi), seasonName: t.seasonName || "",
+      squadi: !t.squadi && Array.isArray(t.sides) && t.sides.length === 2 ? t.sides.map((label) => squadiRow({ label })) : seasonFeedsForEdit(t.squadi), seasonName: t.seasonName || "",
       competitions: (t.competitions || []).map((c) => competitionRow(c)),
       importText: "", training: [],
       features: { ...DEFAULT_FEATURES, ...(t.features || {}) },
@@ -1059,6 +1067,13 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
         // A pair is two draws: each needs its IDs, which reading its link fills in.
         : !rows.every(leagueReady) ? (rows.filter((r) => !leagueReady(r)).every((r) => onSquadi(r.link)) ? TWO_TEAMS_UNREAD : superAdmin ? TWO_TEAMS_NO_DRAW : TWO_TEAMS_NO_LINK)
         : "";
+      if (bad) { fail(bad, "fixtures"); return; }
+    }
+    // Two rows and no draw in either: two teams by name alone, each needing one.
+    if (rows.length === 0 && form.squadi.length === 2) {
+      const labels = form.squadi.map((r) => r.label.trim());
+      const bad = labels.some((l) => !l) ? "Give each team a label, like McKay and McKain, or remove the second team."
+        : labels[0].toLowerCase() === labels[1].toLowerCase() ? "The two team labels must be different." : "";
       if (bad) { fail(bad, "fixtures"); return; }
     }
     const kept = (c) => c.name.trim() || hasSquadiIds(c.squadi) || c.dribl.url.trim() || c.link.trim();
@@ -1435,6 +1450,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
                     <div className="adm-note">For one squad that plays as two teams each round, like McKay and McKain.</div>
                   </>
                 : <div className="adm-note" style={{ marginTop: 10 }}>Two links make one squad that plays as two teams each round, like McKay and McKain.</div>}
+              {form.squadi.length === 2 && <div className="adm-note">No draw yet? Give each team its label and leave the links empty: games added by hand can then be given a team, and the coaches pick who plays in each.</div>}
             </Disclosure>
             {superAdmin && (
               <Disclosure label="Enter by hand" name="Enter by hand: the main league's draw"

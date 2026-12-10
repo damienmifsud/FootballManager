@@ -939,7 +939,7 @@ Roles are resolved from the signed-in email in
   Head coach, Assistant coach and Manager are titles shown in the app; the rights are
   the same coach-level access.
 - **Parent** — the emails on their child's player record (Majestri import, the wizard
-  roster, or the Squad tab). Parents read the team with redactions — no ratings, lineup
+  roster, or the Squad tab). Parents read the team with redactions — no ratings, no player positions, lineup
   rules, coach notes or other families' contacts, and game plans / match records only
   as far as the coach's **Parents can see** switches allow — and write only their own
   children's RSVPs.
@@ -965,9 +965,10 @@ parent's children and, for a player, themselves.
 |---|---|---|---|---|
 | **See** | | | | |
 | Fixtures, results, calendar, training, duties | Yes | Yes | Yes | Yes |
-| Squad list, positions, photos, goals and assists | Yes | Yes | Yes | Yes |
+| Squad list, photos, goals and assists | Yes | Yes | Yes | Yes |
 | Parents' contact details | Yes | No | Yes | Own family |
 | Player ratings and coach notes | Yes | No | Yes | No |
+| Player positions (GK, DEF, MID, FWD) | Yes | No | Yes | No |
 | Lineup rules | Yes | No | Yes | No |
 | Game plan before kick-off | Yes | If the coach allows | Yes | If the coach allows |
 | Live lineup and clock on game day | Yes | If the coach allows | Yes | If the coach allows |
@@ -1726,6 +1727,46 @@ calendar feed has one event per game with the side in the team's name. If one fe
 cannot be fetched the other is still applied, and the Sync button names the side that
 failed. A team with one feed has no sides, and nothing changes for it. Other
 competitions keep a single feed each.
+
+#### Before the draw is out, and games entered by hand
+
+The two rows can be saved with a label each and no link: the squad then plays as two
+teams by name alone (`sides` on the team's entry, `team.sides` on its document), and the
+links are added when the draws come out. Renaming a team renames it on everything that
+carries it.
+
+A game entered by hand (**Add fixture**) has a **Team** choice: whole squad, or one of
+the two. A team's game pairs with the other team's game on the same day in the same
+competition, whatever their round numbers, so two friendlies at different times and
+fields are one paired round with one reply. Choosing a team for a game that has no
+partner that day offers to **add the other team's game too**: same opponent, day and
+place to start from, and the replies already given. That is also how an existing
+whole-squad game is split in two. Games from a draw keep their draw's team.
+
+#### Picking who plays in which team
+
+The whole squad replies once, and the coaches then pick each game's team. On either
+game's screen the **Teams** card lists both and opens one sheet for the round: the first
+team's column on the left, the players down the middle with their replies, the second
+team's on the right. A tap puts a player in that team, and for a coach who picks both it
+takes them out of the other unless **A player can be in both teams** is on. Each column
+opens on what is stored or, before anything is, on the players whose **usual team** it
+is (optional, on the player's sheet) who have not replied Out. Until a game has a team
+it is for the whole squad.
+
+- **Game day** (the planner, its roster, minutes and lineup) is the picked team.
+- **Show families** on the sheet lets each family see their child's team, kick-off and
+  field on the game. Until then families see nothing of the pick. Replies, the calendar
+  feed and duties are unchanged: every family still sees and replies for both games.
+- **Each coach their own team.** In Team settings → Team staff, a coach can be given a
+  **game day team**. They then pick and plan only that team's games, and see the other's
+  read-only. A coach with none (Both), a coach signed in from the extra coach emails and
+  Club admin can do either. It goes by the email the coach signs in with.
+
+A game's team is `fixture.sidePlayers` (player ids) with `fixture.sidePublished`, written
+only through `/api/side-team`; `lib/protect.js` keeps the whole-document save from
+writing them, `lib/visibility.js` keeps an unshown team from families, and `/api/plan`
+refuses the other team's coach.
 
 For a team defined in `TEAMS`, `squadi` is then an array of the two labelled feeds:
 `"squadi":[{"label":"Reds","competitionId":"…","divisionId":"…","teamId":0},{"label":"Blues","competitionId":"…","divisionId":"…","teamId":0}]`.

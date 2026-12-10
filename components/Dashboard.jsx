@@ -15,7 +15,8 @@ import {
   countdown, ytId, videoKind, mapsUrl, placeUrl, mapLink, activeOn, intlPhone, recentChanges,
   initials, secToClock, clockToSec, occurrences, monthItems, upcomingItems,
   nextBirthdays, isCarnival, carnivalOf, isCarnivalGame, carnivalGameRows, carnivalMeta, pitchLabel,
-  playerFullName, timeWindow, twinOf, sideOf, teamSides, sideName, inSideOrder
+  playerFullName, timeWindow, twinOf, sideOf, teamSides, sideName, inSideOrder,
+  sidePlayers, usualSidePlayers, coachSide, canCoachGame, publishedGamesFor, isSide
 } from "@/lib/dashboardData";
 import MatchDayPlanner from "@/components/MatchDayPlanner";
 import { themeCss, rememberClub } from "@/lib/clubTheme";
@@ -387,6 +388,9 @@ const CSS = `
 .prow:last-child{border-bottom:none;}
 .pr-num{width:30px;text-align:center;flex-shrink:0;font-family:'Anton',sans-serif;font-weight:400;font-size:20px;line-height:1;color:var(--pitch);}
 .pr-num.guest{color:var(--blue-strong);}
+.pr-photo{position:relative;width:34px;height:34px;margin:0 -2px;flex-shrink:0;}
+.pr-photo img{width:34px;height:34px;border-radius:50%;object-fit:cover;display:block;background:var(--soft);}
+.pr-photo.guest .numbadge{background:var(--blue-strong);}
 .pr-body{flex:1;min-width:0;}
 .pr-name{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .pr-name b{font-weight:800;font-size:14px;}
@@ -1645,7 +1649,7 @@ export default function App({ view } = {}) {
         <MatchDayPlanner
           data={data}
           fixture={(data.fixtures || []).find((x) => x.id === modal.payload?.id) || modal.payload}
-          isCoach={isCoach}
+          isCoach={isCoach && canCoachGame(data, (data.fixtures || []).find((x) => x.id === modal.payload?.id) || modal.payload, me?.email)}
           onSavePlan={savePlan}
           planSaving={planSaving}
           onOpenPlayer={(id) => { setModal(null); openPlayer({ id }); }}
@@ -2802,7 +2806,7 @@ function CoachesCard({ team }) {
   );
 }
 
-// Squad tab: Players card (number, name + position tag, goals text, the reply
+// Squad tab: Players card (number, or the headshot with a number badge, name + position tag, goals text, the reply
 // control for the next game, chevron → Player screen) and the Coaches card.
 // Reply control: coach on every row, a parent on their own children only,
 // nobody when there's no upcoming game. Add / import live in the coach footer;
@@ -2831,7 +2835,9 @@ function SquadTab({ data, stats, next, isCoach, me, setModal, openPlayer }) {
           const st = canReply(p) ? (next.availability?.[p.id]?.status || null) : undefined;
           return (
             <div className="prow" key={p.id} role="button" tabIndex={0} onClick={() => openPlayer(p)} onKeyDown={rowKey(p)}>
-              <div className={"pr-num" + (p.guest ? " guest" : "")}>{p.number || ""}</div>
+              {p.photo
+                ? <div className={"pr-photo" + (p.guest ? " guest" : "")}><img src={p.photo} alt="" />{p.number ? <span className="numbadge">{p.number}</span> : null}</div>
+                : <div className={"pr-num" + (p.guest ? " guest" : "")}>{p.number || ""}</div>}
               <div className="pr-body">
                 <div className="pr-name">
                   <b>{playerFullName(p)}</b>
@@ -3395,6 +3401,8 @@ function StaffEditor({ t, setT, isCoach }) {
   const add = () => update([...staff, { role: "", name: "", mobile: "", email: "", photo: "" }]);
   const del = (i) => update(staff.filter((_, j) => j !== i));
   const onPhoto = async (i, file) => { if (!file) return; try { setS(i, { photo: await downscaleImage(file) }); } catch {} };
+  // A squad that plays as two teams: each coach can have one of their own.
+  const sides = Array.isArray(t.sides) ? t.sides.filter(Boolean) : [];
 
   if (!isCoach) {
     return (<>
@@ -3435,8 +3443,17 @@ function StaffEditor({ t, setT, isCoach }) {
           <div className="field"><label>Mobile</label><input className="inp" value={s.mobile || ""} onChange={e => setS(i, { mobile: e.target.value })} placeholder="0400 000 000" /></div>
           <div className="field"><label>Email</label><input className="inp" value={s.email || ""} onChange={e => setS(i, { email: e.target.value })} /></div>
         </div>
+        {sides.length === 2 && (
+          <div className="field"><label>Game day team</label>
+            <div className="seg" role="group" aria-label={`Game day team for ${s.name || "this staff member"}`}>
+              {["", ...sides].map(sd => <button key={sd || "both"} type="button" className={(sides.includes(s.side) ? s.side : "") === sd ? "sel" : ""} aria-pressed={(sides.includes(s.side) ? s.side : "") === sd}
+                onClick={() => { const { side, ...rest } = s; update(staff.map((x, j) => j === i ? (sd ? { ...rest, side: sd } : rest) : x)); }}>{sd || "Both"}</button>)}
+            </div>
+          </div>
+        )}
       </div>
     ))}
+    {sides.length === 2 && <div className="note" style={{ marginBottom: 10 }}>A coach with a game day team picks and plans that team's games and can see the other's. Both: either team's. It goes by the email they sign in with.</div>}
     {staff.length < STAFF_MAX && <button className="chip" onClick={add}><Plus size={13} />Add staff member</button>}
   </>);
 }
@@ -4031,7 +4048,7 @@ function ParentsSeeCard({ team, patchLocal, queueFor }) {
         </div>
       ))}
       {err && <div className="note" style={{ color: "var(--red)", marginTop: 8 }}>{err}</div>}
-      <div className="note" style={{ marginTop: 12 }}>Ratings, lineup rules, your notes and the match record stay coach-only whatever you choose here. Goals and assists show as they do today.</div>
+      <div className="note" style={{ marginTop: 12 }}>Ratings, each player's position, lineup rules, your notes and the match record stay coach-only whatever you choose here. Goals and assists show as they do today.</div>
     </div>
   );
 }
@@ -4536,6 +4553,7 @@ function Modal({ modal, setModal, data, persist, patchLocal, isCoach, setIsCoach
         {modal.type === "hats" && <HatsSheet {...hatSheet} {...{ data, me, isCoach, close }} />}
         {modal.type === "fixture" && <FixtureSheet {...{ data, persist, payload: modal.payload, close }} />}
         {modal.type === "reply" && <ReplySheet {...{ data, payload: modal.payload, isCoach, me, patchLocal, showToast, close: closeReply }} />}
+        {modal.type === "sideTeam" && <SideTeamSheet {...{ data, payload: modal.payload, isCoach, me, patchLocal, showToast, close }} />}
         {modal.type === "duty" && <DutySheet {...{ data, payload: modal.payload, isCoach, me, patchLocal, showToast, close }} />}
         {modal.type === "day" && <DaySheet {...{ data, iso: modal.payload?.iso, isCoach, me, setModal, openMatch, openPlayer, close }} />}
         {modal.type === "session" && <SessionSheet {...{ data, persist, patchLocal, showToast, payload: modal.payload, occ: modal.occ, isCoach, me, setModal, onOpen, openMatch, close }} />}
@@ -4665,9 +4683,37 @@ function FixtureSheet({ data, persist, payload, close }) {
     setF({ ...f, [key]: arr });
   };
 
+  // A squad that plays as two teams: a game entered by hand can be one team's.
+  // (A game from a draw is its draw's team's, and the sync says which.) The
+  // other team's game on the same day pairs with it, and one reply covers both.
+  const sides = teamSides(data);
+  const canSide = sides.length === 2 && !f.squadiId && !carnivalOf(data, f);
+  const mySide = isSide(data, f.side) ? f.side : "";
+  const otherSide = mySide ? sides.find(x => x !== mySide) : "";
+  const otherGame = otherSide && f.dateISO ? data.fixtures.find(x => x.id !== f.id && x.side === otherSide && x.dateISO === f.dateISO && !carnivalOf(data, x)) : null;
+  // Offered for a game that has no partner as it is stored: a game already
+  // one of a pair keeps its partner when its day is changed here, and its
+  // partner's day is changed on its own sheet.
+  const storedTwin = payload ? twinOf(data, data.fixtures.find(x => x.id === payload.id)) : null;
+  const [addOther, setAddOther] = useState(true);
+  const setSide = (sd) => { const { side, ...rest } = f; setF(sd ? { ...rest, side: sd } : rest); };
+
   const save = () => {
     const exists = data.fixtures.some(x => x.id === f.id);
-    const fixtures = exists ? data.fixtures.map(x => x.id === f.id ? f : x) : [...data.fixtures, f];
+    // A new game joining the other team's takes the replies already given for that day.
+    const mine = !exists && canSide && otherGame ? { ...f, availability: { ...(otherGame.availability || {}) } } : f;
+    let fixtures = exists ? data.fixtures.map(x => x.id === f.id ? mine : x) : [...data.fixtures, mine];
+    // The other team's game alongside: same opponent, day and place to start
+    // from, and the replies this one has.
+    if (canSide && mySide && !otherGame && !storedTwin && addOther && f.dateISO) {
+      const stored = data.fixtures.find(x => x.id === f.id);
+      fixtures = [...fixtures, {
+        id: uid(), round: f.round, dateISO: f.dateISO, time: f.time, opponent: f.opponent, venue: f.venue, homeAway: f.homeAway, status: f.status === "cancelled" ? "cancelled" : "upcoming",
+        us: null, them: null, fruit: "", gk: "", goals: [], assists: [], notes: "", video: "", chapters: [], manual: true, side: otherSide,
+        ...(f.comp ? { comp: f.comp } : {}), ...(f.opponentLogo ? { opponentLogo: f.opponentLogo } : {}), ...(f.opponentCrest ? { opponentCrest: f.opponentCrest } : {}),
+        availability: { ...((stored || mine).availability || {}) }
+      }];
+    }
     persist({ ...data, fixtures, isSample: false }); close();
   };
 
@@ -4680,6 +4726,21 @@ function FixtureSheet({ data, persist, payload, close }) {
     <div className="field"><label>Date</label><input className="inp" type="date" value={f.dateISO} onChange={e => setF({ ...f, dateISO: e.target.value })} /></div>
     <div className="field"><label>Opponent</label><input className="inp" value={f.opponent} onChange={e => setF({ ...f, opponent: e.target.value })} /></div>
     <div className="field"><label>Venue</label><input className="inp" value={f.venue} onChange={e => setF({ ...f, venue: e.target.value })} /></div>
+    {canSide && (
+      <div className="field"><label>Team</label>
+        <div className="seg" role="group" aria-label="Team">
+          {["", ...sides].map(sd => <button key={sd || "squad"} type="button" className={mySide === sd ? "sel" : ""} aria-pressed={mySide === sd} onClick={() => setSide(sd)}>{sd || "Whole squad"}</button>)}
+        </div>
+        {mySide && otherGame && <div className="note" style={{ marginTop: 6 }}>{otherSide} play {otherGame.opponent ? `${otherGame.opponent} ` : ""}that day{otherGame.time ? ` at ${otherGame.time}` : ""}. One reply from a family covers both games.</div>}
+        {mySide && !otherGame && storedTwin && <div className="note" style={{ marginTop: 6 }}>{otherSide}'s game is on {fmtDate(storedTwin.dateISO) || "another day"}. Change its day on its own Edit screen to keep the two together.</div>}
+        {mySide && !otherGame && !storedTwin && (
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
+            <Switch on={addOther} label={`Add the ${otherSide} game too`} onClick={() => setAddOther(!addOther)} />
+            <span className="note" style={{ flex: 1 }}>Add the {otherSide} game too: same opponent, day and place to start from, with the replies already given. Its time and field can then be changed.</span>
+          </div>
+        )}
+      </div>
+    )}
     {carnivals.length > 0 && (
       <div className="field"><label>Part of a carnival</label>
         <select className="inp" aria-label="Part of a carnival" value={carnivalOf(data, f)?.id || ""} onChange={e => pickCarnival(e.target.value)}>
@@ -5003,6 +5064,8 @@ function MatchScreen({ data, f, persist, patchLocal, isCoach, me, setModal, onOp
       </div>
     )}
 
+    {!cancelled && twinOf(data, f) && <TeamsCard {...{ data, f, isCoach, me, own: ownAll, setModal }} />}
+
     {upcoming && <DutyCard data={data} f={f} onOpen={onOpen} />}
 
     {/* Match day (D2): coach only, one slot in the duties-card pattern; tap opens
@@ -5057,6 +5120,196 @@ function MatchScreen({ data, f, persist, patchLocal, isCoach, me, setModal, onOp
         Share to WhatsApp
       </a>
     </div>
+  </>);
+}
+
+/* ---------------- A PAIRED ROUND'S TEAMS ---------------- */
+// One squad, two games on the day: the whole squad replies once, and the
+// coaches then pick who plays in which (lib/dashboardData sidePlayers,
+// /api/side-team). The card sits on each game's screen. A coach sees both
+// teams and opens either; a family sees where their own child plays once the
+// coaches have shown the teams.
+function TeamsCard({ data, f, isCoach, me, own, setModal }) {
+  const games = [f, twinOf(data, f)].sort(inSideOrder(data, () => 0));
+  if (!isCoach) {
+    const lines = own.map((p) => ({ p, games: publishedGamesFor(data, f, p.id) })).filter((x) => x.games.length);
+    if (!lines.length) return null;
+    return (
+      <div className="card">
+        <div className="label" style={{ marginBottom: 6 }}>Teams</div>
+        {lines.map(({ p, games: gs }) => (
+          <div key={p.id} style={{ padding: "5px 0", fontSize: 14 }}>
+            <span style={{ fontWeight: 700 }}>{p.isSelf ? "You're" : `${firstName(p.name)} is`} in {joinNames(gs.map((g) => g.side))}</span>
+            {gs.map((g) => <div className="note" key={g.id}>{[gs.length > 1 ? g.side : "", g.time || "Time to be confirmed", g.venue || "Venue to be confirmed"].filter(Boolean).join(" · ")}</div>)}
+          </div>
+        ))}
+      </div>
+    );
+  }
+  const mine = coachSide(data, me?.email);
+  // Once picked, the plain list of one team: a coach's own, whichever game's
+  // screen this is; for a coach of both, this game's.
+  const own1 = (mine && games.find((g) => g.side === mine)) || f;
+  const ids1 = sidePlayers(data, own1);
+  const list = ids1 && data.players.filter((p) => ids1.includes(p.id)).sort((a, b) => (a.number || 0) - (b.number || 0) || String(a.name).localeCompare(String(b.name)));
+  return (
+    <div className="card">
+      <div className="label" style={{ marginBottom: 6 }}>Teams</div>
+      {games.map((g) => {
+        const ids = sidePlayers(data, g);
+        const can = canCoachGame(data, g, me?.email);
+        const line = ids ? `${ids.length} ${ids.length === 1 ? "player" : "players"}${g.sidePublished ? " · shown to families" : " · not shown to families yet"}` : "Not picked yet";
+        return (
+          <button key={g.id} className="ng-side" aria-label={`${g.side}: ${line}. ${can ? "Pick the team" : "See the team"}`} onClick={() => setModal({ type: "sideTeam", payload: { id: g.id } })}>
+            <span className="sidetag">{g.side}</span>
+            <span className="f">{line}</span>
+            <span className="note" style={{ flexShrink: 0 }}>{can ? (ids ? "Change" : "Pick") : "See"}</span>
+            <ChevronRight size={15} color="#9AA3A6" style={{ flexShrink: 0 }} />
+          </button>
+        );
+      })}
+      {mine && <div className="note" style={{ marginTop: 8 }}>You pick {mine}. The other team is its own coach's, and you can see it.</div>}
+      {list && (
+        <div className="st-list" role="group" aria-label={`${own1.side} team`} style={{ borderTop: "1px solid var(--line)", marginTop: 10, paddingTop: 10 }}>
+          <div className="label" style={{ marginBottom: 4 }}>{mine ? `Your team · ${own1.side}` : own1.side} · {list.length}</div>
+          {list.map((p) => (
+            <div key={p.id} className="st-name" style={{ display: "flex", gap: 8, padding: "4px 0", fontSize: 14 }}>
+              <span style={{ fontWeight: 600 }}>{Number(p.number) > 0 ? `${p.number}. ` : ""}{p.name}</span>
+              {own1.availability?.[p.id]?.status === "out" && <span className="note" style={{ color: "var(--pitch)" }}>replied Out</span>}
+              {!own1.availability?.[p.id]?.status && <span className="note">no reply</span>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The sheet for a paired round's two teams, side by side: the first team's
+// column on the left, the players down the middle (those who are in first,
+// each with their reply), the second team's column on the right. A tap puts a
+// player in that team; for a coach who picks both teams it also takes them
+// out of the other, unless "in both teams" is on. Each column opens on what is
+// stored or, before anything is, on the players whose usual team it is. A
+// coach with a team of their own changes only its column and reads the
+// other. Saving sends each changed-able team's whole list and whether
+// families may see it.
+function SideTeamSheet({ data, payload, isCoach, me, patchLocal, showToast, close }) {
+  const named = useContext(PageNamed);
+  const f0 = (data.fixtures || []).find((x) => x.id === payload?.id);
+  const twin0 = f0 ? twinOf(data, f0) : null;
+  const games = f0 && twin0 ? [f0, twin0].sort(inSideOrder(data, () => 0)) : [];
+  const may = (g) => isCoach && !me?.viewingAs && canCoachGame(data, g, me?.email);
+  const [sel, setSel] = useState(() => games.map((g) => new Set(sidePlayers(data, g) || (may(g) ? usualSidePlayers(data, g) : []))));
+  const [pub, setPub] = useState(() => games.some((g) => may(g) && g.sidePublished));
+  const [both, setBoth] = useState(() => games.length === 2 && [...sel[0]].some((id) => sel[1].has(id)));
+  const [busy, setBusy] = useState(false);
+  if (games.length !== 2) return (<><SheetHead title="Teams" close={close} /><div className="note">This game is no longer one of two on the day.</div></>);
+  const f = games[0];
+  const can = games.map(may);
+  const any = can[0] || can[1], all = can[0] && can[1];
+  const rank = (p) => { const st = f.availability?.[p.id]?.status; return st === "in" ? 0 : st === "out" ? 2 : 1; };
+  const players = playersFor(data, f).filter((p) => activeOn(p, f.dateISO))
+    .sort((a, b) => rank(a) - rank(b) || (a.number || 0) - (b.number || 0) || String(a.name).localeCompare(String(b.name)));
+  const count = (k) => players.filter((p) => sel[k].has(p.id)).length;
+  const spare = players.filter((p) => !sel[0].has(p.id) && !sel[1].has(p.id) && f.availability?.[p.id]?.status !== "out");
+  const fromUsual = games.some((g, k) => can[k] && !sidePlayers(data, g) && sel[k].size > 0);
+  const tap = (k, id) => setSel((cur) => {
+    const next = cur.map((x) => new Set(x));
+    if (next[k].has(id)) next[k].delete(id);
+    else { next[k].add(id); if (!both && can[1 - k]) next[1 - k].delete(id); }
+    return next;
+  });
+  const save = async () => {
+    setBusy(true);
+    try {
+      const done = [];
+      for (let k = 0; k < 2; k++) {
+        if (!can[k]) continue;
+        const playerIds = players.filter((p) => sel[k].has(p.id)).map((p) => p.id);
+        const res = await apiFetch("/api/side-team", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fixtureId: games[k].id, playerIds, published: pub && playerIds.length > 0 }) }, named);
+        if (!res.ok) throw Object.assign(new Error("side-team " + res.status), { status: res.status, said: await refusalOf(res) });
+        const j = await res.json();
+        done.push(games[k].side);
+        patchLocal((d) => ({ ...d, fixtures: (d.fixtures || []).map((x) => {
+          if (x.id !== games[k].id) return x;
+          const { sidePlayers: _p, sidePublished: _s, ...rest } = x;
+          return { ...rest, ...(j.playerIds ? { sidePlayers: j.playerIds } : {}), ...(j.published ? { sidePublished: true } : {}) };
+        }) }));
+      }
+      showToast(`${joinNames(done)} saved${pub ? " and shown to families" : ""}`);
+      close();
+    } catch (e) {
+      console.error("Could not save the teams:", e);
+      showToast(toldWhy(e) || "Couldn't save the teams. Try again.");
+      setBusy(false);
+    }
+  };
+  const cols = { display: "grid", gridTemplateColumns: "minmax(64px, 84px) minmax(0, 1fr) minmax(64px, 84px)", alignItems: "center", columnGap: 8 };
+  const dot = (k, p) => {
+    const on = sel[k].has(p.id);
+    return (
+      <button type="button" className="st-dot" aria-pressed={on} aria-label={`${p.name} in ${games[k].side}`} disabled={busy || !can[k]} onClick={() => tap(k, p.id)}
+        style={{ justifySelf: "center", width: 44, height: 44, border: "none", background: "none", padding: 0, cursor: can[k] ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", opacity: can[k] ? 1 : 0.55 }}>
+        <span aria-hidden="true" style={{ width: 26, height: 26, borderRadius: "50%", boxSizing: "border-box", border: on ? "none" : "2px solid var(--line)", background: on ? "var(--pitch)" : "transparent", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          {on && <Check size={15} />}
+        </span>
+      </button>
+    );
+  };
+  return (<>
+    <SheetHead title={`Teams · vs ${f.opponent || "TBC"}`} close={close} />
+    <div className="note" style={{ marginBottom: 10 }}>{fmtDate(f.dateISO)}{spare.length ? ` · ${spare.length} not in a team yet` : ""}</div>
+    {!all && any && <div className="note" style={{ marginBottom: 8 }}>You pick {games[can[0] ? 0 : 1].side}. {games[can[0] ? 1 : 0].side} is its own coach's, and is shown as they have it.</div>}
+    {any && fromUsual && <div className="note" style={{ marginBottom: 8 }}>Started from each player's usual team. Nothing is saved until you save.</div>}
+    {players.length === 0 && <div className="note">No players in the squad yet. Add them under Squad first.</div>}
+    <div style={{ ...cols, paddingBottom: 8 }}>
+      {[0, 1].map((k) => (
+        <div key={k} style={{ gridColumn: k === 0 ? 1 : 3, gridRow: 1, textAlign: "center", minWidth: 0 }}>
+          <span className="sidetag">{games[k].side}</span>
+          <div className="wi-count" style={{ marginTop: 4 }} aria-label={`${games[k].side}: ${count(k)} picked`}>{count(k)}</div>
+          <div className="note" style={{ fontSize: 11 }}>{games[k].time || "Time TBC"}{fieldOf(games[k].venue) ? ` · ${fieldOf(games[k].venue)}` : ""}</div>
+        </div>
+      ))}
+      <div className="label" style={{ gridColumn: 2, gridRow: 1, textAlign: "center" }}>Player</div>
+    </div>
+    <div role="group" aria-label="Players and their teams">
+      {players.map((p) => {
+        const st = f.availability?.[p.id]?.status;
+        const picked = sel[0].has(p.id) || sel[1].has(p.id);
+        const home = games.findIndex((g) => g.side === p.side);
+        const usual = home >= 0 && !sel[home].has(p.id) ? `usually ${p.side}` : "";
+        return (
+          <div key={p.id} className="st-row" style={{ ...cols, borderTop: "1px solid var(--line)", minHeight: 52, opacity: st === "out" && !picked ? 0.55 : 1 }}>
+            {dot(0, p)}
+            <div style={{ textAlign: "center", minWidth: 0, padding: "6px 0" }}>
+              <div style={{ fontWeight: 700, fontSize: 14.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{Number(p.number) > 0 ? `${p.number}. ` : ""}{p.name}</div>
+              <div className="note" style={{ color: st === "out" && picked ? "var(--pitch)" : undefined }}>{[st === "in" ? "In" : st === "out" ? (picked ? "Replied Out" : "Out") : "No reply", usual].filter(Boolean).join(" · ")}</div>
+            </div>
+            {dot(1, p)}
+          </div>
+        );
+      })}
+    </div>
+    {any && (<>
+      {all && (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 0", borderTop: "1px solid var(--line)" }}>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontWeight: 700, fontSize: 14.5 }}>A player can be in both teams</div>
+            <div className="note">Off: picking a team for a player takes them out of the other.</div>
+          </div>
+          <Switch on={both} label="A player can be in both teams" onClick={() => setBoth(!both)} disabled={busy} />
+        </div>
+      )}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 0", borderTop: "1px solid var(--line)" }}>
+        <div style={{ flex: 1 }}>
+          <div style={{ fontWeight: 700, fontSize: 14.5 }}>Show families</div>
+          <div className="note">Each family then sees their child's team, kick-off and field on the game.</div>
+        </div>
+        <Switch on={pub} label="Show families the teams" onClick={() => setPub(!pub)} disabled={busy} />
+      </div>
+      <button className="btn" disabled={busy} onClick={save}>{busy ? "Saving…" : all ? "Save teams" : `Save ${games[can[0] ? 0 : 1].side}`}</button>
+    </>)}
   </>);
 }
 
@@ -5261,6 +5514,15 @@ function PlayerSheet({ data, persist, payload, me, close }) {
     <div className="field"><label>Position</label>
       <div className="seg">{POSITIONS.map(pos => <button key={pos} className={p.position === pos ? "sel" : ""} onClick={() => setP({ ...p, position: pos })}>{pos}</button>)}</div>
     </div>
+    {teamSides(data).length === 2 && (
+      <div className="field"><label>Usual team (optional)</label>
+        <div className="seg" role="group" aria-label="Usual team">
+          {["", ...teamSides(data)].map(sd => <button key={sd || "none"} type="button" className={(isSide(data, p.side) ? p.side : "") === sd ? "sel" : ""} aria-pressed={(isSide(data, p.side) ? p.side : "") === sd}
+            onClick={() => { const { side, ...rest } = p; setP(sd ? { ...rest, side: sd } : rest); }}>{sd || "None"}</button>)}
+        </div>
+        <div className="note" style={{ marginTop: 6 }}>Where picking a match's teams starts from. The coaches still choose every match.</div>
+      </div>
+    )}
 
     <div className="field" style={{ borderTop: "1px solid var(--line)", paddingTop: 12 }}>
       <label>Parents / guardians (coach only)</label>

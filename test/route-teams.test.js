@@ -1490,6 +1490,73 @@ describe("two Squadi feeds on one squad", () => {
   });
 });
 
+describe("two teams by name, before either has a draw", () => {
+  const McKay = { label: "McKay", competitionId: "1844", divisionId: "12962", teamId: 133944 };
+  const McKain = { label: "McKain", competitionId: "1844", divisionId: "12960", teamId: 133943 };
+  const stored = (over = {}) => [{ slug: "u9", name: "U9 Academy", password: "code-u9", ...over }];
+
+  it("POST with two names and no feeds writes team.sides, and GET gives them back", async () => {
+    const { POST } = await asAdmin();
+    const res = await POST(fakeRequest({ body: { name: "U9 Academy", ageGroup: "U9", sides: [" McKay ", "McKain"] } }));
+    expect(res.status).toBe(200);
+    expect(setData.mock.calls[0][1].team.sides).toEqual(["McKay", "McKain"]);
+    getStoredTeams.mockResolvedValue(stored({ sides: ["McKay", "McKain"] }));
+    const { GET } = await asAdmin();
+    expect((await (await GET()).json()).teams.find((t) => t.slug === "u9").sides).toEqual(["McKay", "McKain"]);
+  });
+
+  it("the names follow the same rules as two feeds' labels", async () => {
+    const { POST } = await asAdmin();
+    const bad = async (sides, re) => {
+      const res = await POST(fakeRequest({ body: { name: "U9 Academy", sides } }));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(re);
+    };
+    await bad(["McKay"], /a name for each/);
+    await bad(["McKay", " "], /a name for each/);
+    await bad(["McKay", "Thirteen chars"], /at most 12 characters/);
+    await bad(["McKay", "mckay"], /must be different/);
+    expect(setStoredTeams).not.toHaveBeenCalled();
+  });
+
+  it("PATCH adds the names, renames a side everywhere it is written, and takes them away", async () => {
+    getStoredTeams.mockResolvedValue(stored());
+    getData.mockResolvedValue({ team: { name: "U9 Academy" }, players: [], fixtures: [] });
+    const { PATCH } = await asAdmin();
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", sides: ["McKay", "McKain"] } }))).status).toBe(200);
+    expect(setStoredTeams.mock.calls.at(-1)[0][0].sides).toEqual(["McKay", "McKain"]);
+    expect(setData.mock.calls.at(-1)[1].team.sides).toEqual(["McKay", "McKain"]);
+
+    getStoredTeams.mockResolvedValue(stored({ sides: ["McKay", "McKain"] }));
+    getData.mockResolvedValue({
+      team: { name: "U9 Academy", sides: ["McKay", "McKain"], staff: [{ role: "Coach", name: "Kay", email: "", photo: "", side: "McKay" }] },
+      players: [{ id: "p1", name: "Sam", side: "McKain" }], fixtures: [{ id: "a", side: "McKay" }, { id: "b", side: "McKain" }, { id: "c" }]
+    });
+    expect((await (await asAdmin()).PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", sides: ["Reds", "McKain"] } }))).status).toBe(200);
+    const doc = setData.mock.calls.at(-1)[1];
+    expect(doc.team.sides).toEqual(["Reds", "McKain"]);
+    expect(doc.team.staff[0].side).toBe("Reds");
+    expect(doc.fixtures.map((f) => f.side)).toEqual(["Reds", "McKain", undefined]);
+    expect(doc.players[0].side).toBe("McKain");
+
+    getData.mockResolvedValue({ team: { name: "U9 Academy", sides: ["McKay", "McKain"] }, players: [], fixtures: [] });
+    expect((await (await asAdmin()).PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", sides: [] } }))).status).toBe(200);
+    expect("sides" in setStoredTeams.mock.calls.at(-1)[0][0]).toBe(false);
+    expect("sides" in setData.mock.calls.at(-1)[1].team).toBe(false);
+  });
+
+  it("two feeds' labels are the names once the draws are linked, and a staff save keeps a coach's own team", async () => {
+    getStoredTeams.mockResolvedValue(stored({ sides: ["McKay", "McKain"] }));
+    getData.mockResolvedValue({ team: { name: "U9 Academy", sides: ["McKay", "McKain"], staff: [{ role: "Coach", name: "Kay", email: "kay@a.com", photo: "", side: "McKay" }] }, players: [], fixtures: [] });
+    const { PATCH } = await asAdmin();
+    const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "u9", squadi: [McKay, McKain], sides: [], staff: [{ role: "Coach", name: "Kay", mobile: "", email: "kay@a.com" }] } }));
+    expect(res.status).toBe(200);
+    const doc = setData.mock.calls.at(-1)[1];
+    expect(doc.team.sides).toEqual(["McKay", "McKain"]);
+    expect(doc.team.staff[0].side).toBe("McKay");
+  });
+});
+
 // A team's competitions beyond its season (lib/competitions.js, the real
 // module): each has a permanent id, a name and, once its draw is published,
 // Squadi ids. They live on the team's registry entry beside the season's ids.
