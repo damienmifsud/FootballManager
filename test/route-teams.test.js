@@ -88,6 +88,67 @@ describe("club admins can run the wizard but not delete", () => {
   });
 });
 
+// A club admin given a club (the access doc's adminClubs) runs that club's
+// teams and no others: the list, a team's logo, a new team and an edit.
+describe("a club admin runs their own club's teams only", () => {
+  const TEAMS = [
+    { slug: "river-u9", name: "Riverside U9", calendarKey: "k1" },
+    { slug: "hill-u9", name: "Hillside U9", calendarKey: "k2" }
+  ];
+  const DOCS = { "river-u9": { team: { club: "Riverside FC", logo: "data:image/png;base64,AAAA" } }, "hill-u9": { team: { club: "Hillside FC", logo: "data:image/png;base64,BBBB" } } };
+  const asRiverside = async () => {
+    process.env.TEAMS = "[]";
+    getClubAccess.mockResolvedValue({ clubAdmins: ["td@club.com"], adminClubs: { "td@club.com": "Riverside FC" } });
+    getStoredTeams.mockResolvedValue(TEAMS);
+    getData.mockImplementation(async (slug) => DOCS[slug] || null);
+    const route = await loadRoute();
+    auth.mockResolvedValue({ user: { email: "td@club.com" } });
+    return route;
+  };
+
+  it("lists only their club's teams, and says which club that is", async () => {
+    const { GET } = await asRiverside();
+    const j = await (await GET()).json();
+    expect(j.teams.map((t) => t.slug)).toEqual(["river-u9"]);
+    expect(j.club).toBe("Riverside FC");
+  });
+
+  it("the super admin still lists every club's teams", async () => {
+    await asRiverside();
+    const { GET } = await loadRoute();
+    auth.mockResolvedValue({ user: { email: "boss@dam.fund" } });
+    const j = await (await GET()).json();
+    expect(j.teams.map((t) => t.slug)).toEqual(["river-u9", "hill-u9"]);
+    expect(j.club).toBeUndefined();
+  });
+
+  it("another club's logo is answered as a team that isn't there", async () => {
+    const { GET } = await asRiverside();
+    expect((await GET(fakeRequest({ url: "http://x/api/teams?logo=river-u9" }))).status).toBe(200);
+    expect((await GET(fakeRequest({ url: "http://x/api/teams?logo=hill-u9" }))).status).toBe(404);
+  });
+
+  it("a new team is made in their club, whatever club was sent", async () => {
+    const { POST } = await asRiverside();
+    const res = await POST(fakeRequest({ body: { name: "Riverside U10", club: "Hillside FC" } }));
+    expect(res.status).toBe(200);
+    const doc = setData.mock.calls.find(([slug]) => slug === "riverside-u10")?.[1];
+    expect(doc.team.club).toBe("Riverside FC");
+  });
+
+  it("can edit their own club's team but not another club's, and can't move a team to another club", async () => {
+    const { PATCH } = await asRiverside();
+    const other = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "hill-u9", name: "Taken over" } }));
+    expect(other.status).toBe(404);
+    expect(setStoredTeams).not.toHaveBeenCalled();
+    setData.mockClear();
+    const own = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "river-u9", division: "Div 2", club: "Hillside FC" } }));
+    expect(own.status).toBe(200);
+    for (const [, doc] of setData.mock.calls) expect(doc.team.club).toBe("Riverside FC");
+  });
+});
+
+
 // Suggest (the AI lineup, which the site's owner pays for), the team code and
 // the calendar key are the super admin's: a club admin's save never changes
 // them, and a club admin's list never shows the code, the key or the coach PIN.

@@ -2,11 +2,29 @@ import { NextResponse } from "next/server";
 import { getClubAccess, setClubAccess } from "@/lib/store";
 import { getTeams } from "@/lib/teams";
 import { auth } from "@/auth";
-import { isAdminEmail, OVERRIDE_ROLES, viewingAs } from "@/lib/directory";
+import { isAdminEmail, OVERRIDE_ROLES, viewingAs, sameClub } from "@/lib/directory";
+import { getData } from "@/lib/store";
+import { sanitizeClub } from "@/lib/teamSetup";
+import { clubName } from "@/lib/clubDirectory";
 
 export const dynamic = "force-dynamic";
 
 const norm = (e) => (e || "").trim().toLowerCase();
+
+// The clubs the site's teams belong to, each once: [{ club, name }] by name.
+// `club` is the value a team's document holds (sanitizeClub's form).
+async function siteClubs() {
+  const teams = await getTeams();
+  const docs = await Promise.all(teams.map((t) => Promise.resolve(getData(t.slug)).catch(() => null)));
+  const clubs = [];
+  teams.forEach((t, i) => {
+    const club = sanitizeClub(docs[i]?.team?.club ?? t.club);
+    if (club && !clubs.some((c) => sameClub(c.club, club))) clubs.push({ club, name: clubName(club) || club });
+  });
+  return clubs.sort((a, b) => a.name.localeCompare(b.name));
+}
+const cleanAdminClubs = (access) => Object.fromEntries(Object.entries(access?.adminClubs && typeof access.adminClubs === "object" ? access.adminClubs : {})
+  .map(([e, c]) => [norm(e), sanitizeClub(c)]).filter(([e, c]) => e && c));
 
 // Access-control management, super admin only.
 async function requireAdmin() {
@@ -27,6 +45,9 @@ export async function GET(req) {
   return NextResponse.json({
     teams: (await getTeams()).map((t) => ({ slug: t.slug, name: t.name, coachEmails: t.coachEmails || [] })),
     clubAdmins: (access.clubAdmins || []).map(norm),
+    // The club each club admin runs (none: every club), and the clubs to choose from.
+    adminClubs: cleanAdminClubs(access),
+    clubs: await siteClubs(),
     envClubAdmins, // configured in the env; shown but not editable here
     overrides: access.overrides || {},
     roles: OVERRIDE_ROLES,
@@ -36,7 +57,10 @@ export async function GET(req) {
 
 // POST: one mutation at a time.
 //   { action: "setOverride", email, teamSlug, role }   role in OVERRIDE_ROLES, or null to clear
-//   { action: "addClubAdmin" | "removeClubAdmin", email }
+//   { action: "addClubAdmin", email, club? }   club: the club they run. With
+//       none given and one club on the site, that club; else every club.
+//   { action: "setAdminClub", email, club }    "" for every club
+//   { action: "removeClubAdmin", email }
 export async function POST(req) {
   const gate = await requireAdmin();
   if (gate.error) return NextResponse.json({ error: gate.error }, { status: gate.status });
@@ -63,7 +87,8 @@ export async function POST(req) {
   }
 
   const access = (await getClubAccess()) || {};
-  const next = { clubAdmins: (access.clubAdmins || []).map(norm), overrides: { ...(access.overrides || {}) } };
+  const next = { clubAdmins: (access.clubAdmins || []).map(norm), overrides: { ...(access.overrides || {}) }, adminClubs: cleanAdminClubs(access) };
+  const envAdmins = (process.env.CLUB_ADMIN_EMAILS || "").split(",").map(norm).filter(Boolean);
 
   if (action === "setOverride") {
     const teamSlug = body?.teamSlug;
@@ -76,12 +101,20 @@ export async function POST(req) {
     if (Object.keys(mine).length === 0) delete next.overrides[email]; else next.overrides[email] = mine;
   } else if (action === "addClubAdmin") {
     if (!next.clubAdmins.includes(email)) next.clubAdmins.push(email);
+    let club = sanitizeClub(body?.club);
+    if (!club && body?.club == null) { const clubs = await siteClubs(); if (clubs.length === 1) club = clubs[0].club; }
+    if (club) next.adminClubs[email] = club;
+  } else if (action === "setAdminClub") {
+    if (!next.clubAdmins.includes(email) && !envAdmins.includes(email)) return NextResponse.json({ error: "not a club admin" }, { status: 400 });
+    const club = sanitizeClub(body?.club);
+    if (club) next.adminClubs[email] = club; else delete next.adminClubs[email];
   } else if (action === "removeClubAdmin") {
     next.clubAdmins = next.clubAdmins.filter((e) => e !== email);
+    delete next.adminClubs[email];
   } else {
     return NextResponse.json({ error: "bad action" }, { status: 400 });
   }
 
   await setClubAccess(next);
-  return NextResponse.json({ ok: true, clubAdmins: next.clubAdmins, overrides: next.overrides });
+  return NextResponse.json({ ok: true, clubAdmins: next.clubAdmins, adminClubs: next.adminClubs, overrides: next.overrides });
 }

@@ -43,6 +43,7 @@ export default function AccessManager({ adminEmail, scope = "super" }) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [caEmail, setCaEmail] = useState("");
+  const [caClub, setCaClub] = useState(null); // null: not chosen yet (the site's only club, when it has one)
   const [ovEmail, setOvEmail] = useState("");
   const [ovTeam, setOvTeam] = useState("");
   const [ovRole, setOvRole] = useState("viewer");
@@ -87,6 +88,25 @@ export default function AccessManager({ adminEmail, scope = "super" }) {
       await load();
     } catch (e) { setErr(String(e.message || e)); }
     setBusy(false);
+  };
+
+  // The club each club admin runs. "" is every club: said plainly, since it
+  // opens every team on the site to them.
+  const clubs = state?.clubs || [];
+  const newClub = caClub ?? (clubs.length === 1 ? clubs[0].club : "");
+  const clubOptions = (<>
+    <option value="">Every club</option>
+    {clubs.map((c) => <option key={c.club} value={c.club}>{c.name}</option>)}
+  </>);
+  const clubSelect = (email) => {
+    const club = state?.adminClubs?.[email] || "";
+    return (
+      <select className="adm-inp auto" style={{ minHeight: 36, padding: "6px 10px", fontSize: 13 }} aria-label={`Club for ${email}`} disabled={busy} value={club}
+        onChange={(e) => post({ action: "setAdminClub", email, club: e.target.value })}>
+        {clubOptions}
+        {club && !clubs.some((c) => c.club === club) && <option value={club}>{club}</option>}
+      </select>
+    );
   };
 
   const teamName = (slug) => state?.teams.find((t) => t.slug === slug)?.name || slug;
@@ -161,17 +181,19 @@ export default function AccessManager({ adminEmail, scope = "super" }) {
 
         <section className="adm-card" aria-labelledby="adm-clubadmins">
           <h2 className="adm-label" id="adm-clubadmins">Club admins</h2>
-          <div className="adm-body">View-only access to every team, for example the club technical director.</div>
+          <div className="adm-body">The people who run one club, for example its technical director: they set up that club's teams and see inside them, view only. Someone given every club sees every team on the site.</div>
           <div className="adm-rows">
             {state.envClubAdmins.map((e) => (
               <div key={e} className="adm-row">
                 <span className="adm-row-main">{e}</span>
+                {clubSelect(e)}
                 <span className="adm-pill">Set in the environment</span>
               </div>
             ))}
             {state.clubAdmins.map((e) => (
               <div key={e} className="adm-row">
                 <span className="adm-row-main">{e}</span>
+                {clubSelect(e)}
                 <button disabled={busy} className="adm-btn danger sm" aria-label={`Remove ${e}`}
                   onClick={() => post({ action: "removeClubAdmin", email: e })}>Remove</button>
               </div>
@@ -180,7 +202,10 @@ export default function AccessManager({ adminEmail, scope = "super" }) {
           </div>
           <div className="adm-form">
             <input className="adm-inp grow" type="email" aria-label="Club admin email" placeholder="td@club.com" value={caEmail} onChange={(e) => setCaEmail(e.target.value)} />
-            <button disabled={busy || !caEmail.includes("@")} className="adm-btn" onClick={() => { post({ action: "addClubAdmin", email: caEmail }); setCaEmail(""); }}>Add</button>
+            <select className="adm-inp auto" aria-label="Club for the new club admin" value={newClub} onChange={(e) => setCaClub(e.target.value)}>
+              {clubOptions}
+            </select>
+            <button disabled={busy || !caEmail.includes("@")} className="adm-btn" onClick={() => { post({ action: "addClubAdmin", email: caEmail, club: newClub }); setCaEmail(""); }}>Add</button>
           </div>
         </section>
 

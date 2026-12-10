@@ -74,12 +74,12 @@ describe("POST", () => {
     const { POST } = await asAdmin();
     let res = await POST(fakeRequest({ body: { action: "setOverride", email: "Coach@A.com", teamSlug: "b", role: "parent" } }));
     expect(res.status).toBe(200);
-    expect(setClubAccess).toHaveBeenCalledWith({ clubAdmins: [], overrides: { "coach@a.com": { b: "parent" } } });
+    expect(setClubAccess).toHaveBeenCalledWith({ clubAdmins: [], overrides: { "coach@a.com": { b: "parent" } }, adminClubs: {} });
 
     getClubAccess.mockResolvedValue({ overrides: { "coach@a.com": { b: "parent" } } });
     res = await POST(fakeRequest({ body: { action: "setOverride", email: "coach@a.com", teamSlug: "b", role: null } }));
     expect(res.status).toBe(200);
-    expect(setClubAccess).toHaveBeenLastCalledWith({ clubAdmins: [], overrides: {} });
+    expect(setClubAccess).toHaveBeenLastCalledWith({ clubAdmins: [], overrides: {}, adminClubs: {} });
   });
 
   it("rejects bad roles, unknown teams, bad emails and overriding the super admin", async () => {
@@ -94,14 +94,47 @@ describe("POST", () => {
   it("adds and removes stored club admins (normalised, deduped)", async () => {
     const { POST } = await asAdmin();
     await POST(fakeRequest({ body: { action: "addClubAdmin", email: " TD@Club.com " } }));
-    expect(setClubAccess).toHaveBeenCalledWith({ clubAdmins: ["td@club.com"], overrides: {} });
+    expect(setClubAccess).toHaveBeenCalledWith({ clubAdmins: ["td@club.com"], overrides: {}, adminClubs: {} });
 
     getClubAccess.mockResolvedValue({ clubAdmins: ["td@club.com"] });
     await POST(fakeRequest({ body: { action: "addClubAdmin", email: "td@club.com" } }));
-    expect(setClubAccess).toHaveBeenLastCalledWith({ clubAdmins: ["td@club.com"], overrides: {} });
+    expect(setClubAccess).toHaveBeenLastCalledWith({ clubAdmins: ["td@club.com"], overrides: {}, adminClubs: {} });
 
     await POST(fakeRequest({ body: { action: "removeClubAdmin", email: "td@club.com" } }));
-    expect(setClubAccess).toHaveBeenLastCalledWith({ clubAdmins: [], overrides: {} });
+    expect(setClubAccess).toHaveBeenLastCalledWith({ clubAdmins: [], overrides: {}, adminClubs: {} });
+  });
+
+  it("a club admin is given the club they run: named, the site's only club when none is named, or every club", async () => {
+    const { POST, GET } = await asAdmin();
+    // Two clubs on the site: none named means every club.
+    getData.mockImplementation(async (slug) => ({ team: { club: slug === "a" ? "Riverside FC" : "Hillside FC" } }));
+    await POST(fakeRequest({ body: { action: "addClubAdmin", email: "td@club.com" } }));
+    expect(setClubAccess).toHaveBeenLastCalledWith({ clubAdmins: ["td@club.com"], overrides: {}, adminClubs: {} });
+    await POST(fakeRequest({ body: { action: "addClubAdmin", email: "td@club.com", club: " Riverside FC " } }));
+    expect(setClubAccess).toHaveBeenLastCalledWith({ clubAdmins: ["td@club.com"], overrides: {}, adminClubs: { "td@club.com": "Riverside FC" } });
+    // One club on the site: a new club admin runs it.
+    getData.mockImplementation(async () => ({ team: { club: "Riverside FC" } }));
+    await POST(fakeRequest({ body: { action: "addClubAdmin", email: "sec@club.com" } }));
+    expect(setClubAccess).toHaveBeenLastCalledWith({ clubAdmins: ["sec@club.com"], overrides: {}, adminClubs: { "sec@club.com": "Riverside FC" } });
+
+    getClubAccess.mockResolvedValue({ clubAdmins: ["td@club.com"], adminClubs: { "td@club.com": "Riverside FC" } });
+    const j = await (await GET(fakeRequest({}))).json();
+    expect(j.adminClubs).toEqual({ "td@club.com": "Riverside FC" });
+    expect(j.clubs).toEqual([{ club: "Riverside FC", name: "Riverside FC" }]);
+  });
+
+  it("setAdminClub changes or clears a club admin's club, and is refused for someone who is no club admin; removing one forgets their club", async () => {
+    const { POST } = await asAdmin();
+    getClubAccess.mockResolvedValue({ clubAdmins: ["td@club.com"], adminClubs: { "td@club.com": "Riverside FC" } });
+    await POST(fakeRequest({ body: { action: "setAdminClub", email: "td@club.com", club: "Hillside FC" } }));
+    expect(setClubAccess).toHaveBeenLastCalledWith({ clubAdmins: ["td@club.com"], overrides: {}, adminClubs: { "td@club.com": "Hillside FC" } });
+    await POST(fakeRequest({ body: { action: "setAdminClub", email: "td@club.com", club: "" } }));
+    expect(setClubAccess).toHaveBeenLastCalledWith({ clubAdmins: ["td@club.com"], overrides: {}, adminClubs: {} });
+    setClubAccess.mockClear();
+    expect((await POST(fakeRequest({ body: { action: "setAdminClub", email: "nobody@club.com", club: "Hillside FC" } }))).status).toBe(400);
+    expect(setClubAccess).not.toHaveBeenCalled();
+    await POST(fakeRequest({ body: { action: "removeClubAdmin", email: "td@club.com" } }));
+    expect(setClubAccess).toHaveBeenLastCalledWith({ clubAdmins: [], overrides: {}, adminClubs: {} });
   });
 
   it("rejects an unknown action", async () => {

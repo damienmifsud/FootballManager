@@ -1033,3 +1033,28 @@ describe("TeamWizard — opened at a team's step from the address", () => {
     expect(window.location.search).toBe("?section=teams");
   });
 });
+
+describe("TeamWizard — a club admin who runs one club", () => {
+  it("a new team's club is theirs and can't be changed; an every-club admin still picks one", async () => {
+    const fetchWas = global.fetch;
+    global.fetch = vi.fn(async (url, opts = {}) => {
+      const r = await fetchWas(url, opts);
+      if ((opts.method || "GET") !== "GET" || /[?&]logo=/.test(String(url))) return r;
+      return { ok: true, json: async () => ({ ...(await r.json()), club: "Riverside FC" }) };
+    });
+    await openClub();
+    addTeam();
+    const club = await screen.findByLabelText("Club");
+    expect(club.value).toBe("Riverside FC");
+    expect(club.readOnly).toBe(true);
+    expect(screen.getByText("The club you run. Every team you set up is in it.")).toBeTruthy();
+    cleanup();
+
+    global.fetch = fetchWas;
+    await openClub();
+    addTeam();
+    const free = await screen.findByLabelText("Club");
+    expect(free.value).toBe("");
+    expect(free.readOnly).toBe(false);
+  });
+});

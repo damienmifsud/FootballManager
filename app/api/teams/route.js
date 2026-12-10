@@ -3,7 +3,7 @@ import crypto from "crypto";
 import { updateStoredTeams, getData, updateData, deleteData, StoreBusyError } from "@/lib/store";
 import { getTeams, mergeTeams, clearTeamsCache } from "@/lib/teams";
 import { auth } from "@/auth";
-import { isAdminEmail, isClubAdminEmail } from "@/lib/directory";
+import { isAdminEmail, clubAdminClub, sameClub, inAdminClub } from "@/lib/directory";
 import { defaultFormatForAgeGroup } from "@/lib/planner";
 import { sanitizePlayers } from "@/lib/majestri";
 import { sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo, DEFAULT_FEATURES, sanitizeParentsSee, DEFAULT_PARENTS_SEE, sanitizeSeason, sanitizeStrip, sanitizeKit, kitOver, sanitizeClub, sanitizeSuggestCoaches, teamFeatures, teamParentsSee, getStaff, staffError } from "@/lib/teamSetup";
@@ -35,9 +35,18 @@ async function requireTeamManager() {
   const email = session?.user?.email;
   if (!email) return { error: "unauthorized", status: 401 };
   if (isAdminEmail(email)) return { email };
-  if (await isClubAdminEmail(email)) return { email, clubAdmin: true };
+  // A club admin runs one club's teams (`club`; "" for one given every club).
+  const club = await clubAdminClub(email);
+  if (club !== null) return { email, clubAdmin: true, club };
   return { error: "forbidden", status: 403 };
 }
+// Is this team one the person may list and change? Everyone's for the super
+// admin; for a club admin, a team of the club they run.
+const runs = async (gate, team) => {
+  if (!gate.clubAdmin || !gate.club) return true;
+  const doc = await Promise.resolve(getData(team.slug)).catch(() => null);
+  return inAdminClub(gate.club, team, doc);
+};
 
 // A name as an ID: every name with the same letters and numbers in the same
 // order comes to the same one, cut to 40 characters.
@@ -245,7 +254,7 @@ export async function GET(req) {
   const logoOf = req?.url ? new URL(req.url).searchParams.get("logo") : null;
   if (logoOf != null) {
     const team = (await getTeams()).find((t) => t.slug === logoOf);
-    if (!team) return NextResponse.json({ error: "No such team." }, { status: 404 });
+    if (!team || !(await runs(gate, team))) return NextResponse.json({ error: "No such team." }, { status: 404 });
     const doc = await getData(team.slug).catch(() => null);
     return NextResponse.json({ logo: sanitizeLogo(doc?.team?.logo) });
   }
@@ -291,7 +300,10 @@ export async function GET(req) {
       ...(readFailed ? { readFailed: true } : {})
     };
   }));
-  return NextResponse.json({ teams: enriched });
+  // A club admin's list is their own club's teams. One whose club couldn't be
+  // read is left out: it can't be shown to be theirs.
+  const mine = gate.clubAdmin && gate.club ? enriched.filter((t) => !t.readFailed && sameClub(gate.club, t.club)) : enriched;
+  return NextResponse.json({ teams: mine, ...(gate.clubAdmin && gate.club ? { club: gate.club } : {}) });
 }
 
 // POST: create a team. Auto-derives slug from the name and generates the
@@ -309,6 +321,8 @@ export async function POST(req) {
   let body;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "bad json" }, { status: 400 }); }
 
+  // A club admin's new team is in the club they run, whatever was sent.
+  if (gate.clubAdmin && gate.club && body && typeof body === "object") body.club = gate.club;
   const name = String(body?.name || "").trim();
   if (!name) return refuse("team name is required", 400, "team");
   const explicit = !!body?.slug;
@@ -437,6 +451,13 @@ export async function PATCH(req) {
   }
   const slug = String(body?.slug || "").trim();
   clearTeamsCache();
+  // A club admin changes only their own club's teams, and can't move one to
+  // another club. Another club's team is answered as one that isn't there.
+  if (gate.clubAdmin && gate.club) {
+    const team = (await getTeams()).find((t) => t.slug === slug);
+    if (!team || !(await runs(gate, team))) return NextResponse.json({ error: "no such team" }, { status: 404 });
+    delete body.club;
+  }
   // The calendar key is the super admin's: a club admin's save leaves it as it is.
   if (gate.clubAdmin) { delete body.calendarKey; delete body.rotateCalendarKey; }
   // One read of the stored teams: the team as it is, the checks against the

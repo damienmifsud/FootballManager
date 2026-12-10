@@ -216,8 +216,26 @@ describe("AccessManager — club admins", () => {
     expect(add.disabled).toBe(false);
     fireEvent.click(add);
     expect(await c.findByText("new@club.com")).toBeTruthy();
-    expect(posts).toEqual([{ action: "addClubAdmin", email: "new@club.com" }]);
+    // No clubs on the site to choose from: every club.
+    expect(posts).toEqual([{ action: "addClubAdmin", email: "new@club.com", club: "" }]);
     expect(c.getByLabelText("Club admin email").value).toBe("");
+  });
+
+  it("each club admin shows the club they run, which can be changed; a new one is given the site's only club unless another is chosen", async () => {
+    doc.clubs = [{ club: "Riverside FC", name: "Riverside FC" }];
+    doc.adminClubs = { "td@club.com": "Riverside FC" };
+    await renderSuper();
+    const c = within(card("Club admins"));
+    expect(c.getByLabelText("Club for td@club.com").value).toBe("Riverside FC");
+    expect(c.getByLabelText("Club for env@club.com").value).toBe("");
+    expect([...c.getByLabelText("Club for td@club.com").options].map((o) => o.textContent)).toEqual(["Every club", "Riverside FC"]);
+    fireEvent.change(c.getByLabelText("Club for env@club.com"), { target: { value: "Riverside FC" } });
+    await waitFor(() => expect(posts).toEqual([{ action: "setAdminClub", email: "env@club.com", club: "Riverside FC" }]));
+    // The add form starts on the one club there is.
+    expect(c.getByLabelText("Club for the new club admin").value).toBe("Riverside FC");
+    fireEvent.change(c.getByLabelText("Club admin email"), { target: { value: "new@club.com" } });
+    fireEvent.click(c.getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(posts[1]).toEqual({ action: "addClubAdmin", email: "new@club.com", club: "Riverside FC" }));
   });
 
   it("says so when there are none", async () => {

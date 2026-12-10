@@ -219,6 +219,38 @@ describe("club admins (view-only everywhere)", () => {
     expect(memberships.map((m) => m.role)).toEqual(["viewer", "viewer"]);
   });
 
+  it("a club admin given a club is a viewer on that club's teams only", async () => {
+    getClubAccess.mockResolvedValue({ clubAdmins: ["td@club.com"], adminClubs: { "td@club.com": "Riverside FC" } });
+    withRosters({ a: { team: { club: "riverside fc" }, players: [] }, b: { team: { club: "Hillside FC" }, players: [] } });
+    const { membershipsForEmail, emailCanAccessTeam, clubAdminClub, clubPeople } = await loadDir();
+    const { memberships } = await membershipsForEmail("td@club.com");
+    expect(memberships.map((m) => [m.teamSlug, m.role, m.clubAdmin])).toEqual([["a", "viewer", true]]);
+    expect(await emailCanAccessTeam("td@club.com", "b")).toBe(false);
+    expect(await clubAdminClub("td@club.com")).toBe("Riverside FC");
+    // The people list resolves them the same way, and says which club they run.
+    const td = (await clubPeople()).people.find((p) => p.email === "td@club.com");
+    expect(td.adminClub).toBe("Riverside FC");
+    expect(td.memberships.map((m) => m.teamSlug)).toEqual(["a"]);
+  });
+
+  it("a club admin given a club keeps their own child's team in another club, as a parent", async () => {
+    getClubAccess.mockResolvedValue({ clubAdmins: ["td@club.com"], adminClubs: { "td@club.com": "Riverside FC" } });
+    withRosters({ a: { team: { club: "Riverside FC" }, players: [] }, b: { team: { club: "Hillside FC" }, players: [{ id: "p1", name: "Sam", parentEmails: ["td@club.com"] }] } });
+    const { membershipsForEmail } = await loadDir();
+    const { memberships } = await membershipsForEmail("td@club.com");
+    expect(memberships.map((m) => [m.teamSlug, m.role])).toEqual([["a", "viewer"], ["b", "parent"]]);
+  });
+
+  it("a team with no club is nobody's but an every-club admin's; clubAdminClub is null for someone who is no club admin", async () => {
+    getClubAccess.mockResolvedValue({ clubAdmins: ["td@club.com", "all@club.com"], adminClubs: { "td@club.com": "Riverside FC" } });
+    withRosters({ a: { players: [] }, b: { players: [] } });
+    const { membershipsForEmail, clubAdminClub } = await loadDir();
+    expect((await membershipsForEmail("td@club.com")).memberships).toEqual([]);
+    expect((await membershipsForEmail("all@club.com")).memberships.map((m) => m.teamSlug)).toEqual(["a", "b"]);
+    expect(await clubAdminClub("all@club.com")).toBe("");
+    expect(await clubAdminClub("parent@example.com")).toBeNull();
+  });
+
   it("viewers are never coaches", async () => {
     process.env.CLUB_ADMIN_EMAILS = "td@club.com";
     const { isCoachForTeam } = await loadDir();

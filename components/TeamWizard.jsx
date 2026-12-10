@@ -758,11 +758,16 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
   // times it has asked: { key, n }.
   const [attend, setAttend] = useState(null);
 
+  // The club a club admin runs, when they were given one (/api/teams): the
+  // list is that club's teams, and a new team is made in it.
+  const [ownClub, setOwnClub] = useState("");
   const load = useCallback(async () => {
     try {
       const r = await teamsRequest({ cache: "no-store" });
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "load failed");
-      setTeams((await r.json()).teams);
+      const j = await r.json();
+      setTeams(j.teams);
+      setOwnClub(typeof j.club === "string" ? j.club : "");
     } catch (e) { setErr(String(e.message || e)); }
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -794,7 +799,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
   const openCreate = () => {
     setEditSlug(null); foundLogo.current = "none";
     showForm({
-      ...BLANK, squadi: [squadiRow()], season: newSeason(), features: { ...DEFAULT_FEATURES }, suggestCoaches: [], parentsSee: { ...DEFAULT_PARENTS_SEE },
+      ...BLANK, club: ownClub ? clubName(ownClub) || ownClub : "", squadi: [squadiRow()], season: newSeason(), features: { ...DEFAULT_FEATURES }, suggestCoaches: [], parentsSee: { ...DEFAULT_PARENTS_SEE },
       training: [], competitions: [], staff: BLANK.staff.map((s) => ({ ...s }))
     });
   };
@@ -1334,8 +1339,11 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
 
           <Step {...stepProps("team")} lead={editSlug ? null : "Only the name is needed to start. Everything else can be added now or later."}>
             <label className="adm-fl" htmlFor={`${uid}-club`}>Club</label>
-            <ClubField id={`${uid}-club`} value={form.club} onChange={(text) => answer({ club: text })} autoFocus={!editSlug} />
-            {!club ? <div className="adm-note">{editSlug ? "Optional. " : ""}Pick the club from the list as you type. A club that isn't listed can be typed in full.</div>
+            {ownClub
+              ? <input id={`${uid}-club`} className="adm-inp" value={form.club} readOnly aria-describedby={`${uid}-clubown`} />
+              : <ClubField id={`${uid}-club`} value={form.club} onChange={(text) => answer({ club: text })} autoFocus={!editSlug} />}
+            {ownClub && <div className="adm-note" id={`${uid}-clubown`}>The club you run. Every team you set up is in it.</div>}
+            {ownClub ? null : !club ? <div className="adm-note">{editSlug ? "Optional. " : ""}Pick the club from the list as you type. A club that isn't listed can be typed in full.</div>
               : crest ? (
                 <div className="adm-clubline">
                   <img className="adm-clubcrest" src={crest} alt="" />
