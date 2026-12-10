@@ -54,6 +54,7 @@ import { cannedQuestions, cannedAnswer, askFallback } from "@/lib/askCanned";
 import { signOut } from "next-auth/react";
 import { tabSaves } from "@/lib/tabSaves";
 import SessionPlan, { SessionPlanCard, SessionPlansSheet, SESSION_PLAN_CSS } from "@/components/SessionPlan";
+import LeaguePage from "@/components/LeaguePage";
 import TeamWizard from "@/components/TeamWizard";
 import { AdminStyle } from "@/components/AdminShell";
 import UnityTrophy, { UnityCard, UNITY_CSS } from "@/components/UnityTrophy";
@@ -1673,7 +1674,7 @@ export default function App({ view } = {}) {
         {screen === "ask" && <AskTab {...{ data, isCoach, account }} />}
         {screen === "duties" && <DutiesTab {...{ data, isCoach, me, setModal, patchLocal, showToast }} />}
         {screen === "stats" && <StatsTab {...{ data, stats, openMatch, openPlayer }} />}
-        {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current, squadSaves: squadSaves.current, queueFor, onOpen: push, isAdmin, teamSlug: me?.teamSlug || "", siteAdmin: !!me?.admin, clubSetsLook: !!me?.clubSetsLook, viewOnly: !!(me?.viewingAs || view?.viewingAs), group: settingsGroup, setGroup: setSettingsGroup }} />}
+        {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current, squadSaves: squadSaves.current, queueFor, onOpen: push, isAdmin, teamSlug: me?.teamSlug || "", siteAdmin: !!me?.admin, clubSetsLook: !!me?.clubSetsLook, view, viewOnly: !!(me?.viewingAs || view?.viewingAs), group: settingsGroup, setGroup: setSettingsGroup }} />}
       </div>
 
       <nav className={"nav" + (typing ? " hide" : "")} aria-label="Main">
@@ -2925,6 +2926,49 @@ const dutiesIntro = (keys) => {
 // One card per round, a slot per duty. Parents claim fruit / jerseys for their
 // own family (never the keeper); coaches assign or clear anything; past rounds
 // fade and lose their controls. The server enforces the same rules (/api/duty).
+// Team settings: how each duty the team uses is filled (team.dutyModes,
+// /api/team-settings). The rota itself, who has which game, is the Duties
+// screen's, opened from Home.
+function DutyModesCard({ team, patchLocal }) {
+  const named = useContext(PageNamed);
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const setMode = async (key, mode) => {
+    const before = team?.dutyModes;
+    const apply = (modes) => patchLocal((d) => ({ ...d, team: { ...(d.team || {}), dutyModes: modes } }));
+    apply({ ...(before || {}), [key]: mode });
+    setBusy(key); setErr("");
+    try {
+      const j = await fetchJson("/api/team-settings", { dutyModes: { [key]: mode } }, { named });
+      if (j?.team?.dutyModes) apply(j.team.dutyModes);
+    } catch (e) {
+      apply(before);
+      setErr(saveErrorText(e));
+    } finally { setBusy(""); }
+  };
+  return (
+    <div className="card du-auto">
+      <div className="label" style={{ marginBottom: 8 }}>Duties</div>
+      <div className="note" style={{ marginBottom: 6 }}>Auto-assign goes down the squad in shirt-number order, skipping anyone who replied Out. Volunteers: families offer when they reply to a game.</div>
+      {enabledDuties(team).map((key) => {
+        const mode = dutyMode(team, key);
+        return (
+          <div key={key} className="du-mode">
+            <span className="du-mode-name">{DUTY_DEFS[key].label}</span>
+            <div className="du-seg" role="radiogroup" aria-label={`${DUTY_DEFS[key].label}: how it's filled`}>
+              {[["auto", "Auto-assign"], ["volunteer", "Volunteers"]].map(([m, word]) => (
+                <button key={m} role="radio" aria-checked={mode === m} className={"ds-chip" + (mode === m ? " on" : "")}
+                  disabled={busy === key} onClick={() => mode !== m && setMode(key, m)}>{word}</button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+      {err && <div className="note" style={{ color: "var(--red)", marginTop: 8 }}>{err}</div>}
+    </div>
+  );
+}
+
 function DutiesTab({ data, isCoach, me, setModal, patchLocal, showToast }) {
   const named = useContext(PageNamed);
   const [busy, setBusy] = useState("");
@@ -3519,7 +3563,7 @@ const SETTINGS_GROUPS = [
   { id: "data", title: "Fixtures", coach: true }
 ];
 
-function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves, squadSaves, queueFor, onOpen, isAdmin = false, siteAdmin = false, clubSetsLook = false, viewOnly = false, teamSlug = "", group: picked = "all", setGroup = () => {} }) {
+function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves, squadSaves, queueFor, onOpen, isAdmin = false, siteAdmin = false, clubSetsLook = false, view = null, viewOnly = false, teamSlug = "", group: picked = "all", setGroup = () => {} }) {
   // Draft of the Team-details fields only (name, age group, division, staff,
   // WhatsApp, PIN). data.team also changes when a settings card writes
   // parentsSee/matchFormat/rules through its narrow route, so the draft only
@@ -3607,13 +3651,7 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
         <MatchFormatCards team={data.team} saves={formatSaves} />
         <LineupRulesCard team={data.team} patchLocal={patchLocal} queueFor={queueFor} />
         <CompetitionSquadsCard data={data} patchLocal={patchLocal} saves={squadSaves} />
-        {onOpen && enabledDuties(data.team).length > 0 && (
-          <button type="button" className="card set-link" onClick={() => onOpen("duties")}>
-            <span className="ico"><Apple size={16} aria-hidden="true" /></span>
-            <span className="txt"><b>Duties</b><span>The rota, and whether each duty is auto-assigned or asks for volunteers</span></span>
-            {chevron}
-          </button>
-        )}
+        {enabledDuties(data.team).length > 0 && <DutyModesCard team={data.team} patchLocal={patchLocal} />}
       </>}
 
       {on("parents") && <>
@@ -3634,11 +3672,7 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
           <div className="adm adm-embed">
             <AdminStyle />
             <TeamWizard scope={siteAdmin ? "super" : "coach"} only={teamSlug} onlySteps={["fixtures"]} heading="League and fixtures"
-              footer={<a className="adm-foot" href="/league">
-                <Trophy size={18} aria-hidden="true" />
-                <span style={{ flex: 1, minWidth: 0 }}><b>League page</b><span>This team's draw and ladder</span></span>
-                <ChevronRight size={16} aria-hidden="true" />
-              </a>} />
+              footer={<LeaguePage embedded {...(view ? { view } : {})} />} />
           </div>
         )}
         {(!teamSlug || viewOnly) && (
