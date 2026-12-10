@@ -74,7 +74,11 @@ function whereOf(d) {
 // never the view of the page that replaces this one. Its requests also name
 // it themselves (named), as one can go after it has been left (the sync's
 // Dribl half, which waits on the Squadi half, say).
-export default function LeaguePage({ view } = {}) {
+// embedded: the same draw and sync inside a team's Settings (the fixtures
+// card), with no page around it and no set-up of its own: there the draw is
+// set up in the card it sits in. Nothing it can't load is raised as an alert.
+export default function LeaguePage({ view, embedded = false } = {}) {
+  const [showDraw, setShowDraw] = useState(false);
   useLayoutEffect(() => {
     const mine = setPageView(view);
     return () => clearPageView(mine);
@@ -154,6 +158,7 @@ export default function LeaguePage({ view } = {}) {
     apiFetch("/api/league", { cache: "no-store" }, named)
       .then(async (r) => {
         if (cancelled) return;
+        if (embedded && !r.ok) { setLoadError("The draw couldn't be loaded just now."); return; }
         if (r.status === 401) {
           // Signed in, but no team is linked to this account (or the session
           // lapsed) — say so here rather than bouncing to the login page.
@@ -184,7 +189,7 @@ export default function LeaguePage({ view } = {}) {
   // allowed to configure — show the panel. (Once, when both answers are in:
   // neither value changes again while the page is open.)
   useEffect(() => {
-    if (!hadSetup && !seasonDraw && canManage) setOpen(true);
+    if (!embedded && !hadSetup && !seasonDraw && canManage) setOpen(true);
   }, [hadSetup, seasonDraw, canManage]);
 
   // Writes only this team's league set-up (/api/league), then shows exactly
@@ -225,6 +230,29 @@ export default function LeaguePage({ view } = {}) {
   // already showing below (which has "Open full page" above it).
   const listed = draws.length > 1 || (draws.length === 1 && draws[0].link !== src) ? draws : [];
   const teamLabel = me?.teamName || "this team";
+
+  if (embedded) {
+    return (
+      <div className="adm-league">
+        <div className="adm-fl">Draw and ladder</div>
+        {loadError && <div className="adm-note">{loadError}</div>}
+        {canManage && <button type="button" className="adm-btn soft sm" onClick={syncNow}>Sync fixtures now</button>}
+        {syncMsg && <div className="adm-note" role="status">{syncMsg}</div>}
+        {listed.map((d) => (
+          <div className="adm-row" key={d.name + d.link}>
+            <div className="adm-row-main">{d.name}<div className="adm-row-sub">{whereOf(d)}</div></div>
+            <a href={d.link} target="_blank" rel="noopener noreferrer" className="adm-link">Open the draw<ExternalLink size={13} aria-hidden="true" /></a>
+          </div>
+        ))}
+        {src ? (<>
+          <button type="button" className="adm-link" style={{ marginTop: 10 }} aria-expanded={showDraw} onClick={() => setShowDraw((o) => !o)}>{showDraw ? "Hide the draw and ladder" : "Show the draw and ladder"}</button>
+          {showDraw && <iframe src={src} className="adm-frame adm-frame-in" title="Squadi fixtures" />}
+        </>) : loaded && listed.length === 0 && !loadError ? (
+          <div className="adm-note">The draw and ladder show here once the team's Squadi address is read above.</div>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <AdminPage

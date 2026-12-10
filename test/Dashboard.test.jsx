@@ -302,7 +302,9 @@ describe("App — account-mode roles (/api/me)", () => {
     fireEvent.click(groupChips().getByRole("button", { name: "Fixtures" }));
     expect(pressed()).toEqual(["Fixtures"]);
     expect(cards()).toEqual(["Import & data"]);
-    expect(screen.getByRole("link", { name: /^League page/ }).getAttribute("href")).toBe("/league");
+    // The draw and ladder are in the same card, not a link out to another page.
+    expect(screen.getByText("Draw and ladder")).toBeTruthy();
+    expect(document.querySelector('a[href="/league"]')).toBeNull();
     // Where the games come from is here too: the team's own part of club admin's team form.
     expect(screen.getByRole("heading", { name: "League and fixtures" })).toBeTruthy();
 
@@ -348,15 +350,18 @@ describe("App — account-mode roles (/api/me)", () => {
     expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
   });
 
-  it("the league page and the duties rota are reached from Team settings", async () => {
+  it("how each duty is filled is set in Team settings itself, with no link out to the league page or the duties rota", async () => {
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
     render(<App />);
     await enterCoachMode();
     await openSettings();
-    expect(screen.getByRole("link", { name: /^League page/ }).getAttribute("href")).toBe("/league");
-    fireEvent.click(screen.getByRole("button", { name: /^Duties/ }));
-    expect(headerTitle()).toBe("Duties");
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(document.querySelector('a[href="/league"]')).toBeNull();
+    expect(screen.getByText("Draw and ladder")).toBeTruthy();
+    const fruit = within(screen.getByRole("radiogroup", { name: "Fruit duty: how it's filled" }));
+    expect(fruit.getByRole("radio", { name: "Auto-assign" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(fruit.getByRole("radio", { name: "Volunteers" }));
+    expect(fruit.getByRole("radio", { name: "Volunteers" }).getAttribute("aria-checked")).toBe("true");
+    await waitFor(() => expect(fetch.mock.calls.some((c) => String(c[0]).includes("/api/team-settings") && JSON.parse(c[1].body).dutyModes?.fruit === "volunteer")).toBe(true));
     expect(headerTitle()).toBe("Team settings");
   });
 

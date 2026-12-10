@@ -56,6 +56,9 @@ export const ADMIN_CSS = `
 .adm-body b{color:var(--ink);font-weight:800;}
 .adm-note{font-size:12px;color:var(--muted);line-height:1.5;}
 .adm-find{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:14px;min-height:44px;text-decoration:none;}
+.adm-league{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);}
+.adm-league .adm-btn{margin-top:4px;}
+.adm-frame.adm-frame-in{display:block;width:100%;height:70vh;min-height:420px;margin-top:10px;border:1px solid var(--line);border-radius:12px;}
 .adm-foot{display:flex;align-items:center;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line);text-decoration:none;color:var(--ink);min-height:44px;}
 .adm-foot b{display:block;font-size:15px;font-weight:800;}
 .adm-foot span span{font-size:12px;color:var(--muted);}
