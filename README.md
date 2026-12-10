@@ -1746,10 +1746,13 @@ whole-squad game is split in two. Games from a draw keep their draw's team.
 #### Picking who plays in which team
 
 The whole squad replies once, and the coaches then pick each game's team. On either
-game's screen the **Teams** card lists both; a coach opens a team, switches players in or
-out and saves. The list opens on what is stored or, before anything is, on the players
-whose **usual team** it is (optional, on the player's sheet) who have not replied Out. A
-player can be in both teams. Until a game has a team it is for the whole squad.
+game's screen the **Teams** card lists both and opens one sheet for the round: the first
+team's column on the left, the players down the middle with their replies, the second
+team's on the right. A tap puts a player in that team, and for a coach who picks both it
+takes them out of the other unless **A player can be in both teams** is on. Each column
+opens on what is stored or, before anything is, on the players whose **usual team** it
+is (optional, on the player's sheet) who have not replied Out. Until a game has a team
+it is for the whole squad.
 
 - **Game day** (the planner, its roster, minutes and lineup) is the picked team.
 - **Show families** on the sheet lets each family see their child's team, kick-off and

@@ -4553,7 +4553,7 @@ function Modal({ modal, setModal, data, persist, patchLocal, isCoach, setIsCoach
         {modal.type === "hats" && <HatsSheet {...hatSheet} {...{ data, me, isCoach, close }} />}
         {modal.type === "fixture" && <FixtureSheet {...{ data, persist, payload: modal.payload, close }} />}
         {modal.type === "reply" && <ReplySheet {...{ data, payload: modal.payload, isCoach, me, patchLocal, showToast, close: closeReply }} />}
-        {modal.type === "sideTeam" && <SideTeamSheet {...{ data, payload: modal.payload, isCoach, me, patchLocal, showToast, setModal, close }} />}
+        {modal.type === "sideTeam" && <SideTeamSheet {...{ data, payload: modal.payload, isCoach, me, patchLocal, showToast, close }} />}
         {modal.type === "duty" && <DutySheet {...{ data, payload: modal.payload, isCoach, me, patchLocal, showToast, close }} />}
         {modal.type === "day" && <DaySheet {...{ data, iso: modal.payload?.iso, isCoach, me, setModal, openMatch, openPlayer, close }} />}
         {modal.type === "session" && <SessionSheet {...{ data, persist, patchLocal, showToast, payload: modal.payload, occ: modal.occ, isCoach, me, setModal, onOpen, openMatch, close }} />}
@@ -5142,6 +5142,11 @@ function TeamsCard({ data, f, isCoach, me, own, setModal }) {
     );
   }
   const mine = coachSide(data, me?.email);
+  // Once picked, the plain list of one team: a coach's own, whichever game's
+  // screen this is; for a coach of both, this game's.
+  const own1 = (mine && games.find((g) => g.side === mine)) || f;
+  const ids1 = sidePlayers(data, own1);
+  const list = ids1 && data.players.filter((p) => ids1.includes(p.id)).sort((a, b) => (a.number || 0) - (b.number || 0) || String(a.name).localeCompare(String(b.name)));
   return (
     <div className="card">
       <div className="label" style={{ marginBottom: 6 }}>Teams</div>
@@ -5159,94 +5164,147 @@ function TeamsCard({ data, f, isCoach, me, own, setModal }) {
         );
       })}
       {mine && <div className="note" style={{ marginTop: 8 }}>You pick {mine}. The other team is its own coach's, and you can see it.</div>}
+      {list && (
+        <div className="st-list" role="group" aria-label={`${own1.side} team`} style={{ borderTop: "1px solid var(--line)", marginTop: 10, paddingTop: 10 }}>
+          <div className="label" style={{ marginBottom: 4 }}>{mine ? `Your team · ${own1.side}` : own1.side} · {list.length}</div>
+          {list.map((p) => (
+            <div key={p.id} className="st-name" style={{ display: "flex", gap: 8, padding: "4px 0", fontSize: 14 }}>
+              <span style={{ fontWeight: 600 }}>{Number(p.number) > 0 ? `${p.number}. ` : ""}{p.name}</span>
+              {own1.availability?.[p.id]?.status === "out" && <span className="note" style={{ color: "var(--pitch)" }}>replied Out</span>}
+              {!own1.availability?.[p.id]?.status && <span className="note">no reply</span>}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-// The sheet for one game's team. Everyone the game is for, those who are in
-// first, each with their reply and a switch. It opens on what is stored, or,
-// before anything is, on the players whose usual team this is. Saving sends
-// the whole list and whether families may see it. The other team's coach gets
-// the same list to read.
-function SideTeamSheet({ data, payload, isCoach, me, patchLocal, showToast, setModal, close }) {
+// The sheet for a paired round's two teams, side by side: the first team's
+// column on the left, the players down the middle (those who are in first,
+// each with their reply), the second team's column on the right. A tap puts a
+// player in that team; for a coach who picks both teams it also takes them
+// out of the other, unless "in both teams" is on. Each column opens on what is
+// stored or, before anything is, on the players whose usual team it is. A
+// coach with a team of their own changes only its column and reads the
+// other. Saving sends each changed-able team's whole list and whether
+// families may see it.
+function SideTeamSheet({ data, payload, isCoach, me, patchLocal, showToast, close }) {
   const named = useContext(PageNamed);
-  const f = (data.fixtures || []).find((x) => x.id === payload?.id);
-  const twin = f ? twinOf(data, f) : null;
-  const stored = f && twin ? sidePlayers(data, f) : null;
-  const [sel, setSel] = useState(() => new Set(stored || (f && twin ? usualSidePlayers(data, f) : [])));
-  const [pub, setPub] = useState(!!f?.sidePublished);
+  const f0 = (data.fixtures || []).find((x) => x.id === payload?.id);
+  const twin0 = f0 ? twinOf(data, f0) : null;
+  const games = f0 && twin0 ? [f0, twin0].sort(inSideOrder(data, () => 0)) : [];
+  const may = (g) => isCoach && !me?.viewingAs && canCoachGame(data, g, me?.email);
+  const [sel, setSel] = useState(() => games.map((g) => new Set(sidePlayers(data, g) || (may(g) ? usualSidePlayers(data, g) : []))));
+  const [pub, setPub] = useState(() => games.some((g) => may(g) && g.sidePublished));
+  const [both, setBoth] = useState(() => games.length === 2 && [...sel[0]].some((id) => sel[1].has(id)));
   const [busy, setBusy] = useState(false);
-  if (!f || !twin) return (<><SheetHead title="Teams" close={close} /><div className="note">This game is no longer one of two on the day.</div></>);
-  const can = isCoach && !me?.viewingAs && canCoachGame(data, f, me?.email);
-  const theirs = sidePlayers(data, twin) || [];
+  if (games.length !== 2) return (<><SheetHead title="Teams" close={close} /><div className="note">This game is no longer one of two on the day.</div></>);
+  const f = games[0];
+  const can = games.map(may);
+  const any = can[0] || can[1], all = can[0] && can[1];
   const rank = (p) => { const st = f.availability?.[p.id]?.status; return st === "in" ? 0 : st === "out" ? 2 : 1; };
   const players = playersFor(data, f).filter((p) => activeOn(p, f.dateISO))
     .sort((a, b) => rank(a) - rank(b) || (a.number || 0) - (b.number || 0) || String(a.name).localeCompare(String(b.name)));
-  const picked = players.filter((p) => sel.has(p.id));
-  const spare = players.filter((p) => !sel.has(p.id) && !theirs.includes(p.id) && f.availability?.[p.id]?.status !== "out");
-  const fromUsual = !stored && sel.size > 0;
-  const toggle = (id) => setSel((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const count = (k) => players.filter((p) => sel[k].has(p.id)).length;
+  const spare = players.filter((p) => !sel[0].has(p.id) && !sel[1].has(p.id) && f.availability?.[p.id]?.status !== "out");
+  const fromUsual = games.some((g, k) => can[k] && !sidePlayers(data, g) && sel[k].size > 0);
+  const tap = (k, id) => setSel((cur) => {
+    const next = cur.map((x) => new Set(x));
+    if (next[k].has(id)) next[k].delete(id);
+    else { next[k].add(id); if (!both && can[1 - k]) next[1 - k].delete(id); }
+    return next;
+  });
   const save = async () => {
     setBusy(true);
-    const playerIds = players.filter((p) => sel.has(p.id)).map((p) => p.id);
     try {
-      const res = await apiFetch("/api/side-team", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fixtureId: f.id, playerIds, published: pub && playerIds.length > 0 }) }, named);
-      if (!res.ok) throw Object.assign(new Error("side-team " + res.status), { status: res.status, said: await refusalOf(res) });
-      const j = await res.json();
-      patchLocal((d) => ({ ...d, fixtures: (d.fixtures || []).map((x) => {
-        if (x.id !== f.id) return x;
-        const { sidePlayers: _p, sidePublished: _s, ...rest } = x;
-        return { ...rest, ...(j.playerIds ? { sidePlayers: j.playerIds } : {}), ...(j.published ? { sidePublished: true } : {}) };
-      }) }));
-      showToast(!j.playerIds ? `${f.side} is the whole squad again` : j.published ? `${f.side} saved and shown to families` : `${f.side} saved`);
+      const done = [];
+      for (let k = 0; k < 2; k++) {
+        if (!can[k]) continue;
+        const playerIds = players.filter((p) => sel[k].has(p.id)).map((p) => p.id);
+        const res = await apiFetch("/api/side-team", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fixtureId: games[k].id, playerIds, published: pub && playerIds.length > 0 }) }, named);
+        if (!res.ok) throw Object.assign(new Error("side-team " + res.status), { status: res.status, said: await refusalOf(res) });
+        const j = await res.json();
+        done.push(games[k].side);
+        patchLocal((d) => ({ ...d, fixtures: (d.fixtures || []).map((x) => {
+          if (x.id !== games[k].id) return x;
+          const { sidePlayers: _p, sidePublished: _s, ...rest } = x;
+          return { ...rest, ...(j.playerIds ? { sidePlayers: j.playerIds } : {}), ...(j.published ? { sidePublished: true } : {}) };
+        }) }));
+      }
+      showToast(`${joinNames(done)} saved${pub ? " and shown to families" : ""}`);
       close();
     } catch (e) {
-      console.error("Could not save the team:", e);
-      showToast(toldWhy(e) || "Couldn't save the team. Try again.");
+      console.error("Could not save the teams:", e);
+      showToast(toldWhy(e) || "Couldn't save the teams. Try again.");
       setBusy(false);
     }
   };
+  const cols = { display: "grid", gridTemplateColumns: "minmax(64px, 84px) minmax(0, 1fr) minmax(64px, 84px)", alignItems: "center", columnGap: 8 };
+  const dot = (k, p) => {
+    const on = sel[k].has(p.id);
+    return (
+      <button type="button" className="st-dot" aria-pressed={on} aria-label={`${p.name} in ${games[k].side}`} disabled={busy || !can[k]} onClick={() => tap(k, p.id)}
+        style={{ justifySelf: "center", width: 44, height: 44, border: "none", background: "none", padding: 0, cursor: can[k] ? "pointer" : "default", display: "flex", alignItems: "center", justifyContent: "center", opacity: can[k] ? 1 : 0.55 }}>
+        <span aria-hidden="true" style={{ width: 26, height: 26, borderRadius: "50%", boxSizing: "border-box", border: on ? "none" : "2px solid var(--line)", background: on ? "var(--pitch)" : "transparent", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center" }}>
+          {on && <Check size={15} />}
+        </span>
+      </button>
+    );
+  };
   return (<>
-    <SheetHead title={`${f.side} · vs ${f.opponent || "TBC"}`} close={close} />
-    <div className="note" style={{ marginBottom: 10 }}>
-      {[fmtDate(f.dateISO), f.time, f.venue].filter(Boolean).join(" · ")}
-    </div>
-    <div className="wi-head" style={{ marginBottom: 6 }}>
-      <span className="label">{can ? "Pick the team" : "The team"}</span>
-      <span className="wi-count">{picked.length} picked{spare.length ? ` · ${spare.length} not in a team yet` : ""}</span>
-    </div>
-    {!can && isCoach && <div className="note" style={{ marginBottom: 8 }}>{f.side} is picked by its own coach. You can see it here.</div>}
-    {can && fromUsual && <div className="note" style={{ marginBottom: 8 }}>Started from the players whose usual team is {f.side}. Nothing is saved until you save.</div>}
+    <SheetHead title={`Teams · vs ${f.opponent || "TBC"}`} close={close} />
+    <div className="note" style={{ marginBottom: 10 }}>{fmtDate(f.dateISO)}{spare.length ? ` · ${spare.length} not in a team yet` : ""}</div>
+    {!all && any && <div className="note" style={{ marginBottom: 8 }}>You pick {games[can[0] ? 0 : 1].side}. {games[can[0] ? 1 : 0].side} is its own coach's, and is shown as they have it.</div>}
+    {any && fromUsual && <div className="note" style={{ marginBottom: 8 }}>Started from each player's usual team. Nothing is saved until you save.</div>}
     {players.length === 0 && <div className="note">No players in the squad yet. Add them under Squad first.</div>}
-    <div role="group" aria-label={`${f.side} players`}>
+    <div style={{ ...cols, paddingBottom: 8 }}>
+      {[0, 1].map((k) => (
+        <div key={k} style={{ gridColumn: k === 0 ? 1 : 3, gridRow: 1, textAlign: "center", minWidth: 0 }}>
+          <span className="sidetag">{games[k].side}</span>
+          <div className="wi-count" style={{ marginTop: 4 }} aria-label={`${games[k].side}: ${count(k)} picked`}>{count(k)}</div>
+          <div className="note" style={{ fontSize: 11 }}>{games[k].time || "Time TBC"}{fieldOf(games[k].venue) ? ` · ${fieldOf(games[k].venue)}` : ""}</div>
+        </div>
+      ))}
+      <div className="label" style={{ gridColumn: 2, gridRow: 1, textAlign: "center" }}>Player</div>
+    </div>
+    <div role="group" aria-label="Players and their teams">
       {players.map((p) => {
         const st = f.availability?.[p.id]?.status;
-        const on = sel.has(p.id);
-        const meta = [st === "in" ? "In" : st === "out" ? "Out" : "No reply", theirs.includes(p.id) ? `in ${twin.side}` : "", isSide(data, p.side) && p.side !== f.side && !theirs.includes(p.id) ? `usually ${p.side}` : ""].filter(Boolean).join(" · ");
+        const picked = sel[0].has(p.id) || sel[1].has(p.id);
+        const home = games.findIndex((g) => g.side === p.side);
+        const usual = home >= 0 && !sel[home].has(p.id) ? `usually ${p.side}` : "";
         return (
-          <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 0", borderTop: "1px solid var(--line)", opacity: st === "out" && !on ? 0.55 : 1 }}>
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 700, fontSize: 14.5 }}>{Number(p.number) > 0 ? `${p.number}. ` : ""}{p.name}</div>
-              <div className="note" style={{ color: st === "out" && on ? "var(--pitch)" : undefined }}>{meta}{st === "out" && on ? " · replied Out" : ""}</div>
+          <div key={p.id} className="st-row" style={{ ...cols, borderTop: "1px solid var(--line)", minHeight: 52, opacity: st === "out" && !picked ? 0.55 : 1 }}>
+            {dot(0, p)}
+            <div style={{ textAlign: "center", minWidth: 0, padding: "6px 0" }}>
+              <div style={{ fontWeight: 700, fontSize: 14.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{Number(p.number) > 0 ? `${p.number}. ` : ""}{p.name}</div>
+              <div className="note" style={{ color: st === "out" && picked ? "var(--pitch)" : undefined }}>{[st === "in" ? "In" : st === "out" ? (picked ? "Replied Out" : "Out") : "No reply", usual].filter(Boolean).join(" · ")}</div>
             </div>
-            {can
-              ? <Switch on={on} label={`${p.name} in ${f.side}`} onClick={() => toggle(p.id)} disabled={busy} />
-              : on && <span className="sidetag">{f.side}</span>}
+            {dot(1, p)}
           </div>
         );
       })}
     </div>
-    {can && (<>
+    {any && (<>
+      {all && (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 0", borderTop: "1px solid var(--line)" }}>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontWeight: 700, fontSize: 14.5 }}>A player can be in both teams</div>
+            <div className="note">Off: picking a team for a player takes them out of the other.</div>
+          </div>
+          <Switch on={both} label="A player can be in both teams" onClick={() => setBoth(!both)} disabled={busy} />
+        </div>
+      )}
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 0", borderTop: "1px solid var(--line)" }}>
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 700, fontSize: 14.5 }}>Show families</div>
-          <div className="note">Each family then sees their child's team, kick-off and field on this game.</div>
+          <div className="note">Each family then sees their child's team, kick-off and field on the game.</div>
         </div>
-        <Switch on={pub} label={`Show families the ${f.side} team`} onClick={() => setPub(!pub)} disabled={busy} />
+        <Switch on={pub} label="Show families the teams" onClick={() => setPub(!pub)} disabled={busy} />
       </div>
-      <button className="btn" disabled={busy} onClick={save}>{busy ? "Saving…" : `Save ${f.side}`}</button>
+      <button className="btn" disabled={busy} onClick={save}>{busy ? "Saving…" : all ? "Save teams" : `Save ${games[can[0] ? 0 : 1].side}`}</button>
     </>)}
-    <button className="softbtn" style={{ marginTop: 8 }} onClick={() => setModal({ type: "sideTeam", payload: { id: twin.id } })}>{`See ${twin.side}`}</button>
   </>);
 }
 

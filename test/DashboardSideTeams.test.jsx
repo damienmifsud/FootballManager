@@ -59,31 +59,62 @@ const teamRow = (side) => screen.getByRole("button", { name: new RegExp(`^${side
 const saved = () => JSON.parse(storage.set.mock.calls.at(-1)[1]);
 
 describe("picking a paired round's teams", () => {
-  it("a coach picks their own team from the usual players, saves it shown to families, and only reads the other team", async () => {
-    await load(makeData(), COACH, "Coach");
+  const on = (name, side) => sheet().getByRole("button", { name: `${name} in ${side}` }).getAttribute("aria-pressed") === "true";
+  const dot = (name, side) => sheet().getByRole("button", { name: `${name} in ${side}` });
+
+  it("a coach with a team of their own picks its column, starting from the usual players, and only reads the other team's", async () => {
+    const data = makeData();
+    data.fixtures[1] = { ...data.fixtures[1], sidePlayers: ["p3"] };
+    await load(data, COACH, "Coach");
     openSide("McKay");
     expect(teamRow("McKay").textContent).toContain("Not picked yet");
     fireEvent.click(teamRow("McKay"));
-    // Sam is usually McKay and is in; Alex replied Out; Milo has no usual team.
-    const on = (name) => sheet().getByRole("switch", { name: `${name} in McKay` }).getAttribute("aria-checked") === "true";
-    expect([on("Sam Smith"), on("Alex Jones"), on("Milo Park")]).toEqual([true, false, false]);
-    expect(sheet().getByText(/Started from the players whose usual team is McKay/)).toBeTruthy();
-    expect(sheet().getByText("1 picked · 1 not in a team yet")).toBeTruthy();
-    fireEvent.click(sheet().getByRole("switch", { name: "Milo Park in McKay" }));
-    fireEvent.click(sheet().getByRole("switch", { name: "Show families the McKay team" }));
+    // McKay on the left, McKain on the right, the players between.
+    expect([...document.querySelectorAll(".sheet .sidetag")].map((t) => t.textContent)).toEqual(["McKay", "McKain"]);
+    expect([...document.querySelectorAll(".sheet .st-row")].map((r) => [...r.querySelectorAll(".st-dot")].map((b) => b.getAttribute("aria-label")))[0]).toEqual(["Sam Smith in McKay", "Sam Smith in McKain"]);
+    // Sam is usually McKay and is in; Alex replied Out; Milo is McKain's already.
+    expect([on("Sam Smith", "McKay"), on("Alex Jones", "McKay"), on("Milo Park", "McKay")]).toEqual([true, false, false]);
+    expect(on("Milo Park", "McKain")).toBe(true);
+    expect(sheet().getByText("You pick McKay. McKain is its own coach's, and is shown as they have it.")).toBeTruthy();
+    expect(sheet().getByText("Started from each player's usual team. Nothing is saved until you save.")).toBeTruthy();
+    // The other team's column is not theirs to change; taking Milo too leaves him in McKain.
+    expect(dot("Milo Park", "McKain").disabled).toBe(true);
+    fireEvent.click(dot("Milo Park", "McKay"));
+    expect([on("Milo Park", "McKay"), on("Milo Park", "McKain")]).toEqual([true, true]);
+    expect(sheet().queryByRole("switch", { name: "A player can be in both teams" })).toBeNull();
+    fireEvent.click(sheet().getByRole("switch", { name: "Show families the teams" }));
     fireEvent.click(sheet().getByRole("button", { name: "Save McKay" }));
     await waitFor(() => expect(teamSaves).toEqual([{ fixtureId: "a", playerIds: ["p1", "p3"], published: true }]));
     await waitFor(() => expect(teamRow("McKay").textContent).toContain("2 players · shown to families"));
     // Nothing of it goes through the whole-document save.
     expect(storage.set).not.toHaveBeenCalled();
+    // Then the plain list of their own team, and only theirs.
+    const list = screen.getByRole("group", { name: "McKay team" });
+    expect(list.querySelector(".label").textContent).toBe("Your team · McKay · 2");
+    expect([...list.querySelectorAll(".st-name")].map((r) => r.textContent)).toEqual(["7. Sam Smith", "9. Milo Parkno reply"]);
+    expect(screen.queryByRole("group", { name: "McKain team" })).toBeNull();
+  });
 
-    // McKain is its own coach's: the same list to read, and nothing to switch or save.
-    expect(teamRow("McKain").getAttribute("aria-label")).toMatch(/See the team$/);
+  it("a coach with no team of their own picks both: a tap moves a player across, unless both teams is on", async () => {
+    const data = makeData();
+    data.team.staff = [];
+    await load(data, COACH, "Coach");
+    openSide("McKay");
     fireEvent.click(teamRow("McKain"));
-    expect(sheet().getByText("McKain is picked by its own coach. You can see it here.")).toBeTruthy();
-    expect(sheet().queryByRole("switch")).toBeNull();
-    expect(sheet().queryByRole("button", { name: "Save McKain" })).toBeNull();
-    expect(sheet().getByText(/In · in McKay/)).toBeTruthy();
+    // Each column opens on its usual players who have not replied Out.
+    expect([on("Sam Smith", "McKay"), on("Sam Smith", "McKain"), on("Alex Jones", "McKain")]).toEqual([true, false, false]);
+    fireEvent.click(dot("Sam Smith", "McKain"));
+    expect([on("Sam Smith", "McKay"), on("Sam Smith", "McKain")]).toEqual([false, true]);
+    fireEvent.click(dot("Milo Park", "McKay"));
+    fireEvent.click(sheet().getByRole("switch", { name: "A player can be in both teams" }));
+    fireEvent.click(dot("Milo Park", "McKain"));
+    expect([on("Milo Park", "McKay"), on("Milo Park", "McKain")]).toEqual([true, true]);
+    fireEvent.click(sheet().getByRole("button", { name: "Save teams" }));
+    await waitFor(() => expect(teamSaves).toEqual([
+      { fixtureId: "a", playerIds: ["p3"], published: false },
+      { fixtureId: "b", playerIds: ["p1", "p3"], published: false }
+    ]));
+    await waitFor(() => expect(teamRow("McKain").textContent).toContain("2 players · not shown to families yet"));
   });
 
   it("a family sees their child's team, kick-off and field once it is shown", async () => {
