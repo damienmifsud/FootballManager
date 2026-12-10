@@ -5,6 +5,7 @@ import { OPPOSITION } from "@/lib/lineup";
 import { sanitizePlanShapes } from "@/lib/planner";
 import { THEIR_TRAITS } from "@/lib/shapes";
 import { sanitizeMatchLog, scoreOf } from "@/lib/liveGame";
+import { canCoachGame } from "@/lib/dashboardData";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +72,10 @@ export async function POST(req) {
     if (!data) return { reply: NextResponse.json({ error: "no data" }, { status: 404 }) };
     if (!(data.fixtures || []).some((f) => f.id === fixtureId)) {
       return { reply: NextResponse.json({ error: "no such fixture" }, { status: 404 }) };
+    }
+    // A paired round's game is planned by its own team's coach (lib/dashboardData).
+    if (!canCoachGame(data, data.fixtures.find((f) => f.id === fixtureId), v.email)) {
+      return { reply: NextResponse.json({ error: "That is the other team's game. Its own coach plans it." }, { status: 403 }) };
     }
     if (gk && !(data.players || []).some((p) => p.id === gk)) {
       return { reply: NextResponse.json({ error: "no such player" }, { status: 400 }) };

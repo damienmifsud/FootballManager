@@ -1242,6 +1242,32 @@ describe("TeamWizard — two Squadi teams on one squad", () => {
     unfold("More options for the main league");
     expect(screen.getByRole("button", { name: "Add a second team" })).toBeTruthy();
   });
+  it("two teams can be named before either has a draw, and open again as two labelled rows", async () => {
+    teams = [{ ...U8, slug: "u9-academy", name: "U9 Academy", squadi: null }, U8];
+    renderWizard();
+    await screen.findByText("U9 Academy");
+    editTeam("U9 Academy");
+    goTo("Fixtures");
+    unfold("More options for the main league");
+    fireEvent.click(screen.getByRole("button", { name: "Add a second team" }));
+    // A name for each, or the second team removed.
+    fill("Squadi team label", "McKay");
+    saveChanges();
+    expect(await screen.findByText("Give each team a label, like McKay and McKain, or remove the second team.")).toBeTruthy();
+    fill("Second Squadi team label", "McKain");
+    saveChanges();
+    await sent();
+    expect(calls[0].method).toBe("PATCH");
+    expect(calls[0].body.sides).toEqual(["McKay", "McKain"]);
+    expect("squadi" in calls[0].body).toBe(false);
+    cleanup();
+    teams = [{ ...U8, slug: "u9-academy", name: "U9 Academy", squadi: null, sides: ["McKay", "McKain"] }, U8];
+    await open();
+    editTeam("U9 Academy");
+    goTo("Fixtures");
+    expect(screen.getByLabelText("Squadi team label").value).toBe("McKay");
+    expect(screen.getByLabelText("Second Squadi team label").value).toBe("McKain");
+  });
 });
 
 // The main league's rows sit in the Fixtures step with the team's other

@@ -69,6 +69,13 @@ function sanitizeTeam(input, existing = {}) {
     else if (feeds.length === 1) t.squadi = feeds[0];
     else delete t.squadi;
   }
+  // The two teams' names for a squad that plays as two before either has a
+  // draw to link (sidesError has checked them). With two feeds the feeds'
+  // labels are the names, and these are not read. Sent empty: removed.
+  if (input.sides != null) {
+    const names = sideNames(input.sides);
+    if (names) t.sides = names; else delete t.sides;
+  }
   // The season's own name ("FQ Season"); sent empty, the season is just "Season" again.
   if (input.seasonName != null) {
     const name = sanitizeSeasonName(input.seasonName);
@@ -161,8 +168,33 @@ function squadiError(input) {
 // Switches sent (an object of them) over a team's as they are; anything else
 // sent is left for the sanitiser to make the defaults of, as it always was.
 const overSwitches = (current, sent) => (sent && typeof sent === "object" && !Array.isArray(sent) ? { ...current, ...sent } : sent);
-// The document's team.sides: the two labels in wizard order, or none.
-const sidesOf = (team) => { const f = squadiFeeds(team); return f.length === 2 ? f.map((x) => x.label) : null; };
+// Two names given without feeds: [a, b] trimmed, or null when there are not two.
+const sideNames = (input) => {
+  const names = (Array.isArray(input) ? input : []).map((x) => (typeof x === "string" ? x.trim() : "")).filter(Boolean);
+  return names.length === 2 ? names : null;
+};
+function sidesError(input) {
+  if (input == null || (Array.isArray(input) && input.length === 0)) return null;
+  const names = sideNames(input);
+  if (!names || !Array.isArray(input) || input.length !== 2) return "a squad that plays as two teams needs a name for each, like McKay and McKain";
+  if (names.some((n) => n.length > SIDE_LABEL_MAX)) return `a team's name can be at most ${SIDE_LABEL_MAX} characters`;
+  if (names[0].toLowerCase() === names[1].toLowerCase()) return "the two teams' names must be different";
+  return null;
+}
+// The document's team.sides: the two feeds' labels in wizard order, else the
+// two names given without feeds, or none.
+const sidesOf = (team) => { const f = squadiFeeds(team); return f.length === 2 ? f.map((x) => x.label) : sideNames(team?.sides); };
+// A side renamed (same place in the pair, new name): everything that carries
+// the old name takes the new one, so hand-entered games, coaches' own teams
+// and players' usual teams stay with their side.
+function renameSides(doc, teamDoc, was, now) {
+  const map = new Map();
+  if (Array.isArray(was) && Array.isArray(now)) was.forEach((name, i) => { if (name && now[i] && name !== now[i] && !now.includes(name)) map.set(name, now[i]); });
+  if (!map.size) return doc;
+  const re = (list) => (Array.isArray(list) ? list.map((x) => (x && map.has(x.side) ? { ...x, side: map.get(x.side) } : x)) : list);
+  if (Array.isArray(teamDoc.staff)) teamDoc.staff = re(teamDoc.staff);
+  return { ...doc, ...(Array.isArray(doc.fixtures) ? { fixtures: re(doc.fixtures) } : {}), ...(Array.isArray(doc.players) ? { players: re(doc.players) } : {}) };
+}
 
 // Uniqueness across BOTH sources (`teams`, the registry as just read): the
 // calendar key is the feed credential, so a collision would cross team lines.
@@ -234,6 +266,7 @@ export async function GET(req) {
       // then the one its document has (its coach's) is the one shown.
       ageGroup: t.ageGroup || doc?.team?.ageGroup || "", coachEmails: t.coachEmails || [],
       squadi: feeds.length === 2 ? feeds : (feeds[0] || null),
+      sides: feeds.length === 2 ? [] : (sideNames(t.sides) || []),
       seasonName: sanitizeSeasonName(t.seasonName),
       competitions: Array.isArray(t.competitions) ? t.competitions : [],
       source: t.stored ? "stored" : (t.legacy ? "legacy" : "env"),
@@ -283,7 +316,7 @@ export async function POST(req) {
   // The ID comes from the name unless the super admin chose one, so a name
   // that makes none is said as a name.
   if (!SLUG_RE.test(asked)) return refuse(explicit ? "bad slug (lowercase letters, numbers, dashes)" : "Give the team a name with at least two letters or numbers (A to Z, 0 to 9) in it.", 400, "team");
-  const squadiBad = body?.squadi != null ? squadiError(body.squadi) : null;
+  const squadiBad = (body?.squadi != null ? squadiError(body.squadi) : null) || sidesError(body?.sides);
   if (squadiBad) return refuse(squadiBad, 400, "fixtures");
   // A competition's Dribl link must be a Dribl fixtures request, and a
   // competition has one source: said plainly rather than dropped.
@@ -416,7 +449,7 @@ export async function PATCH(req) {
     if (body.calendarKey != null && clash(teams, "calendarKey", String(body.calendarKey).trim(), slug)) {
       return { reply: refuse("calendar key already in use", 409, "extras") };
     }
-    const squadiBad = body.squadi != null ? squadiError(body.squadi) : null;
+    const squadiBad = (body.squadi != null ? squadiError(body.squadi) : null) || sidesError(body.sides);
     if (squadiBad) return { reply: refuse(squadiBad, 400, "fixtures") };
     const compsBad = competitionsError(body.competitions);
     if (compsBad) return { reply: refuse(compsBad, 400, "fixtures") };
@@ -444,7 +477,7 @@ export async function PATCH(req) {
   let docUpdated = false;
   if (body.division != null || body.whatsapp != null || body.features != null || body.suggestCoaches != null || body.parentsSee != null || body.strip != null || body.club != null || body.kitChanges != null ||
       body.name != null || body.ageGroup != null || body.logo != null || body.logoFill != null || body.logoSite != null || body.staff != null || body.season !== undefined ||
-      body.squadi != null) {
+      body.squadi != null || body.sides != null) {
     // Made over the document as stored when written (lib/store.js updateData).
     ({ docUpdated } = await updateData(slug, (doc) => {
       if (!doc) return { docUpdated: false };
@@ -519,13 +552,19 @@ export async function PATCH(req) {
           return kept ? { ...s, email: kept } : s;
         });
         teamDoc.staff = sanitizeStaff(incoming).map((s, k) => ({
-          ...s, photo: was(k)?.photo || ""
+          ...s, photo: was(k)?.photo || "",
+          // A coach's own team (Team settings' Team staff) stays with their row.
+          ...(was(k)?.side ? { side: was(k).side } : {})
         }));
       }
       // Two feeds: the labels in wizard order, which the dashboard orders the
       // two games by. Back to one feed (or none): removed.
-      if (body.squadi != null) { const sides = sidesOf(next); if (sides) teamDoc.sides = sides; else delete teamDoc.sides; }
-      return { write: { ...doc, team: teamDoc }, docUpdated: true };
+      let out = doc;
+      if (body.squadi != null || body.sides != null) {
+        const sides = sidesOf(next);
+        if (sides) { out = renameSides(doc, teamDoc, doc.team?.sides, sides); teamDoc.sides = sides; } else delete teamDoc.sides;
+      }
+      return { write: { ...out, team: teamDoc }, docUpdated: true };
     }));
   }
 
