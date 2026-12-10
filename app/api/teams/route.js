@@ -402,7 +402,7 @@ export async function POST(req) {
   // Suggest is the super admin's to switch on: a club admin's new team starts without it.
   const features = gate.clubAdmin ? { ...sanitizeFeatures(body.features), suggest: false } : sanitizeFeatures(body.features);
   // The logo and kit colours are the club's (lib/clubLook.js): a new team in a
-  // club that already has teams starts with theirs, where none was chosen.
+  // club that already has teams takes theirs, whatever was sent.
   const clubs = sanitizeClub(body.club) ? await clubLookOf(sanitizeClub(body.club), slug) : null;
   // Made over the team's document as stored when written (lib/store.js
   // updateData): one brought back keeps a reply that lands meanwhile.
@@ -435,9 +435,9 @@ export async function POST(req) {
           division: String(body.division || "").trim().slice(0, 80),
           whatsapp: String(body.whatsapp || "").trim().slice(0, 200),
           season: sanitizeSeason(body.season),
-          logo: sanitizeLogo(body.logo) || clubs?.logo || "",
-          ...(sanitizeLogo(body.logo) ? { logoFill: cleanFill(body.logoFill), logoSite: siteUrl(body.logoSite)?.href || "" }
-            : clubs?.logo ? { logoFill: clubs.logoFill, logoSite: clubs.logoSite } : {}),
+          logo: clubs ? clubs.logo : sanitizeLogo(body.logo),
+          ...(clubs ? (clubs.logo ? { logoFill: clubs.logoFill, logoSite: clubs.logoSite } : {})
+            : sanitizeLogo(body.logo) ? { logoFill: cleanFill(body.logoFill), logoSite: siteUrl(body.logoSite)?.href || "" } : {}),
           staff: sanitizeStaff(body.staff),
           matchFormat: defaultFormatForAgeGroup(team.ageGroup),
           features,
@@ -445,7 +445,7 @@ export async function POST(req) {
           parentsSee: sanitizeParentsSee(body.parentsSee),
           ...(sanitizeStrip(body.strip) ? { strip: sanitizeStrip(body.strip) } : {}),
           // The colours of its two kits, when any were chosen.
-          ...(Object.keys(sanitizeKit(body.kit)).length ? { kit: sanitizeKit(body.kit) } : clubs && Object.keys(clubs.kit).length ? { kit: clubs.kit } : {}),
+          ...(Object.keys(sanitizeKit(clubs ? clubs.kit : body.kit)).length ? { kit: sanitizeKit(clubs ? clubs.kit : body.kit) } : {}),
           ...(sidesOf(team) ? { sides: sidesOf(team) } : {})
         },
         players, fixtures: [], sessions

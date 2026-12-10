@@ -65,6 +65,7 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 // only for a new team: an existing team's players and training are its
 // coach's, in the team itself.
 const STEPS = [
+  { key: "club", title: "Club", optional: true, create: true },
   { key: "team", title: "Team" },
   { key: "coaches", title: "Coaches" },
   { key: "fixtures", title: "Fixtures", optional: true },
@@ -75,6 +76,20 @@ const STEPS = [
 ];
 // The features a team switches on and off itself. Suggest is apart: it is the
 // super admin's, under Site admin.
+// The form runs top down, a page for each level: the club, the team, where
+// its fixtures come from, its players. A page shows its steps one under the
+// other. A club already in place has no page: only what is under it is asked.
+const PAGES = [
+  { key: "club", title: "Club", steps: ["club"] },
+  { key: "team", title: "Team", steps: ["team", "coaches", "extras"] },
+  { key: "fixtures", title: "Fixtures", steps: ["fixtures"] },
+  { key: "players", title: "Players", steps: ["players", "training"] },
+  { key: "check", title: "Check and create", steps: ["check"] }
+];
+export const CLUB_SETS_COLOURS = "The club sets the kit colours and the logo for all its teams, in Club logo and kit.";
+// A club as two teams' club fields are compared: its directory key, or its name as typed.
+const clubIdOf = (v) => (clubEntry(String(v || "").trim())?.key || String(v || "").trim()).toLowerCase();
+const pageOf = (key) => PAGES.find((pg) => pg.steps.includes(key)) || PAGES[1];
 const TEAM_FEATURES = Object.keys(DEFAULT_FEATURES).filter((k) => k !== "suggest");
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const WEEKDAYS = [["1", "Mon"], ["2", "Tue"], ["3", "Wed"], ["4", "Thu"], ["5", "Fri"], ["6", "Sat"], ["0", "Sun"]];
@@ -670,7 +685,7 @@ function Step({ n, id, title, optional, lead, active, children }) {
   return (
     <section className="adm-step" hidden={!active} aria-labelledby={id}>
       <div className="adm-step-h">
-        <span className="adm-step-n" aria-hidden="true">{n}</span>
+        {n ? <span className="adm-step-n" aria-hidden="true">{n}</span> : null}
         <h4 className="adm-step-t" id={id} tabIndex={-1}>{title}</h4>
         {optional && <span className="adm-pill">Optional</span>}
       </div>
@@ -802,16 +817,16 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
   // `stored`: the form as the team is stored, where the form shows something
   // another way (a team saved as U12+ shows U12): an edit sends what differs
   // from it, so saving the form saves it as shown.
-  const showForm = (f, stored = f) => {
+  const showForm = (f, stored = f, first = "team") => {
     asOpened.current = formShape(f); opened.current = stored; setOpens((n) => n + 1); setForm(f);
-    setStepKey(only && onlySteps?.length ? onlySteps[0] : "team"); setCreated(null); if (!only) setSaved(""); fail("");
+    setStepKey(only && onlySteps?.length ? onlySteps[0] : first); setCreated(null); if (!only) setSaved(""); fail("");
   };
   const openCreate = () => {
     setEditSlug(null); foundLogo.current = "none";
     showForm({
       ...BLANK, club: ownClub ? clubName(ownClub) || ownClub : "", squadi: [squadiRow()], season: newSeason(), features: { ...DEFAULT_FEATURES }, suggestCoaches: [], parentsSee: { ...DEFAULT_PARENTS_SEE },
       training: [], competitions: [], staff: BLANK.staff.map((s) => ({ ...s }))
-    });
+    }, undefined, ownClub ? "team" : "club");
   };
   // A team whose settings couldn't be read when the list loaded (readFailed)
   // isn't opened: its form would show every one of them empty, and saving it
@@ -1036,8 +1051,11 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
   };
 
   // The steps this form has: an edit has no players, training or check.
-  const steps = STEPS.filter((s) => !(editSlug && s.create)).filter((s) => !only || !onlySteps || onlySteps.includes(s.key));
-  const stepAt = Math.max(0, steps.findIndex((s) => s.key === stepKey));
+  // A club admin's own club is in place already, so theirs has no Club page.
+  const steps = STEPS.filter((s) => !(editSlug && s.create)).filter((s) => !only || !onlySteps || onlySteps.includes(s.key)).filter((s) => s.key !== "club" || !ownClub);
+  const pages = PAGES.map((pg) => ({ ...pg, steps: pg.steps.filter((k) => steps.some((st) => st.key === k)) })).filter((pg) => pg.steps.length);
+  const pageKey = pageOf(stepKey).key;
+  const stepAt = Math.max(0, pages.findIndex((pg) => pg.key === pageKey));
   const go = (key) => { moved.current = true; setStepKey(key); };
   // Moving to a step takes the focus to its title, and the form's top into view.
   useEffect(() => {
@@ -1207,7 +1225,9 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
     const at = steps.findIndex((s) => s.key === key);
     // A step this form leaves out (one team's form on its own) is never shown.
     const s = steps[at] || STEPS.find((x) => x.key === key);
-    return { n: at + 1, id: stepId(key), title: s.title, optional: s.optional, active: stepKey === key };
+    // Numbered by its page, on the page's first step; shown with the rest of its page.
+    const pg = pages.findIndex((x) => x.steps.includes(key));
+    return { n: pg >= 0 && pages[pg].steps[0] === key ? pg + 1 : 0, id: stepId(key), title: s.title, optional: s.optional, active: at >= 0 && pageOf(key).key === pageKey };
   };
   const has = (key) => steps.some((s) => s.key === key);
   // The two kits in the colours the form has for them, and the team step's
@@ -1233,6 +1253,57 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
   const coachesWithEmail = form ? suggestCandidates(form) : [];
   // The training days the server keeps.
   const trainingKept = form ? form.training.slice(0, TRAINING_MAX).filter((t) => TIME_RE.test(t.time)) : [];
+
+  // The club's own part of the form: which club, and its logo and kit colours.
+  // On the Club page of a new team; in an edit (which has no Club page) the
+  // club is asked with the team and the rest sits with its other options. A
+  // club that already has a team on the site has its logo and colours, set
+  // for all its teams in Club logo and kit, so a new team is not asked them.
+  const clubInPlace = !!form && !editSlug && !!clubIdOf(form.club) && (teams || []).some((t) => t.slug !== editSlug && clubIdOf(t.club) === clubIdOf(form.club));
+  const clubAsk = !form ? null : (<>
+            <label className="adm-fl" htmlFor={`${uid}-clubname`}>Club</label>
+            {ownClub
+              ? <input id={`${uid}-clubname`} className="adm-inp" value={form.club} readOnly aria-describedby={`${uid}-clubown`} />
+              : <ClubField id={`${uid}-clubname`} value={form.club} onChange={(text) => answer({ club: text })} autoFocus={!editSlug} />}
+            {ownClub && <div className="adm-note" id={`${uid}-clubown`}>The club you run. Every team you set up is in it.</div>}
+            {ownClub ? null : !club ? <div className="adm-note">{editSlug ? "Optional. " : ""}Pick the club from the list as you type. A club that isn't listed can be typed in full.</div>
+              : crest ? (
+                <div className="adm-clubline">
+                  <img className="adm-clubcrest" src={crest} alt="" />
+                  <span className="adm-note" style={{ marginTop: 0 }}><b>{clubName(club)}</b>. {ownLogo && form.logoState !== "changed"
+                    ? "This team has a logo of its own, which it keeps. Without one it would show the club's logo."
+                    : ownLogo ? "The team shows the club's logo unless it has one of its own (Extras)."
+                    : "The team shows the club's logo."}</span>
+                </div>
+              ) : <div className="adm-note">{ownLogo
+                ? `There is no logo for ${clubName(club)} built in. The team shows its own.`
+                : `There is no logo for ${clubName(club)} built in, so the team shows its initials until a logo is added under Extras.`}</div>}
+  </>);
+  const kitColours = !form ? null : (<>
+              {kits.map((k) => {
+                const side = k.side.toLowerCase();
+                return (
+                  <div key={k.strip} className="adm-kitrow">
+                    <div className="adm-fl">{k.side} kit: {k.colour}</div>
+                    <KitSwatches label={`${k.side} kit colour`} hex={k.hex}
+                      onPick={(key) => setForm((f) => ({ ...f, kit: { ...f.kit, [side]: key }, kitFrom: "hand" }))} />
+                  </div>
+                );
+              })}
+              {form.kitFrom === "register" && <div className="adm-note">From Football Queensland's kit register. Change either if it's wrong.</div>}
+              {kits[0].hex === kits[1].hex && <div className="adm-note warn-text">The home and away kits are the same colour. A different away colour helps when the other team wears this one.</div>}
+  </>);
+  const logoPick = !form ? null : (!logoFromClub && (
+              <Sub title="Team logo">
+                {form.logoState === "loading"
+                  ? <div className="adm-note" role="status">Loading the team's logo…</div>
+                  : <>
+                    {form.logoState === "unknown" && <div className="adm-note">This team has a logo of its own that couldn't be shown here. Upload or pick one to replace it.</div>}
+                    <LogoPicker ui="admin" name={form.name} value={{ logo: form.logo, fill: form.logoFill, site: form.logoSite }} onChange={onLogo} onBusy={setLogoBusy} disabled={busy} fallback={clubCrestOrOurs({ club })} />
+                    <div className="adm-note">Shown in the team's header and beside its name on every game. With none of its own, the team shows {club && !crest ? "its initials" : "the club's crest"}. The coach can change it in Team settings, under Club logo.</div>
+                  </>}
+              </Sub>
+            ));
 
   return (
     <section className="adm-card" aria-labelledby="adm-teams">
@@ -1345,12 +1416,12 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
           {!only && <h3 className="adm-wizard-title">{editSlug ? `Edit ${editing?.name || editSlug}` : "New team"}</h3>}
           <fieldset className="adm-fieldset" disabled={saving} aria-busy={saving}>
 
-          <nav className="adm-stepnav" hidden={steps.length < 2} aria-label={editSlug ? "Parts of the team's setup" : "Steps of the team's setup"}>
-            <div className="adm-progress" aria-hidden="true">{editSlug ? "Go to" : `Step ${stepAt + 1} of ${steps.length}`}</div>
+          <nav className="adm-stepnav" hidden={pages.length < 2} aria-label={editSlug ? "Parts of the team's setup" : "Steps of the team's setup"}>
+            <div className="adm-progress" aria-hidden="true">{editSlug ? "Go to" : `Step ${stepAt + 1} of ${pages.length}`}</div>
             <ol className="adm-steps">
-              {steps.map((s, i) => (
+              {pages.map((s, i) => (
                 <li key={s.key}>
-                  <button type="button" aria-label={`${i + 1}. ${s.title}`} aria-current={s.key === stepKey ? "step" : undefined} onClick={() => go(s.key)}>
+                  <button type="button" aria-label={`${i + 1}. ${s.title}`} aria-current={s.key === pageKey ? "step" : undefined} onClick={() => go(s.steps[0])}>
                     <span className="n" aria-hidden="true">{i + 1}</span><span className="t">{s.title}</span>
                   </button>
                 </li>
@@ -1358,26 +1429,21 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
             </ol>
           </nav>
 
-          <Step {...stepProps("team")} lead={editSlug ? null : "Only the name is needed to start. Everything else can be added now or later."}>
-            <label className="adm-fl" htmlFor={`${uid}-club`}>Club</label>
-            {ownClub
-              ? <input id={`${uid}-club`} className="adm-inp" value={form.club} readOnly aria-describedby={`${uid}-clubown`} />
-              : <ClubField id={`${uid}-club`} value={form.club} onChange={(text) => answer({ club: text })} autoFocus={!editSlug} />}
-            {ownClub && <div className="adm-note" id={`${uid}-clubown`}>The club you run. Every team you set up is in it.</div>}
-            {ownClub ? null : !club ? <div className="adm-note">{editSlug ? "Optional. " : ""}Pick the club from the list as you type. A club that isn't listed can be typed in full.</div>
-              : crest ? (
-                <div className="adm-clubline">
-                  <img className="adm-clubcrest" src={crest} alt="" />
-                  <span className="adm-note" style={{ marginTop: 0 }}><b>{clubName(club)}</b>. {ownLogo && form.logoState !== "changed"
-                    ? "This team has a logo of its own, which it keeps. Without one it would show the club's logo."
-                    : ownLogo ? "The team shows the club's logo unless it has one of its own (Extras)."
-                    : "The team shows the club's logo."}</span>
-                </div>
-              ) : <div className="adm-note">{ownLogo
-                ? `There is no logo for ${clubName(club)} built in. The team shows its own.`
-                : `There is no logo for ${clubName(club)} built in, so the team shows its initials until a logo is added under Extras.`}</div>}
+          {has("club") && (
+            <Step {...stepProps("club")} lead="Start with the club. One that is already on the site has its logo and kit, so only the team is left to set up.">
+              {clubAsk}
+              {clubInPlace
+                ? <div className="adm-msg ok" role="status" style={{ marginTop: 12 }}>{clubName(club) || form.club.trim()} is already set up, with its logo and kit colours. Go on to the team.</div>
+                : <>
+                  <Sub title="Kit colours">{kitColours}</Sub>
+                  {logoPick}
+                </>}
+            </Step>
+          )}
 
-            <div className="adm-fl adm-gap">Age group</div>
+          <Step {...stepProps("team")} lead={editSlug ? null : "Only the name is needed to start. Everything else can be added now or later."}>
+            {!has("club") && clubAsk}
+            <div className={"adm-fl" + (has("club") ? "" : " adm-gap")}>Age group</div>
             <div className="adm-chips" role="group" aria-label="Age group">
               {ageChips(editSlug ? ageForEdit(teams?.find((t) => t.slug === editSlug)?.ageGroup) : "").map((a) => (
                 <button key={a} type="button" aria-pressed={form.ageGroup === a} className={"adm-chip" + (form.ageGroup === a ? " on" : "")}
@@ -1754,18 +1820,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
 
           <Step {...stepProps("extras")} lead="Each of these starts with a sensible default. Change anything now, or leave it for later.">
             <Sub title="Playing kit">
-              {kits.map((k) => {
-                const side = k.side.toLowerCase();
-                return (
-                  <div key={k.strip} className="adm-kitrow">
-                    <div className="adm-fl">{k.side} kit: {k.colour}</div>
-                    <KitSwatches label={`${k.side} kit colour`} hex={k.hex}
-                      onPick={(key) => setForm((f) => ({ ...f, kit: { ...f.kit, [side]: key }, kitFrom: "hand" }))} />
-                  </div>
-                );
-              })}
-              {form.kitFrom === "register" && <div className="adm-note">From Football Queensland's kit register. Change either if it's wrong.</div>}
-              {kits[0].hex === kits[1].hex && <div className="adm-note warn-text">The home and away kits are the same colour. A different away colour helps when the other team wears this one.</div>}
+              {!has("club") && (clubInPlace ? <div className="adm-note" style={{ marginTop: 0 }}>{CLUB_SETS_COLOURS}</div> : kitColours)}
               <div className="adm-fl adm-gap">The team usually wears</div>
               <div className="adm-chips" role="group" aria-label="Playing kit">
                 {kits.map((k) => (
@@ -1801,18 +1856,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
               })}
               <div className="adm-note">What families see of match day{form.features.unityTrophy ? " and the Unity Cup" : ""}. The coach can change these any time in Team settings.</div>
             </Sub>
-            {/* With the club's crest built in and no logo of the team's own, there is nothing to choose: the team shows the crest. */}
-            {!logoFromClub && (
-              <Sub title="Team logo">
-                {form.logoState === "loading"
-                  ? <div className="adm-note" role="status">Loading the team's logo…</div>
-                  : <>
-                    {form.logoState === "unknown" && <div className="adm-note">This team has a logo of its own that couldn't be shown here. Upload or pick one to replace it.</div>}
-                    <LogoPicker ui="admin" name={form.name} value={{ logo: form.logo, fill: form.logoFill, site: form.logoSite }} onChange={onLogo} onBusy={setLogoBusy} disabled={busy} fallback={clubCrestOrOurs({ club })} />
-                    <div className="adm-note">Shown in the team's header and beside its name on every game. With none of its own, the team shows {club && !crest ? "its initials" : "the club's crest"}. The coach can change it in Team settings, under Club logo.</div>
-                  </>}
-              </Sub>
-            )}
+            {!has("club") && !clubInPlace && logoPick}
             <Sub title="On the team's home screen">
               <div className="adm-line" style={{ marginTop: 0 }}>
                 <input className="adm-inp" style={{ flex: "1 1 180px" }} aria-label="WhatsApp group link" placeholder="WhatsApp group link" value={form.whatsapp}
@@ -1904,21 +1948,21 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
           )}
 
           {formErr && <div className="adm-msg err" role="alert" style={{ marginTop: 20 }}>{formErr}</div>}
-          {formErr && errStep && errStep !== stepKey && has(errStep) && (
+          {formErr && errStep && pageOf(errStep).key !== pageKey && has(errStep) && (
             <button type="button" className="adm-link" style={{ marginTop: 6 }} onClick={() => go(errStep)}>Go to {STEPS.find((s) => s.key === errStep).title}</button>
           )}
           {saving && slowSave && <div className="adm-note" role="status" style={{ marginTop: 20 }}>{STILL_SAVING}</div>}
-          {!editSlug && stepKey === "team" && !form.name.trim() && <div className="adm-note" style={{ marginTop: 16 }}>Give the team a name to go on.</div>}
+          {!editSlug && pageKey === "team" && !form.name.trim() && <div className="adm-note" style={{ marginTop: 16 }}>Give the team a name to go on.</div>}
           <div className="adm-actions">
             {editSlug ? (<>
               <button disabled={busy} className="adm-btn" onClick={submit}>{saving ? "Saving…" : "Save changes"}</button>
               <button type="button" disabled={saving} className="adm-btn soft" onClick={() => { if (mayLeaveForm(only ? "start again from what is saved" : "close the form")) closeForm(); }}>{only ? "Undo changes" : "Cancel"}</button>
             </>) : (<>
               {stepAt > 0
-                ? <button type="button" className="adm-btn soft" onClick={() => go(steps[stepAt - 1].key)}><ChevronLeft size={16} aria-hidden="true" />Back</button>
+                ? <button type="button" className="adm-btn soft" onClick={() => go(pages[stepAt - 1].steps[0])}><ChevronLeft size={16} aria-hidden="true" />Back</button>
                 : <button type="button" disabled={saving} className="adm-btn soft" onClick={() => { if (mayLeaveForm("close the form")) closeForm(); }}>Cancel</button>}
-              {stepKey !== "check"
-                ? <button type="button" className="adm-btn" disabled={stepKey === "team" && (!form.name.trim() || !nameOk)} onClick={() => go(steps[stepAt + 1].key)}>Next<ChevronRight size={16} aria-hidden="true" /></button>
+              {pageKey !== "check"
+                ? <button type="button" className="adm-btn" disabled={pageKey === "team" && (!form.name.trim() || !nameOk)} onClick={() => go(pages[stepAt + 1].steps[0])}>Next<ChevronRight size={16} aria-hidden="true" /></button>
                 : <button disabled={busy} className="adm-btn" onClick={submit}>{saving ? "Saving…" : "Create team"}</button>}
             </>)}
           </div>

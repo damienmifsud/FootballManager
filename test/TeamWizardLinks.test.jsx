@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { pageFor } from "./helpers/wizardPages";
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
 import TeamWizard, {
@@ -139,7 +140,7 @@ const step = () => within(shownStep("Fixtures"));
 const shown = (el) => { if (el?.closest("[hidden]")) throw new Error(`"${el.getAttribute("aria-label")}" is not showing.`); return el; };
 const field = (label) => shown(step().getByLabelText(label));
 // Moving between steps as the admin does, by the step list ("3. Fixtures").
-const goTo = (title) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^\\d+\\. ${title}$`) }));
+const goTo = (title) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^\\d+\\. ${pageFor(title)}$`) }));
 // Opening a fold of the Fixtures step by its button, unless it is open already.
 const openFold = (name) => {
   const b = [...shownStep("Fixtures").querySelectorAll("button[aria-expanded]")].find((el) => el.getAttribute("aria-label") === name);

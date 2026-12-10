@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { pageFor } from "./helpers/wizardPages";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, act } from "@testing-library/react";
 import TeamWizard from "@/components/TeamWizard";
@@ -81,7 +82,7 @@ const button = (name) => screen.getByRole("button", { name });
 const off = (el) => el.matches(":disabled"); // disabled itself, or by the locked form around it
 const nameBox = () => screen.getByLabelText("Team name");
 // Moving between steps as a person does, by the step list ("4. Extras").
-const goTo = (title) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^\\d+\\. ${title}$`) }));
+const goTo = (title) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^\\d+\\. ${pageFor(title)}$`) }));
 // Whether a step is the one showing (the others are there, but hidden).
 const showing = (title) => {
   const s = [...document.querySelectorAll("section.adm-step")].find((el) => el.querySelector("h4")?.textContent === title);
@@ -116,7 +117,7 @@ describe("TeamWizard — the form while its save is out", () => {
     expect(screen.queryByLabelText("Team code")).toBeNull();
     expect("password" in gates[0].body).toBe(false);
     // The step list waits too.
-    for (const s of ["1. Team", "2. Coaches", "3. Fixtures", "4. Extras"]) expect(off(button(s))).toBe(true);
+    for (const s of ["1. Team", "2. Fixtures"]) expect(off(button(s))).toBe(true);
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -257,7 +258,7 @@ describe("TeamWizard — a draw's link still being read", () => {
     fireEvent.click(goBack);
     expect(showing("Fixtures")).toBe(true);
     expect(showing("Team")).toBe(false);
-    expect(button("3. Fixtures").getAttribute("aria-current")).toBe("step");
+    expect(button("2. Fixtures").getAttribute("aria-current")).toBe("step");
     expect(button("1. Team").getAttribute("aria-current")).toBeNull();
     expect(document.activeElement.tagName).toBe("H4");
     expect(document.activeElement.textContent).toBe("Fixtures");
@@ -304,15 +305,16 @@ describe("TeamWizard — a new logo on its way", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("The new logo isn't ready yet. Give it a moment, then save.");
     expect(screen.queryByRole("button", { name: "Go to Extras" })).toBeNull();
     expect(gates).toHaveLength(0);
-    // Saved from another step: Go to Extras takes the admin back to it.
-    goTo("Team");
+    // Saved from another page: Go to Extras takes the admin back to it.
+    goTo("Fixtures");
     fireEvent.click(button("Save changes"));
     expect(screen.getByRole("alert").textContent).toBe("The new logo isn't ready yet. Give it a moment, then save.");
     expect(gates).toHaveLength(0);
     fireEvent.click(button("Go to Extras"));
     expect(showing("Extras")).toBe(true);
-    expect(showing("Team")).toBe(false);
-    expect(button("4. Extras").getAttribute("aria-current")).toBe("step");
+    // Extras is on the Team page, shown with it.
+    expect(showing("Team")).toBe(true);
+    expect(button("1. Team").getAttribute("aria-current")).toBe("step");
     expect(document.activeElement.textContent).toBe("Extras");
     expect(screen.queryByRole("button", { name: "Go to Extras" })).toBeNull();
     await act(async () => { fits[0](FITTED); });

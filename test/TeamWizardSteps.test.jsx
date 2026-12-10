@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { pageFor } from "./helpers/wizardPages";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
 import TeamWizard, { NAME_MAKES_NO_ID } from "@/components/TeamWizard";
@@ -12,8 +13,15 @@ import { SEASON_YEAR } from "@/lib/teamSetup";
 // Reached the way a person reaches them: a step is used only while it shows,
 // and a fold only once it is opened. Everyone below is made up.
 const YEAR = new Date().getFullYear() + 1;
-const CREATE_STEPS = ["Team", "Coaches", "Fixtures", "Players and families", "Training", "Extras", "Check and create"];
+// The form's steps as they are drawn, and the pages they are shown on, top
+// down: the club, the team, its fixtures, its players. PAGE_FIRST is the step
+// a page opens at.
+const CREATE_STEPS = ["Club", "Team", "Coaches", "Fixtures", "Players and families", "Training", "Extras", "Check and create"];
 const EDIT_STEPS = ["Team", "Coaches", "Fixtures", "Extras"];
+const CREATE_PAGES = ["Club", "Team", "Fixtures", "Players", "Check and create"];
+const EDIT_PAGES = ["Team", "Fixtures"];
+const PAGE_FIRST = { Players: "Players and families" };
+const firstOf = (page) => PAGE_FIRST[page] || page;
 const numbered = (titles) => titles.map((t, i) => `${i + 1}. ${t}`);
 
 const U8 = {
@@ -76,9 +84,12 @@ const openClub = async (props = {}) => {
 const button = (name) => screen.getByRole("button", { name });
 const click = (name) => fireEvent.click(button(name));
 const fill = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
-const addTeam = () => click("Add a team");
+// A new team's form opens on its Club page; most tests here are about the
+// team, so they start on the Team page. addTeamAtClub leaves it where it opens.
+const addTeamAtClub = () => fireEvent.click(screen.getByRole("button", { name: /^(Add a team|Set up the first team)$/ }));
+const addTeam = () => { addTeamAtClub(); const team = screen.queryByRole("button", { name: "2. Team" }); if (team) fireEvent.click(team); };
 const editTeam = (name) => click(`Edit ${name}`);
-const navButton = (title) => screen.getByRole("button", { name: new RegExp(`^\\d+\\. ${title}$`) });
+const navButton = (title) => screen.getByRole("button", { name: new RegExp(`^\\d+\\. ${pageFor(title)}$`) });
 const goTo = (title) => fireEvent.click(navButton(title));
 const next = () => click("Next");
 const back = () => click("Back");
@@ -103,22 +114,22 @@ const AGE_TAIL = " The coach can change how the team plays in Team settings.";
 const ageNote = () => step("Team").getByText(/to begin with\. The coach can change how the team plays in Team settings\.$/).textContent;
 
 describe("TeamWizard steps — a new team's step nav", () => {
-  it("draws all seven steps and shows one; the nav numbers them, marks the first as current and counts Step 1 of 7", async () => {
+  it("draws every step and shows the first page, the club; the nav numbers the five pages, marks the first as current and counts Step 1 of 5", async () => {
     await open();
-    addTeam();
+    addTeamAtClub();
     expect(screen.getByRole("heading", { level: 3, name: "New team" })).toBeTruthy();
     const nav = screen.getByRole("navigation", { name: "Steps of the team's setup" });
-    expect(within(nav).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(numbered(CREATE_STEPS));
-    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(CREATE_STEPS.map((t, i) => `${i + 1}${t}`));
+    expect(within(nav).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(numbered(CREATE_PAGES));
+    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(CREATE_PAGES.map((t, i) => `${i + 1}${t}`));
     expect(allSteps()).toEqual(CREATE_STEPS);
-    expect(shownSteps()).toEqual(["Team"]);
-    expect(currentStep()).toEqual(["1. Team=step"]);
-    expect(screen.getByText("Step 1 of 7")).toBeTruthy();
+    expect(shownSteps()).toEqual(["Club"]);
+    expect(currentStep()).toEqual(["1. Club=step"]);
+    expect(screen.getByText("Step 1 of 5")).toBeTruthy();
     // What the hidden steps hold is drawn but out of reach until they show.
     expect(screen.queryByRole("button", { name: "Add someone else" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add training day" })).toBeNull();
     // Opening the form puts the cursor in the first question, the club, not on the step's title.
-    expect(document.activeElement).toBe(screen.getByLabelText("Club"));
+    expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Club" }));
   });
 
   it("Next waits for a name, with a note saying so; a name of spaces is no name", async () => {
@@ -138,35 +149,35 @@ describe("TeamWizard steps — a new team's step nav", () => {
     expect(note()).toBeTruthy();
     // Pressing a disabled Next goes nowhere.
     next();
-    expect(shownSteps()).toEqual(["Team"]);
+    expect(shownSteps()).toContain("Team");
   });
 
   it("Next walks forward a step at a time and Back walks back: each shows its step alone, moves the current mark and the count, and focuses its title", async () => {
     await open();
-    addTeam();
+    addTeamAtClub();
     // The first step's footer: Cancel and Next, with nothing under it.
     expect(footer()).toEqual(["Cancel", "Next"]);
     expect(underFooter()).toBeNull();
     fill("Team name", "Riverside U9");
-    CREATE_STEPS.slice(1).forEach((title, i) => {
+    CREATE_PAGES.slice(1).forEach((title, i) => {
       next();
-      expect(shownSteps()).toEqual([title]);
+      expect(shownSteps()).toContain(firstOf(title));
       expect(currentStep()).toEqual([`${i + 2}. ${title}=step`]);
-      expect(screen.getByText(`Step ${i + 2} of 7`)).toBeTruthy();
-      expect(document.activeElement).toBe(heading(title));
+      expect(screen.getByText(`Step ${i + 2} of 5`)).toBeTruthy();
+      expect(document.activeElement).toBe(heading(firstOf(title)));
       // Later steps go Back in the footer, with Cancel as a link under it.
       expect(footer()).toEqual(title === "Check and create" ? ["Back", "Create team"] : ["Back", "Next"]);
       expect(within(underFooter()).getByRole("button", { name: "Cancel" })).toBeTruthy();
     });
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
     expect(button("Create team").disabled).toBe(false);
-    [...CREATE_STEPS].reverse().slice(1).forEach((title) => {
+    [...CREATE_PAGES].reverse().slice(1).forEach((title) => {
       back();
-      const at = CREATE_STEPS.indexOf(title) + 1;
-      expect(shownSteps()).toEqual([title]);
+      const at = CREATE_PAGES.indexOf(title) + 1;
+      expect(shownSteps()).toContain(firstOf(title));
       expect(currentStep()).toEqual([`${at}. ${title}=step`]);
-      expect(screen.getByText(`Step ${at} of 7`)).toBeTruthy();
-      expect(document.activeElement).toBe(heading(title));
+      expect(screen.getByText(`Step ${at} of 5`)).toBeTruthy();
+      expect(document.activeElement).toBe(heading(firstOf(title)));
     });
     expect(footer()).toEqual(["Cancel", "Next"]);
     expect(underFooter()).toBeNull();
@@ -178,16 +189,17 @@ describe("TeamWizard steps — a new team's step nav", () => {
     await open();
     addTeam();
     goTo("Extras");
-    expect(shownSteps()).toEqual(["Extras"]);
-    expect(currentStep()).toEqual(["6. Extras=step"]);
-    expect(screen.getByText("Step 6 of 7")).toBeTruthy();
-    expect(document.activeElement).toBe(heading("Extras"));
+    expect(shownSteps()).toContain("Extras");
+    // Extras is on the Team page, which opens at its top.
+    expect(currentStep()).toEqual(["2. Team=step"]);
+    expect(screen.getByText("Step 2 of 5")).toBeTruthy();
+    expect(document.activeElement).toBe(heading("Team"));
+    goTo("Fixtures");
     expect(screen.queryByText("Give the team a name to go on.")).toBeNull();
     expect(button("Next").disabled).toBe(false);
     goTo("Coaches");
-    expect(shownSteps()).toEqual(["Coaches"]);
-    expect(screen.getByText("Step 2 of 7")).toBeTruthy();
-    expect(document.activeElement).toBe(heading("Coaches"));
+    expect(shownSteps()).toContain("Coaches");
+    expect(screen.getByText("Step 2 of 5")).toBeTruthy();
     goTo("Check and create");
     // Nothing is created without a name: pressing Create says so, with the way back.
     expect(button("Create team").disabled).toBe(false);
@@ -196,7 +208,7 @@ describe("TeamWizard steps — a new team's step nav", () => {
     expect(calls).toEqual([]);
     expect(button("Go to Team")).toBeTruthy();
     back();
-    expect(shownSteps()).toEqual(["Extras"]);
+    expect(shownSteps()).toContain("Training");
     goTo("Team");
     expect(button("Next").disabled).toBe(true);
   });
@@ -225,21 +237,20 @@ describe("TeamWizard steps — an edit's parts", () => {
     editTeam(U8.name);
     expect(screen.getByRole("heading", { level: 3, name: `Edit ${U8.name}` })).toBeTruthy();
     const nav = screen.getByRole("navigation", { name: "Parts of the team's setup" });
-    expect(within(nav).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(numbered(EDIT_STEPS));
+    expect(within(nav).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(numbered(EDIT_PAGES));
     expect(allSteps()).toEqual(EDIT_STEPS);
-    expect(document.querySelectorAll("section.adm-step .adm-step-n").length).toBe(4);
-    expect([...document.querySelectorAll("section.adm-step .adm-step-n")].map((n) => n.textContent)).toEqual(["1", "2", "3", "4"]);
+    expect([...document.querySelectorAll("section.adm-step .adm-step-n")].map((n) => n.textContent)).toEqual(["1", "2"]);
     expect(screen.getByText("Go to")).toBeTruthy();
     expect(screen.queryByText(/^Step \d+ of \d+$/)).toBeNull();
-    expect(shownSteps()).toEqual(["Team"]);
+    expect(shownSteps()).toContain("Team");
     expect(currentStep()).toEqual(["1. Team=step"]);
     // Team shows first; the others are moved to through the nav, in order and back.
-    for (const [i, title] of [...EDIT_STEPS.entries(), [0, "Team"]]) {
+    for (const [i, title] of [...EDIT_PAGES.entries(), [0, "Team"]]) {
       if (title !== "Team" || shownSteps()[0] !== "Team") {
         goTo(title);
         expect(document.activeElement).toBe(heading(title));
       }
-      expect(shownSteps()).toEqual([title]);
+      expect(shownSteps()).toContain(title);
       expect(currentStep()).toEqual([`${i + 1}. ${title}=step`]);
       expect(footer()).toEqual(["Save changes", "Cancel"]);
       expect(button("Save changes").disabled).toBe(false);
@@ -260,7 +271,7 @@ describe("TeamWizard steps — an edit's parts", () => {
     // Never greyed out: pressed, it says what is missing and where.
     expect(button("Save changes").disabled).toBe(false);
     expect(screen.queryByText("Give the team a name to go on.")).toBeNull();
-    goTo("Extras");
+    goTo("Fixtures");
     click("Save changes");
     expect(screen.getByRole("alert").textContent).toBe("Give the team a name.");
     expect(calls).toEqual([]);
@@ -308,10 +319,10 @@ describe("TeamWizard steps — Check and create", () => {
     for (const [part, title] of goesTo) {
       goTo("Check and create");
       fireEvent.click(step("Check and create").getByRole("button", { name: `Change ${part}` }));
-      const at = CREATE_STEPS.indexOf(title) + 1;
-      expect(shownSteps()).toEqual([title]);
-      expect(currentStep()).toEqual([`${at}. ${title}=step`]);
-      expect(screen.getByText(`Step ${at} of 7`)).toBeTruthy();
+      const at = CREATE_PAGES.indexOf(pageFor(title)) + 1;
+      expect(shownSteps()).toContain(title);
+      expect(currentStep()).toEqual([`${at}. ${pageFor(title)}=step`]);
+      expect(screen.getByText(`Step ${at} of 5`)).toBeTruthy();
       expect(document.activeElement).toBe(heading(title));
     }
     // A change made there is read back on the way to creating.
@@ -508,8 +519,8 @@ describe("TeamWizard steps — the panel after creating a team", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Add another team" }));
     expect(screen.queryByText("Riverside U9 is set up")).toBeNull();
     expect(screen.getByRole("heading", { level: 3, name: "New team" })).toBeTruthy();
-    expect(shownSteps()).toEqual(["Team"]);
-    expect(screen.getByText("Step 1 of 7")).toBeTruthy();
+    expect(shownSteps()).toEqual(["Club"]);
+    expect(screen.getByText("Step 1 of 5")).toBeTruthy();
     expect(screen.getByLabelText("Team name").value).toBe("");
     expect(screen.getByLabelText("Division").value).toBe("");
     goTo("Extras");
@@ -611,7 +622,7 @@ describe("TeamWizard steps — the club admin and the site's owner", () => {
     }
     goTo("Extras");
     expect(step("Extras").getAllByRole("heading", { level: 5 }).map((h) => h.textContent))
-      .toEqual(["Playing kit", "Duties and features", "What parents see", "Team logo", "On the team's home screen"]);
+      .toEqual(["Playing kit", "Duties and features", "What parents see", "On the team's home screen"]);
     expect(screen.queryByText("Site admin")).toBeNull();
     expect(screen.queryByLabelText("Team code")).toBeNull();
     expect(screen.queryByRole("button", { name: "New code" })).toBeNull();
@@ -651,7 +662,7 @@ describe("TeamWizard steps — the club admin and the site's owner", () => {
     }
     goTo("Extras");
     expect(step("Extras").getAllByRole("heading", { level: 5 }).map((h) => h.textContent))
-      .toEqual(["Playing kit", "Duties and features", "What parents see", "Team logo", "On the team's home screen", "Site admin"]);
+      .toEqual(["Playing kit", "Duties and features", "What parents see", "On the team's home screen", "Site admin"]);
     const admin = sub("Site admin");
     expect(admin.getByText("Only the super admin sees this part.")).toBeTruthy();
     expect(admin.queryByLabelText("Team code")).toBeNull();
@@ -789,7 +800,7 @@ describe("TeamWizard steps — the team list", () => {
     expect(screen.queryByRole("button", { name: "Add a team" })).toBeNull();
     click("Set up the first team");
     expect(screen.queryByText("No teams yet.")).toBeNull();
-    expect(shownSteps()).toEqual(["Team"]);
+    expect(shownSteps()).toEqual(["Club"]);
     click("Cancel");
     expect(screen.getByText("No teams yet.")).toBeTruthy();
     expect(button("Set up the first team")).toBeTruthy();
@@ -960,7 +971,7 @@ describe("TeamWizard steps — what is checked before saving, and what is said a
     createTeam();
     expect((await screen.findByRole("alert")).textContent).toBe("Give the team a calendar key of 32 letters and numbers.");
     click("Go to Extras");
-    expect(shownSteps()).toEqual(["Extras"]);
+    expect(shownSteps()).toContain("Extras");
     expect(screen.queryByRole("button", { name: "Go to Extras" })).toBeNull();
   });
 
@@ -1017,7 +1028,8 @@ describe("TeamWizard — opened at a team's step from the address", () => {
     window.history.replaceState(null, "", `/admin?edit=${U8.slug}&step=coaches`);
     await open();
     expect(await screen.findByRole("heading", { name: `Edit ${U8.name}` })).toBeTruthy();
-    expect(document.querySelector('.adm-steps button[aria-current="step"] .t').textContent).toBe("Coaches");
+    expect(document.querySelector('.adm-steps button[aria-current="step"] .t').textContent).toBe("Team");
+    expect(shownSteps()).toContain("Coaches");
     expect(window.location.search).toBe("");
   });
 
@@ -1052,8 +1064,8 @@ describe("TeamWizard — a club admin who runs one club", () => {
 
     global.fetch = fetchWas;
     await openClub();
-    addTeam();
-    const free = await screen.findByLabelText("Club");
+    addTeamAtClub();
+    const free = await screen.findByRole("combobox", { name: "Club" });
     expect(free.value).toBe("");
     expect(free.readOnly).toBe(false);
   });

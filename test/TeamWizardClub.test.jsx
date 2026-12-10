@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { pageFor } from "./helpers/wizardPages";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, within } from "@testing-library/react";
 import TeamWizard from "@/components/TeamWizard";
@@ -46,43 +47,54 @@ const open = async (props = {}) => {
   render(<TeamWizard scope="super" {...props} />);
   await screen.findByText(U8.name);
 };
-const click = (name) => fireEvent.click(screen.getByRole("button", { name }));
+// A new team's form opens on its Club page, with the team on the next: what
+// either holds is pressed from here whichever is showing (`hidden`).
+const click = (name) => fireEvent.click(screen.getByRole("button", { name, hidden: true }));
 const addTeam = () => click("Add a team");
 const editTeam = (name) => click(`Edit ${name}`);
-const goTo = (title) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^\\d+\\. ${title}$`) }));
+const goTo = (title) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^\\d+\\. ${pageFor(title)}$`) }));
 // Every step stays drawn while another shows, so what a step holds can be
 // read from here without going to it (`hidden`); it is only pressed once shown.
 const heading = (title) => screen.getByRole("heading", { level: 4, name: title, hidden: true });
 const step = (title) => within(heading(title).closest(".adm-step"));
-const subs = () => [...heading("Extras").closest(".adm-step").querySelectorAll(".adm-sub-t")].map((h) => h.textContent);
+// The parts of Extras, and with them the Club page's Team logo (a new team's is asked there).
+const clubStep = () => screen.queryByRole("heading", { level: 4, name: "Club", hidden: true })?.closest(".adm-step") || null;
+const subs = () => [heading("Extras").closest(".adm-step"), clubStep()].filter(Boolean)
+  .flatMap((el) => [...el.querySelectorAll(".adm-sub-t")].map((h) => h.textContent)).filter((t) => t !== "Kit colours");
+// Where the kit colours and logo are asked: a new team's Club page, an edit's Extras.
+const look = () => within(clubStep() || heading("Extras").closest(".adm-step"));
 const sent = async () => { await waitFor(() => expect(calls).toHaveLength(1)); return calls[0].body; };
-const clubBox = () => screen.getByRole("combobox", { name: "Club" });
+const clubBox = () => screen.getByRole("combobox", { name: "Club", hidden: true });
 const typeClub = (text) => fireEvent.change(clubBox(), { target: { value: text } });
-const offered = () => screen.queryAllByRole("option").map((o) => o.textContent);
-const pickClub = (typed, name) => { typeClub(typed); fireEvent.click(screen.getByRole("option", { name })); };
+const offered = () => screen.queryAllByRole("option", { hidden: true }).map((o) => o.textContent);
+const pickClub = (typed, name) => { typeClub(typed); fireEvent.click(screen.getByRole("option", { name, hidden: true })); };
 const nameBox = () => screen.getByLabelText("Team name");
 // The colour pressed in a kit's row of swatches, and the "usually wears" chips.
 const swatches = (side) => within(screen.getByRole("group", { name: `${side} kit colour`, hidden: true }));
 const colourOf = (side) => swatches(side).getAllByRole("button", { hidden: true }).filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.getAttribute("aria-label"));
-const paint = (side, colour) => fireEvent.click(swatches(side).getByRole("button", { name: colour }));
-const usual = () => within(screen.getByRole("group", { name: "Playing kit" })).getAllByRole("button").map((b) => b.textContent);
+const paint = (side, colour) => fireEvent.click(swatches(side).getByRole("button", { name: colour, hidden: true }));
+const usual = () => within(screen.getByRole("group", { name: "Playing kit", hidden: true })).getAllByRole("button", { hidden: true }).map((b) => b.textContent);
 const REGISTER = "From Football Queensland's kit register. Change either if it's wrong.";
 const checked = (label) => [...heading("Check and create").closest(".adm-step").querySelectorAll(".adm-check-row")]
   .find((r) => r.querySelector("dt").textContent === label).querySelector("dd").textContent;
 
 describe("TeamWizard club — the first question, with the clubs offered as it is typed", () => {
   it("asks the club first, before the age group, division and team name", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
+    // The club is the Club page's, the first; the team's own questions follow on the next.
+    expect([...clubStep().querySelectorAll(".adm-fl")].map((l) => l.textContent)[0]).toBe("Club");
     const team = heading("Team").closest(".adm-step");
-    expect([...team.querySelectorAll(".adm-fl")].map((l) => l.textContent)).toEqual(["Club", "Age group", "Division", "Team name"]);
+    expect([...team.querySelectorAll(".adm-fl")].map((l) => l.textContent)).toEqual(["Age group", "Division", "Team name"]);
     expect(document.activeElement).toBe(clubBox());
     expect(clubBox().getAttribute("aria-expanded")).toBe("false");
     expect(offered()).toEqual([]);
-    expect(step("Team").getByText("Pick the club from the list as you type. A club that isn't listed can be typed in full.")).toBeTruthy();
+    expect(step("Club").getByText("Pick the club from the list as you type. A club that isn't listed can be typed in full.")).toBeTruthy();
   });
 
   it("offers the clubs that match what is typed, and takes the one picked", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     typeClub("bris");
@@ -99,6 +111,7 @@ describe("TeamWizard club — the first question, with the clubs offered as it i
   });
 
   it("can be used from the keyboard: arrows move through the list, Enter takes one, Escape closes it", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     typeClub("bris");
@@ -129,22 +142,24 @@ describe("TeamWizard club — the first question, with the clubs offered as it i
   });
 
   it("keeps a club that isn't on the list as it was typed, and says the team shows its initials", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     typeClub("Valley Wanderers");
     expect(offered()).toEqual([]);
     expect(document.querySelector("img.adm-clubcrest")).toBeNull();
-    expect(step("Team").getByText("There is no logo for Valley Wanderers built in, so the team shows its initials until a logo is added under Extras.")).toBeTruthy();
+    expect(step("Club").getByText("There is no logo for Valley Wanderers built in, so the team shows its initials until a logo is added under Extras.")).toBeTruthy();
     goTo("Check and create");
     click("Create team");
     expect(await sent()).toMatchObject({ club: "Valley Wanderers", name: "Valley Wanderers U8", kit: {} });
   });
 
   it("takes a listed club typed out in full as that club, and one with no artwork shows its initials", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     typeClub("the gap fc");
-    expect(step("Team").getByText("There is no logo for The Gap FC built in, so the team shows its initials until a logo is added under Extras.")).toBeTruthy();
+    expect(step("Club").getByText("There is no logo for The Gap FC built in, so the team shows its initials until a logo is added under Extras.")).toBeTruthy();
     goTo("Check and create");
     click("Create team");
     expect(await sent()).toMatchObject({ club: "the-gap", kit: { home: "yellow", away: "pink" } });
@@ -153,6 +168,7 @@ describe("TeamWizard club — the first question, with the clubs offered as it i
 
 describe("TeamWizard club — a new team's name is suggested until the admin types one", () => {
   it("follows the club, the age group and the division", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     expect(nameBox().value).toBe("");
@@ -168,15 +184,18 @@ describe("TeamWizard club — a new team's name is suggested until the admin typ
   });
 
   it("suggests nothing without a club: the age group alone is no name", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     click("U11");
     fireEvent.change(screen.getByLabelText("Division"), { target: { value: "K1" } });
     expect(nameBox().value).toBe("");
+    goTo("Team");
     expect(screen.getByRole("button", { name: "Next" }).disabled).toBe(true);
   });
 
   it("stops following once a name is typed", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     pickClub("bris", "Brisbane City FC");
@@ -207,26 +226,43 @@ describe("TeamWizard club — a new team's name is suggested until the admin typ
   });
 });
 
-describe("TeamWizard club — home and away kit colours", () => {
-  it("a new team with no club has the red home kit and blue away kit, and can be given any colours", async () => {
+describe("TeamWizard club — a club that is already on the site", () => {
+  it("is not asked its logo or kit colours again: the Club page says it is set up, and the team is what is left", async () => {
     await open();
     addTeam();
-    goTo("Extras");
+    expect(look().getByRole("group", { name: "Home kit colour" })).toBeTruthy();
+    pickClub("bris", "Brisbane City FC");
+    expect(step("Club").getByRole("status").textContent).toBe("Brisbane City FC is already set up, with its logo and kit colours. Go on to the team.");
+    expect(screen.queryByRole("group", { name: "Home kit colour", hidden: true })).toBeNull();
+    expect(subs()).not.toContain("Team logo");
+    // A club of its own asks them again.
+    typeClub("Valley Wanderers");
+    expect(look().getByRole("group", { name: "Home kit colour" })).toBeTruthy();
+    expect(subs()).toContain("Team logo");
+  });
+});
+
+describe("TeamWizard club — home and away kit colours", () => {
+  it("a new team with no club has the red home kit and blue away kit, and can be given any colours", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
+    await open();
+    addTeam();
     expect(colourOf("Home")).toEqual(["red"]);
     expect(colourOf("Away")).toEqual(["royal blue"]);
     expect(swatches("Home").getAllByRole("button").map((b) => b.getAttribute("aria-label")))
       .toEqual(["red", "maroon", "orange", "yellow", "green", "dark green", "sky blue", "royal blue", "navy", "purple", "pink", "white", "grey", "black", "brown"]);
     expect(usual()).toEqual(["Home kit (red)", "Away kit (blue)"]);
-    expect(step("Extras").queryByText(REGISTER)).toBeNull();
+    expect(look().queryByText(REGISTER)).toBeNull();
     paint("Home", "green");
     paint("Away", "white");
     expect(colourOf("Home")).toEqual(["green"]);
     expect(colourOf("Away")).toEqual(["white"]);
     expect(usual()).toEqual(["Home kit (green)", "Away kit (white)"]);
-    expect(step("Extras").queryByText(REGISTER)).toBeNull();
+    expect(look().queryByText(REGISTER)).toBeNull();
   });
 
   it("fills in the club's colours from the kit register, and says where they came from", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     pickClub("bris", "Brisbane City FC");
@@ -234,7 +270,7 @@ describe("TeamWizard club — home and away kit colours", () => {
     expect(colourOf("Home")).toEqual(["sky blue"]);
     expect(colourOf("Away")).toEqual(["navy"]);
     expect(usual()).toEqual(["Home kit (sky blue)", "Away kit (navy)"]);
-    expect(step("Extras").getByText(REGISTER)).toBeTruthy();
+    expect(look().getByText(REGISTER)).toBeTruthy();
     // Another club's colours take their place while none was picked by hand.
     goTo("Team");
     pickClub("olym", "Olympic FC");
@@ -248,16 +284,17 @@ describe("TeamWizard club — home and away kit colours", () => {
     typeClub("Valley Wanderers");
     expect(colourOf("Home")).toEqual(["red"]);
     expect(colourOf("Away")).toEqual(["royal blue"]);
-    expect(step("Extras").queryByText(REGISTER)).toBeNull();
+    expect(look().queryByText(REGISTER)).toBeNull();
   });
 
   it("never overwrites a colour picked by hand", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     pickClub("bris", "Brisbane City FC");
     goTo("Extras");
     paint("Away", "white");
-    expect(step("Extras").queryByText(REGISTER)).toBeNull();
+    expect(look().queryByText(REGISTER)).toBeNull();
     goTo("Team");
     pickClub("olym", "Olympic FC");
     typeClub("Valley Wanderers");
@@ -270,15 +307,16 @@ describe("TeamWizard club — home and away kit colours", () => {
   });
 
   it("warns gently when the home and away kits are the same colour", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     goTo("Extras");
     const SAME = /^The home and away kits are the same colour\./;
-    expect(step("Extras").queryByText(SAME)).toBeNull();
+    expect(look().queryByText(SAME)).toBeNull();
     paint("Away", "red");
-    expect(step("Extras").getByText(SAME)).toBeTruthy();
+    expect(look().getByText(SAME)).toBeTruthy();
     paint("Away", "maroon");
-    expect(step("Extras").queryByText(SAME)).toBeNull();
+    expect(look().queryByText(SAME)).toBeNull();
   });
 
   it("an edited team keeps its saved colours unless the admin changes the club", async () => {
@@ -289,14 +327,14 @@ describe("TeamWizard club — home and away kit colours", () => {
     expect(colourOf("Home")).toEqual(["yellow"]);
     expect(colourOf("Away")).toEqual(["pink"]);
     // Shown as saved, not as something just read from the register.
-    expect(step("Extras").queryByText(REGISTER)).toBeNull();
+    expect(look().queryByText(REGISTER)).toBeNull();
     goTo("Team");
     click("U10");
     expect(colourOf("Home")).toEqual(["yellow"]);
     pickClub("bris", "Brisbane City FC");
     expect(colourOf("Home")).toEqual(["sky blue"]);
     expect(colourOf("Away")).toEqual(["navy"]);
-    expect(step("Extras").getByText(REGISTER)).toBeTruthy();
+    expect(look().getByText(REGISTER)).toBeTruthy();
     // Changed to a club with no colours in the register: the saved ones are back.
     typeClub("Valley Wanderers");
     expect(colourOf("Home")).toEqual(["yellow"]);
@@ -306,21 +344,22 @@ describe("TeamWizard club — home and away kit colours", () => {
 
 describe("TeamWizard club — the Team logo part of Extras", () => {
   it("is there for a new team with no club, and for a club with no crest built in", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     expect(subs()).toContain("Team logo");
     typeClub("the gap fc");
     expect(subs()).toContain("Team logo");
-    goTo("Extras");
-    expect(step("Extras").getByText(/With none of its own, the team shows its initials\./)).toBeTruthy();
+    expect(look().getByText(/With none of its own, the team shows its initials\./)).toBeTruthy();
     // No logo yet, and no artwork for the club: the picker shows the initials, not another club's crest.
-    expect(heading("Extras").closest(".adm-step").querySelector("img.lp-crest")).toBeNull();
+    expect(clubStep().querySelector("img.lp-crest")).toBeNull();
     goTo("Team");
     typeClub("Valley Wanderers");
     expect(subs()).toContain("Team logo");
   });
 
   it("goes away once the club's crest is known, and comes back if the club is changed", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     pickClub("bris", "Brisbane City FC");
@@ -375,6 +414,7 @@ describe("TeamWizard club — the Team logo part of Extras", () => {
 
 describe("TeamWizard club — what is sent, and what the last check reads back", () => {
   it("creating sends the club's key and the kit colours with everything else", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     pickClub("bris", "Brisbane City FC");
@@ -393,6 +433,7 @@ describe("TeamWizard club — what is sent, and what the last check reads back",
   });
 
   it("the last check says a typed club without a logo, and says nothing of a club or colours never chosen", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     fireEvent.change(nameBox(), { target: { value: "Riverside U9" } });
@@ -448,6 +489,7 @@ describe("TeamWizard club — what is sent, and what the last check reads back",
 
 describe("TeamWizard club — leaving the form asks first only when something was changed", () => {
   it("a new form left untouched closes without asking; one with a club typed asks", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     click("Cancel");
@@ -460,6 +502,7 @@ describe("TeamWizard club — leaving the form asks first only when something wa
   });
 
   it("a club typed and then emptied again leaves the new form as it opened", async () => {
+    teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
     typeClub("Valley");

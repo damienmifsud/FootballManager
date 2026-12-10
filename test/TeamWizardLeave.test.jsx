@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { pageFor } from "./helpers/wizardPages";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, waitFor, act } from "@testing-library/react";
 import TeamWizard from "@/components/TeamWizard";
@@ -68,7 +69,7 @@ const open = async (who = "club") => {
 const button = (name) => screen.getByRole("button", { name });
 const nameBox = () => screen.getByLabelText("Team name");
 // Moving between steps as a person does, by the step list ("3. Fixtures").
-const goTo = (title) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^\\d+\\. ${title}$`) }));
+const goTo = (title) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^\\d+\\. ${pageFor(title)}$`) }));
 // Whether a step is the one showing (the others are there, but hidden).
 const showing = (title) => {
   const s = [...document.querySelectorAll("section.adm-step")].find((el) => el.querySelector("h4")?.textContent === title);
@@ -342,8 +343,9 @@ describe("TeamWizard — leaving a form with changes in it", () => {
     expect(asked()).toHaveLength(1);
     fireEvent.click(button("Add a team"));
     fireEvent.change(nameBox(), { target: { value: "Riverside U8 Kingfishers" } });
-    fireEvent.click(button("Next"));
+    fireEvent.click(button("Next")); // the club's page to the team's
     fireEvent.change(screen.getByLabelText("Head coach name"), { target: { value: "Dana Reed" } });
+    fireEvent.click(button("Next"));
     fireEvent.click(button("Back"));
     expect(asked()).toHaveLength(1);
     expect(showing("Team")).toBe(true);

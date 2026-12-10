@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { pageFor } from "./helpers/wizardPages";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, fireEvent, cleanup, within } from "@testing-library/react";
 import TeamWizard from "@/components/TeamWizard";
@@ -35,7 +36,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 // Moving between steps as a person does, by the step list ("4. Players and families").
-const goTo = (title) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^\\d+\\. ${title}$`) }));
+const goTo = (title) => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^\\d+\\. ${pageFor(title)}$`) }));
 // A step, by its title: found only while it is the one showing (the others are hidden).
 const stepEl = (title) => screen.getByRole("heading", { level: 4, name: title }).closest(".adm-step");
 const step = (title) => within(stepEl(title));
