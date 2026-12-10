@@ -42,6 +42,21 @@ describe("pairing by day", () => {
     expect(twinOf(d, a).id).toBe("b");
     expect(twinOf(d, c)).toBeNull();
   });
+  it("a round entered three times pairs the two on the same day, the same from either game", () => {
+    const a = game({ id: "a", side: "McKay", round: 15 });
+    const old = game({ id: "old", side: "McKain", round: 15, dateISO: "2027-01-10" });
+    const c = game({ id: "c", side: "McKain", round: 15 });
+    const d = doc([old, a, c]);
+    expect(twinOf(d, a).id).toBe("c");
+    expect(twinOf(d, c).id).toBe("a");
+    expect(twinOf(d, old)).toBeNull();
+    // Two of one team on the day: the first is the pair, the other stands alone.
+    const dup = game({ id: "dup", side: "McKain", round: 15 });
+    const e = doc([a, c, dup]);
+    expect(twinOf(e, a).id).toBe("c");
+    expect(twinOf(e, c).id).toBe("a");
+    expect(twinOf(e, dup)).toBeNull();
+  });
   it("with three games on a day the first of each team pair, and the third stands alone", () => {
     const a = game({ id: "a", side: "McKay", round: 1 }), b = game({ id: "b", side: "McKain", round: 2 }), c = game({ id: "c", side: "McKay", round: 3 });
     const d = doc([a, b, c]);

@@ -153,6 +153,18 @@ describe("a hand-entered game and its team", () => {
     await waitFor(() => expect([...document.querySelectorAll(".sidetag")].map((t) => t.textContent)).toEqual(expect.arrayContaining(["McKay", "McKain"])));
   });
 
+  it("changing the day of a game that already has its partner adds no second copy of the other team's game", async () => {
+    await load(makeData(), COACH, "Coach");
+    openSide("McKay");
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(document.querySelector('.sheet input[type="date"]'), { target: { value: daysFromNow(12) } });
+    expect(sheet().queryByRole("switch", { name: "Add the McKain game too" })).toBeNull();
+    expect(sheet().getByText(/McKain's game is on .* Change its day on its own Edit screen/)).toBeTruthy();
+    fireEvent.click(sheet().getByRole("button", { name: "Save fixture" }));
+    await waitFor(() => expect(storage.set).toHaveBeenCalled());
+    expect(saved().fixtures.map((f) => [f.id, f.side])).toEqual([["a", "McKay"], ["b", "McKain"]]);
+  });
+
   it("a team with one side only has no Team choice", async () => {
     const data = makeData({ fixtures: [g("a", "")] });
     delete data.team.sides;

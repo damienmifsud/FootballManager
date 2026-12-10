@@ -4691,6 +4691,10 @@ function FixtureSheet({ data, persist, payload, close }) {
   const mySide = isSide(data, f.side) ? f.side : "";
   const otherSide = mySide ? sides.find(x => x !== mySide) : "";
   const otherGame = otherSide && f.dateISO ? data.fixtures.find(x => x.id !== f.id && x.side === otherSide && x.dateISO === f.dateISO && !carnivalOf(data, x)) : null;
+  // Offered for a game that has no partner as it is stored: a game already
+  // one of a pair keeps its partner when its day is changed here, and its
+  // partner's day is changed on its own sheet.
+  const storedTwin = payload ? twinOf(data, data.fixtures.find(x => x.id === payload.id)) : null;
   const [addOther, setAddOther] = useState(true);
   const setSide = (sd) => { const { side, ...rest } = f; setF(sd ? { ...rest, side: sd } : rest); };
 
@@ -4701,7 +4705,7 @@ function FixtureSheet({ data, persist, payload, close }) {
     let fixtures = exists ? data.fixtures.map(x => x.id === f.id ? mine : x) : [...data.fixtures, mine];
     // The other team's game alongside: same opponent, day and place to start
     // from, and the replies this one has.
-    if (canSide && mySide && !otherGame && addOther && f.dateISO) {
+    if (canSide && mySide && !otherGame && !storedTwin && addOther && f.dateISO) {
       const stored = data.fixtures.find(x => x.id === f.id);
       fixtures = [...fixtures, {
         id: uid(), round: f.round, dateISO: f.dateISO, time: f.time, opponent: f.opponent, venue: f.venue, homeAway: f.homeAway, status: f.status === "cancelled" ? "cancelled" : "upcoming",
@@ -4728,7 +4732,8 @@ function FixtureSheet({ data, persist, payload, close }) {
           {["", ...sides].map(sd => <button key={sd || "squad"} type="button" className={mySide === sd ? "sel" : ""} aria-pressed={mySide === sd} onClick={() => setSide(sd)}>{sd || "Whole squad"}</button>)}
         </div>
         {mySide && otherGame && <div className="note" style={{ marginTop: 6 }}>{otherSide} play {otherGame.opponent ? `${otherGame.opponent} ` : ""}that day{otherGame.time ? ` at ${otherGame.time}` : ""}. One reply from a family covers both games.</div>}
-        {mySide && !otherGame && (
+        {mySide && !otherGame && storedTwin && <div className="note" style={{ marginTop: 6 }}>{otherSide}'s game is on {fmtDate(storedTwin.dateISO) || "another day"}. Change its day on its own Edit screen to keep the two together.</div>}
+        {mySide && !otherGame && !storedTwin && (
           <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
             <Switch on={addOther} label={`Add the ${otherSide} game too`} onClick={() => setAddOther(!addOther)} />
             <span className="note" style={{ flex: 1 }}>Add the {otherSide} game too: same opponent, day and place to start from, with the replies already given. Its time and field can then be changed.</span>
