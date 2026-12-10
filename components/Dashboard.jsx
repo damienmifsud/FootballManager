@@ -7,7 +7,7 @@ import {
   Calendar, ClipboardList, ChevronLeft, Dumbbell, Repeat, Play, Download,
   Send, Phone, MessageSquare, Mail, Sparkles, FileText, Cake, Shirt, GripVertical,
   Eye, LogOut, Navigation, Video, MessageCircle, Medal, Upload, ArrowLeftRight, Bot,
-  Search, Database, HelpCircle
+  Database, HelpCircle
 } from "lucide-react";
 // Pure data/display helpers live in lib/dashboardData.js so they can be unit
 // tested; everything below (ICS export, components) uses them from here.
@@ -577,18 +577,18 @@ const CSS = `
 .hs-row .txt b{display:block;font-size:15px;font-weight:800;}
 .hs-row .txt span{display:block;font-size:12px;color:var(--muted);margin-top:1px;}
 .hs-label{margin-top:16px;}
-.hs-chips{display:flex;flex-wrap:wrap;gap:7px;padding:12px 0 2px;}
-.hs-chips .chip{min-height:36px;}
-/* Team settings: the contents card at the top, and a heading over each group of cards */
-.set-menu{padding:6px 16px;}
-.set-find{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line);color:var(--muted);}
-.set-find input{flex:1;min-width:0;border:none;background:none;font:inherit;font-size:15px;color:var(--ink);min-height:32px;padding:0;}
-.set-find input:focus{outline:none;}
-.set-menu .hs-row:last-child{border-bottom:none;}
-.set-none{font-size:13px;color:var(--muted);padding:14px 0;}
+/* Settings: Team and Club along the top, then the open tab's groups as chips, one showing at a time */
+.set-tabs a{flex:1;border-radius:var(--r-seg-thumb);padding:10px;font-size:13px;font-weight:800;min-height:40px;color:var(--muted);
+  text-decoration:none;display:inline-flex;align-items:center;justify-content:center;}
+.set-tabs{margin-bottom:12px;}
+.set-groups{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;margin:0 -16px 14px;padding:0 16px 2px;}
+.set-groups::-webkit-scrollbar{display:none;}
+.set-groups .chip{flex-shrink:0;min-height:36px;font:inherit;font-size:12.5px;font-weight:700;}
+.set-row:last-child{border-bottom:none;padding-bottom:0;}
+.hgear{width:32px;height:32px;border-radius:50%;border:none;background:var(--soft);color:var(--ink);display:inline-flex;align-items:center;
+  justify-content:center;cursor:pointer;flex-shrink:0;text-decoration:none;padding:0;}
 .fqd h2.set-h{margin:10px 2px -4px;scroll-margin-top:76px;font-family:inherit;font-size:11px;letter-spacing:.14em;text-transform:uppercase;
   color:var(--muted);font-weight:700;line-height:1.5;}
-.set-h:focus{outline:none;}
 .set-link{display:flex;align-items:center;gap:12px;text-decoration:none;color:var(--ink);width:100%;font:inherit;text-align:left;cursor:pointer;min-height:56px;}
 .set-link .ico{width:36px;height:36px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;background:var(--soft);color:var(--ink);}
 .set-link .txt{flex:1;min-width:0;}
@@ -1158,6 +1158,18 @@ export default function App({ view } = {}) {
   const onFocusOut = (e) => { if (isTextField(e.target)) setTyping(false); };
   // Account mode: the server-resolved role IS coach mode.
   useEffect(() => { if (me) setIsCoach(me.role === "coach"); }, [me]);
+  // The group of Team settings showing (SETTINGS_GROUPS, or "all"). Kept here
+  // so leaving Settings and coming back lands on the same group.
+  const [settingsGroup, setSettingsGroup] = useState("team");
+  // /?settings=1 (the Team tab on the club admin page) opens Settings, for a coach.
+  useEffect(() => {
+    if (!isCoach || typeof window === "undefined") return;
+    let wanted = false;
+    try { wanted = new URLSearchParams(window.location.search).get("settings") === "1"; } catch {}
+    if (!wanted) return;
+    try { window.history.replaceState(null, "", window.location.pathname); } catch {}
+    setStack((st) => (st.some((x) => x.id === "settings") ? st : [...st, { id: "settings" }]));
+  }, [isCoach]);
   // Club admin, My teams and the splash pages wear this team's club colours too
   // (app/layout.jsx reads the cookie this keeps, lib/clubTheme.js).
   const teamClub = data?.team?.club, teamName = data?.team?.name;
@@ -1599,6 +1611,9 @@ export default function App({ view } = {}) {
           <div className={"hname" + (isSub ? " sub" : "")}>{isSub ? subTitle[0] : data.team.name}</div>
           {!condensed && <div className="hkick">{isSub ? subTitle[1] : rootKicker}</div>}
         </div>
+        {screen !== "settings" && (isCoach
+          ? <button className="hgear" aria-label="Settings" onClick={() => push("settings")}><SettingsIcon size={16} aria-hidden="true" /></button>
+          : isAdmin ? <a className="hgear" aria-label="Settings" href="/admin"><SettingsIcon size={16} aria-hidden="true" /></a> : null)}
         <button className="hatchip" aria-label="Viewing as" onClick={() => setModal({ type: "hats" })}>{chipLabel}</button>
       </header>
 
@@ -1649,7 +1664,7 @@ export default function App({ view } = {}) {
         {screen === "ask" && <AskTab {...{ data, isCoach, account }} />}
         {screen === "duties" && <DutiesTab {...{ data, isCoach, me, setModal, patchLocal, showToast }} />}
         {screen === "stats" && <StatsTab {...{ data, stats, openMatch, openPlayer }} />}
-        {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current, squadSaves: squadSaves.current, queueFor, onOpen: push }} />}
+        {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current, squadSaves: squadSaves.current, queueFor, onOpen: push, isAdmin, teamSlug: me?.teamSlug || "", group: settingsGroup, setGroup: setSettingsGroup }} />}
       </div>
 
       <nav className={"nav" + (typing ? " hide" : "")} aria-label="Main">
@@ -3486,25 +3501,28 @@ const teamDetails = (team) => {
   return d;
 };
 
-// Team settings in groups, in the order they sit on the page. The contents card
-// at the top lists them and jumps to one; `words` is what Find a setting also
-// matches (the things inside the group). `coach`: nothing in it for anyone else.
+// Team settings in groups, in the order of the chips at the top of the page
+// (and of the page itself under "All"). `coach`: nothing in it for anyone else.
+// `admin`: the team's set-up in club admin, for the people who run the club.
+// The steps of a team's form in club admin (components/TeamWizard.jsx STEPS),
+// each reached from the team's own Settings by an admin.
+const CLUB_SETUP = [
+  ["team", "Club, age group and division", "And the team's name"],
+  ["coaches", "Coaches", "Who coaches this team and can sign in to run it"],
+  ["fixtures", "Fixtures", "Where this team's draw comes from, and its competitions"],
+  ["extras", "Extras", "Duties and features this team uses, and the rest"]
+];
 const SETTINGS_GROUPS = [
-  { id: "team", title: "Team", Icon: Users, sub: "Name, age group, staff, season and the WhatsApp link",
-    words: "team details division coach manager assistant staff email dates training weeks whatsapp sharing access" },
-  { id: "look", title: "Logo and kit", Icon: Shirt, coach: true, sub: "The team's logo and the kit it wears",
-    words: "club crest badge colour colours strip home away jersey shirt" },
-  { id: "matchday", title: "Match day", Icon: ClipboardList, coach: true, sub: "Match format, lineup rules, competition squads and duties",
-    words: "halves quarters minutes players a side goalkeeper rotation fair game time subs squads rota fruit volunteers" },
-  { id: "parents", title: "Parents and Ask", Icon: Eye, sub: "What parents can see, and the documents Ask answers from",
-    words: "families visibility lineup ratings unity knowledge pdf documents rules questions" },
-  { id: "data", title: "Fixtures and data", Icon: Database, coach: true, sub: "The league page, imports and starting fresh",
-    words: "squadi dribl draw ladder sync import csv training games paste clear reset delete" },
-  { id: "help", title: "How it works", Icon: HelpCircle, sub: "Sharing, match videos and calendar sync",
-    words: "help veo youtube video google apple outlook gmail microsoft subscribe" }
+  { id: "team", title: "Team" },
+  { id: "setup", title: "Club set-up", admin: true },
+  { id: "look", title: "Logo and kit", coach: true },
+  { id: "matchday", title: "Match day", coach: true },
+  { id: "parents", title: "Parents and Ask" },
+  { id: "data", title: "Fixtures and data", coach: true },
+  { id: "help", title: "How it works" }
 ];
 
-function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves, squadSaves, queueFor, onOpen }) {
+function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves, squadSaves, queueFor, onOpen, isAdmin = false, teamSlug = "", group: picked = "all", setGroup = () => {} }) {
   // Draft of the Team-details fields only (name, age group, division, staff,
   // WhatsApp, PIN). data.team also changes when a settings card writes
   // parentsSee/matchFormat/rules through its narrow route, so the draft only
@@ -3528,41 +3546,33 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
   // Merge the draft over the live team so the narrow-route fields keep their
   // current values rather than whatever this screen last saw.
   const save = () => persist({ ...data, team: { ...data.team, ...t }, isSample: false });
-  // The contents card: what is typed narrows the groups to the ones that hold it.
-  const [find, setFind] = useState("");
-  const groups = SETTINGS_GROUPS.filter((g) => isCoach || !g.coach);
-  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
-  const found = groups.filter((g) => words.every((w) => `${g.title} ${g.sub} ${g.words}`.toLowerCase().includes(w)));
-  const has = (id) => groups.some((g) => g.id === id);
-  const go = (id) => {
-    const el = typeof document !== "undefined" && document.getElementById("set-" + id);
-    if (!el) return;
-    if (el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" });
-    if (el.focus) el.focus({ preventScroll: true });
-  };
+  // One group shows at a time, chosen from the chips under the tabs ("All"
+  // shows every group down the page, each under its heading). A group that is
+  // not this person's (a coach's, for anyone else) falls back to the first.
+  const groups = SETTINGS_GROUPS.filter((g) => (isCoach || !g.coach) && ((isAdmin && teamSlug) || !g.admin));
+  const showing = picked === "all" || groups.some((g) => g.id === picked) ? picked : groups[0].id;
+  const on = (id) => showing === "all" || showing === id;
   const group = (id) => {
-    const g = groups.find((x) => x.id === id);
-    return g ? <h2 className="label set-h" id={"set-" + id} tabIndex={-1}>{g.title}</h2> : null;
+    const g = showing === "all" && groups.find((x) => x.id === id);
+    return g ? <h2 className="label set-h">{g.title}</h2> : null;
   };
   const chevron = <ChevronRight size={18} color="#9AA3A6" aria-hidden="true" style={{ flexShrink: 0 }} />;
   return (
     <>
-      {!isCoach && <div className="banner"><Lock size={15} /><span>Only a coach can edit team details and manage data.</span></div>}
-      <nav className="card set-menu" aria-label="Team settings sections">
-        <label className="set-find">
-          <Search size={16} aria-hidden="true" />
-          <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Find a setting" aria-label="Find a setting" />
-        </label>
-        {found.map((g) => (
-          <button key={g.id} type="button" className="hs-row" onClick={() => go(g.id)}>
-            <span className="ico"><g.Icon size={16} aria-hidden="true" /></span>
-            <span className="txt"><b>{g.title}</b><span>{g.sub}</span></span>
-            {chevron}
-          </button>
+      {isAdmin && (
+        <nav className="wi-seg set-tabs" aria-label="Settings">
+          <button type="button" className="on" aria-current="page">Team</button>
+          <a href="/admin">Club</a>
+        </nav>
+      )}
+      <div className="set-groups" role="group" aria-label="Team settings sections">
+        {[...groups, { id: "all", title: "All" }].map((g) => (
+          <button key={g.id} type="button" className={"chip" + (showing === g.id ? " act" : "")} aria-pressed={showing === g.id} onClick={() => setGroup(g.id)}>{g.title}</button>
         ))}
-        {found.length === 0 && <div className="set-none" role="status">Nothing matches. Try another word, like kit or import.</div>}
-      </nav>
+      </div>
+      {!isCoach && <div className="banner"><Lock size={15} /><span>Only a coach can edit team details and manage data.</span></div>}
 
+      {on("team") && <>
       {group("team")}
       <div className="card">
         <div className="label" style={{ marginBottom: 12 }}>Team details</div>
@@ -3587,12 +3597,28 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
       </div>
 
       {isCoach && <SeasonCard team={data.team} patchLocal={patchLocal} />}
+      </>}
 
-      {isCoach && <>
+      {isAdmin && teamSlug && on("setup") && <>
+        {group("setup")}
+        <div className="card">
+          <div className="note" style={{ marginBottom: 4 }}>What the club sets for this team. Each opens this team's form in club admin, at that step.</div>
+          {CLUB_SETUP.map(([step, title, sub]) => (
+            <a key={step} className="hs-row set-row" href={`/admin?edit=${encodeURIComponent(teamSlug)}&step=${step}`}>
+              <span className="txt"><b>{title}</b><span>{sub}</span></span>
+              {chevron}
+            </a>
+          ))}
+        </div>
+      </>}
+
+      {isCoach && on("look") && <>
         {group("look")}
         <ClubLogoCard team={data.team} patchLocal={patchLocal} sites={!!account} />
         <KitCard team={data.team} patchLocal={patchLocal} />
+      </>}
 
+      {isCoach && on("matchday") && <>
         {group("matchday")}
         <MatchFormatCards team={data.team} saves={formatSaves} />
         <LineupRulesCard team={data.team} patchLocal={patchLocal} queueFor={queueFor} />
@@ -3606,14 +3632,16 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
         )}
       </>}
 
-      {group("parents")}
-      {isCoach && <ParentsSeeCard team={data.team} patchLocal={patchLocal} queueFor={queueFor} />}
-      <div className="card">
-        <div className="label" style={{ marginBottom: 12 }}>Team knowledge (for Ask)</div>
-        <KnowledgeEditor data={data} persist={persist} isCoach={isCoach} />
-      </div>
+      {on("parents") && <>
+        {group("parents")}
+        {isCoach && <ParentsSeeCard team={data.team} patchLocal={patchLocal} queueFor={queueFor} />}
+        <div className="card">
+          <div className="label" style={{ marginBottom: 12 }}>Team knowledge (for Ask)</div>
+          <KnowledgeEditor data={data} persist={persist} isCoach={isCoach} />
+        </div>
+      </>}
 
-      {isCoach && has("data") && <>
+      {isCoach && on("data") && <>
         {group("data")}
         <a className="card set-link" href="/league">
           <span className="ico"><Trophy size={16} aria-hidden="true" /></span>
@@ -3628,6 +3656,7 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
         </div>
       </>}
 
+      {on("help") && <>
       {group("help")}
       <div className="card">
         <div className="label" style={{ marginBottom: 8 }}>How sharing works</div>
@@ -3652,9 +3681,11 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
           For a calendar that stays in sync, open the <b>Calendar</b> tab and use <b>Add to your calendar</b>: Google, Apple and Outlook each subscribe to the team's live calendar, so a changed time or a new game follows on its own.
         </div>
       </div>
+      </>}
     </>
   );
 }
+
 
 // The game's kit on its Edit sheet. With the team's kit set (Team settings),
 // the two kits, the team's chosen unless this game was switched: picking the
@@ -4663,14 +4694,10 @@ function Modal({ modal, setModal, data, persist, patchLocal, isCoach, setIsCoach
 
 // Viewing-as sheet (header hat chip). Account mode: the person's roles on
 // this team (tap one to wear it), then three areas: "This team" (Team
-// settings, for a coach), "Club" (Club admin for the people who run the club,
-// with a super admin's sections of it each a tap away) and "You" (Switch team
+// settings, for a coach), "Club" (Club admin for the people who run the club) and "You" (Switch team
 // back to My teams, the AI assistant page (/connect, when AI connections are
 // on)), and Sign out. Other teams are not listed here: My teams
 // is the one place for that, and it shows only the teams the person is on.
-// The super admin's sections of /admin (components/AccessManager.jsx SECTIONS),
-// offered from the sheet so each is one tap away.
-const CLUB_SECTIONS = [["teams", "Teams"], ["people", "People"], ["logos", "Logos"], ["plans", "Session plans"], ["questions", "Questions"], ["access", "Access"]];
 function HatsSheet({ data, me, isCoach, isAdmin, wear, signOut, openSettings, aiWaiting = null }) {
   const hats = me ? (me.hats || []) : [];
   const hatInitials = (h) => {
@@ -4711,17 +4738,12 @@ function HatsSheet({ data, me, isCoach, isAdmin, wear, signOut, openSettings, ai
       {isCoach && (<>
         <div className="label hs-label">This team</div>
         <Row onClick={openSettings} lead={<span className="ico"><SettingsIcon size={16} /></span>} title="Team settings"
-          sub="Logo and kit, match day, what parents see, fixtures and data" right={chevron} />
+          sub="Details, match format, duties and what parents can see" right={chevron} />
       </>)}
       {isAdmin && (<>
         <div className="label hs-label">Club</div>
         <Row href="/admin" lead={<span className="ico"><ShieldCheck size={16} /></span>} title="Club admin"
           sub={me.admin ? "Every team, and who can do what" : "Every team"} right={chevron} />
-        {me.admin && (
-          <div className="hs-chips" role="group" aria-label="Club admin sections">
-            {CLUB_SECTIONS.map(([key, label]) => <a key={key} className="chip lnk" href={key === "teams" ? "/admin" : `/admin?section=${key}`}>{label}</a>)}
-          </div>
-        )}
       </>)}
       {(canSwitch || aiWaiting !== null) && (<>
         <div className="label hs-label">You</div>

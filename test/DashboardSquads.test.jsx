@@ -327,6 +327,8 @@ describe("Settings — competition squads", () => {
   const openSettings = async () => {
     fireEvent.click(chip());
     fireEvent.click(await screen.findByText("Team settings"));
+    // Every group down the page, as the tests below look across them.
+    fireEvent.click(within(screen.getByRole("group", { name: "Team settings sections" })).getByRole("button", { name: "All" }));
     await screen.findByText("Team details");
   };
   const sw = (name) => screen.getByRole("switch", { name });

@@ -99,6 +99,13 @@ export default function AccessManager({ adminEmail, scope = "super" }) {
       title={superAdmin ? "Club admin" : "Club teams"}
       kicker={`${superAdmin ? "Super admin" : "Club admin"} · ${adminEmail}`}
       right={<SignOutButton className="adm-hpill" />}
+      tabs={superAdmin && (
+        // The same two tabs as a team's Settings: Team goes back to the open team's.
+        <nav className="adm-seg adm-tabs" aria-label="Settings">
+          <a href="/?settings=1">Team</a>
+          <button type="button" className="on" aria-current="page">Club</button>
+        </nav>
+      )}
     >
       {err && <div className="adm-msg err" role="alert">{err}</div>}
 

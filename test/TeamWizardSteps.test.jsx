@@ -1009,3 +1009,27 @@ describe("TeamWizard steps — what is checked before saving, and what is said a
     expect(calls.filter((c) => c.method === "DELETE").map((c) => c.body.slug)).toEqual(["u8-white", "riverside-u9"]);
   });
 });
+
+describe("TeamWizard — opened at a team's step from the address", () => {
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("?edit=<slug>&step=coaches opens that team's form at Coaches and clears the address", async () => {
+    window.history.replaceState(null, "", `/admin?edit=${U8.slug}&step=coaches`);
+    await open();
+    expect(await screen.findByRole("heading", { name: `Edit ${U8.name}` })).toBeTruthy();
+    expect(document.querySelector('.adm-steps button[aria-current="step"] .t').textContent).toBe("Coaches");
+    expect(window.location.search).toBe("");
+  });
+
+  it("an unknown team or step is left alone: no form, or the form at its first step", async () => {
+    window.history.replaceState(null, "", "/admin?edit=nobody&step=coaches");
+    await open();
+    expect(screen.queryByRole("heading", { name: /^Edit / })).toBeNull();
+    cleanup();
+    window.history.replaceState(null, "", `/admin?section=teams&edit=${U8.slug}&step=players`);
+    await open();
+    expect(await screen.findByRole("heading", { name: `Edit ${U8.name}` })).toBeTruthy();
+    expect(document.querySelector('.adm-steps button[aria-current="step"] .t').textContent).toBe("Team");
+    expect(window.location.search).toBe("?section=teams");
+  });
+});

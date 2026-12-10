@@ -117,6 +117,16 @@ describe("AccessManager — the shell", () => {
     expect(screen.queryByRole("heading", { name: "Club admins" })).toBeNull();
   });
 
+  it("a super admin gets the Team and Club tabs of Settings, with Team going back to the open team's; a club admin gets none", async () => {
+    render(<AccessManager adminEmail="boss@club.com" scope="super" />);
+    const tabs = within(screen.getByRole("navigation", { name: "Settings" }));
+    expect(tabs.getByRole("link", { name: "Team" }).getAttribute("href")).toBe("/?settings=1");
+    expect(tabs.getByRole("button", { name: "Club" }).getAttribute("aria-current")).toBe("page");
+    cleanup();
+    render(<AccessManager adminEmail="td@club.com" scope="club" />);
+    expect(screen.queryByRole("navigation", { name: "Settings" })).toBeNull();
+  });
+
   it("Access holds view-as, club admins, the overrides and the role table", async () => {
     await renderSuper();
     expect(sectionButton("Access").getAttribute("aria-pressed")).toBe("true");

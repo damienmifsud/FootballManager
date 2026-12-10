@@ -77,6 +77,8 @@ const enterCoachMode = async () => {
 const openSettings = async () => {
   await openChip();
   fireEvent.click(await screen.findByText("Team settings"));
+  // Every group down the page, as the tests below look across them.
+  fireEvent.click(within(screen.getByRole("group", { name: "Team settings sections" })).getByRole("button", { name: "All" }));
   await screen.findByText("Team details");
 };
 const back = () => fireEvent.click(screen.getByRole("button", { name: "Back" }));

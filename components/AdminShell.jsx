@@ -39,6 +39,11 @@ export const ADMIN_CSS = `
 .adm-hkick{font-size:11px;color:var(--muted);font-weight:600;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .adm-hpill{background:var(--soft);color:var(--ink);border:none;border-radius:999px;padding:7px 12px;font:inherit;font-size:12px;font-weight:800;
   cursor:pointer;min-height:32px;flex-shrink:0;white-space:nowrap;}
+/* Team and Club along the top of the settings pages, under the header row */
+.adm-head-tabs{max-width:560px;margin:0 auto;padding:0 16px 10px;}
+.adm-tabs a{flex:1;border-radius:11px;padding:10px;font-size:13px;font-weight:800;min-height:40px;color:var(--muted);text-decoration:none;
+  display:inline-flex;align-items:center;justify-content:center;}
+.adm-tabs a:focus-visible{outline:2px solid var(--pitch);outline-offset:2px;}
 /* column and cards */
 .adm main{padding-bottom:40px;}
 .adm-col{max-width:560px;margin:0 auto;padding:16px 16px 0;display:flex;flex-direction:column;gap:var(--card-gap);}
@@ -311,7 +316,7 @@ export function AdminStyle() {
 // the team hub, title, kicker, an optional control on the right) and the
 // 560 px column. `after` renders below the column at the wide width (the
 // league page's embedded draw).
-export function AdminPage({ title, kicker, backHref = "/", backLabel = "Back to the team hub", right, after, children }) {
+export function AdminPage({ title, kicker, backHref = "/", backLabel = "Back to the team hub", right, tabs, after, children }) {
   return (
     <div className="adm">
       <AdminStyle />
@@ -324,6 +329,7 @@ export function AdminPage({ title, kicker, backHref = "/", backLabel = "Back to 
           </div>
           {right}
         </div>
+        {tabs && <div className="adm-head-tabs">{tabs}</div>}
       </header>
       <main>
         <div className="adm-col">{children}</div>

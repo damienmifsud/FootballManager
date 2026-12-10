@@ -135,6 +135,8 @@ describe("a save the hub sends after it has been left by Back", () => {
     const page = await hubFromLeague();
     fireEvent.click(screen.getByRole("button", { name: "Viewing as" }));
     fireEvent.click(await screen.findByText("Team settings"));
+    // Every group down the page, as the tests below look across them.
+    fireEvent.click(within(screen.getByRole("group", { name: "Team settings sections" })).getByRole("button", { name: "All" }));
     fireEvent.click(await screen.findByRole("switch", { name: "Everyone is in the Premier squad" }));
     await waitFor(() => expect(first).toBeTypeOf("function"));
     fireEvent.click(await screen.findByRole("switch", { name: "Bella Brown is in the Premier squad" }));
@@ -170,6 +172,8 @@ describe("a save the hub sends after it has been left by Back", () => {
     const settings = async () => {
       fireEvent.click(screen.getByRole("button", { name: "Viewing as" }));
       fireEvent.click(await screen.findByText("Team settings"));
+      // Every group down the page, as the tests below look across them.
+      fireEvent.click(within(screen.getByRole("group", { name: "Team settings sections" })).getByRole("button", { name: "All" }));
     };
     const bella = () => screen.findByRole("switch", { name: "Bella Brown is in the Premier squad" });
     const page = await hubFromLeague();
@@ -201,6 +205,8 @@ describe("a save the hub sends after it has been left by Back", () => {
     const settings = async () => {
       fireEvent.click(screen.getByRole("button", { name: "Viewing as" }));
       fireEvent.click(await screen.findByText("Team settings"));
+      // Every group down the page, as the tests below look across them.
+      fireEvent.click(within(screen.getByRole("group", { name: "Team settings sections" })).getByRole("button", { name: "All" }));
     };
     const page = await hubFromLeague();
     await settings();

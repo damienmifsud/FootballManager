@@ -1031,6 +1031,26 @@ export default function TeamWizard({ onTeamsChanged, scope = "club" }) {
     document.getElementById(`${uid}-${stepKey}`)?.focus?.();
     wizardRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
   }, [stepKey, uid]);
+  // /admin?edit=<slug>&step=<key>: a team's own Settings (Club set-up) sends an
+  // admin straight to that team's form at that step. Asked once, as the teams
+  // arrive, and taken out of the address so a reload doesn't open it again.
+  const askedFor = useRef(false);
+  useEffect(() => {
+    if (askedFor.current || !teams) return;
+    askedFor.current = true;
+    let q;
+    try { q = new URLSearchParams(window.location.search); } catch { return; }
+    const slug = q.get("edit"), step = q.get("step");
+    if (!slug) return;
+    q.delete("edit"); q.delete("step");
+    try { window.history.replaceState(null, "", window.location.pathname + (q.toString() ? `?${q}` : "")); } catch {}
+    const t = teams.find((x) => x.slug === slug);
+    if (!t || t.readFailed) return;
+    openEdit(t);
+    if (STEPS.some((st) => st.key === step && !st.create)) setStepKey(step);
+    setTimeout(() => wizardRef.current?.scrollIntoView?.({ block: "start" }), 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [teams]);
   // The new team's panel takes the focus, and comes into view, as it appears.
   useEffect(() => {
     if (!created) return;

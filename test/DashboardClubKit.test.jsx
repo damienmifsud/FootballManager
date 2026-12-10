@@ -41,6 +41,8 @@ const toSettings = async () => {
   await waitFor(() => expect(screen.getByRole("button", { name: "Viewing as" }).textContent).toBe("Coach"));
   await openChip();
   fireEvent.click(await screen.findByText("Team settings"));
+  // Every group down the page, as the tests below look across them.
+  fireEvent.click(within(screen.getByRole("group", { name: "Team settings sections" })).getByRole("button", { name: "All" }));
   await screen.findByText("Team details");
   return screen.getByText("Playing kit", { selector: ".label" }).closest(".card");
 };
