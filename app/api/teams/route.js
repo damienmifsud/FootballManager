@@ -10,6 +10,7 @@ import { sanitizePlayers } from "@/lib/majestri";
 import { sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo, DEFAULT_FEATURES, sanitizeParentsSee, DEFAULT_PARENTS_SEE, sanitizeSeason, sanitizeStrip, sanitizeKit, kitOver, sanitizeClub, sanitizeSuggestCoaches, teamFeatures, teamParentsSee, getStaff, staffError } from "@/lib/teamSetup";
 import { sanitizeCompetitions, competitionsError, squadiFeeds, websiteLinksError, sanitizeSeasonName } from "@/lib/competitions";
 import { cleanFill, ourLogoFill } from "@/lib/clubs";
+import { sanitizeDutyModes } from "@/lib/dutyRotation";
 import { siteUrl } from "@/lib/clubSite";
 
 export const dynamic = "force-dynamic";
@@ -307,6 +308,8 @@ export async function GET(req) {
       whatsapp: doc?.team?.whatsapp || "",
       season: sanitizeSeason(doc?.team?.season),
       features: { ...DEFAULT_FEATURES, ...(doc?.team?.features || {}) },
+      // How each duty is filled, and whether a keeper plays the whole game (lib/dutyRotation.js).
+      dutyModes: sanitizeDutyModes(null, doc?.team?.dutyModes),
       suggestCoaches: sanitizeSuggestCoaches(doc?.team?.suggestCoaches),
       parentsSee: { ...DEFAULT_PARENTS_SEE, ...(doc?.team?.parentsSee || {}) },
       strip: sanitizeStrip(doc?.team?.strip),
@@ -441,6 +444,7 @@ export async function POST(req) {
           staff: sanitizeStaff(body.staff),
           matchFormat: defaultFormatForAgeGroup(team.ageGroup),
           features,
+          ...(Object.keys(sanitizeDutyModes(body.dutyModes)).length ? { dutyModes: sanitizeDutyModes(body.dutyModes) } : {}),
           suggestCoaches: gate.clubAdmin ? [] : sanitizeSuggestCoaches(body.suggestCoaches),
           parentsSee: sanitizeParentsSee(body.parentsSee),
           ...(sanitizeStrip(body.strip) ? { strip: sanitizeStrip(body.strip) } : {}),
@@ -531,7 +535,7 @@ export async function PATCH(req) {
 
   // Doc-held fields (shown throughout the dashboard) update in place too.
   let docUpdated = false;
-  if (body.division != null || body.whatsapp != null || body.features != null || body.suggestCoaches != null || body.parentsSee != null || body.strip != null || body.club != null || body.kitChanges != null ||
+  if (body.division != null || body.whatsapp != null || body.features != null || body.dutyModes != null || body.suggestCoaches != null || body.parentsSee != null || body.strip != null || body.club != null || body.kitChanges != null ||
       body.name != null || body.ageGroup != null || body.logo != null || body.logoFill != null || body.logoSite != null || body.staff != null || body.season !== undefined ||
       body.squadi != null || body.sides != null) {
     // Made over the document as stored when written (lib/store.js updateData).
@@ -561,6 +565,8 @@ export async function PATCH(req) {
         const features = sanitizeFeatures(overSwitches(teamFeatures(teamDoc), body.features));
         teamDoc.features = gate.clubAdmin ? { ...features, suggest: teamFeatures(teamDoc).suggest } : features;
       }
+      // How the goalkeeper duty runs: what was sent, over the team's as stored.
+      if (body.dutyModes != null) teamDoc.dutyModes = sanitizeDutyModes(body.dutyModes, teamDoc.dutyModes);
       // Which of the team's coaches may use Suggest (only matters while it's on).
       if (body.suggestCoaches != null && !gate.clubAdmin) teamDoc.suggestCoaches = sanitizeSuggestCoaches(body.suggestCoaches);
       if (body.parentsSee != null) teamDoc.parentsSee = sanitizeParentsSee(overSwitches(teamParentsSee(teamDoc), body.parentsSee));

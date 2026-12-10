@@ -312,3 +312,14 @@ describe("a competition's format", () => {
     expect(resolveFormat(data(), fives).gameLength).toBe(30);
   });
 });
+
+describe("seedAssignments with a keeper each period", () => {
+  it("gives each period's blocks that period's keeper", () => {
+    const segments = computeSegments(40, 2, [10, 30]);
+    const positions = makePositions([2, 3, 1], true);
+    const roster = [{ id: "a", available: true }, { id: "b", available: true }, { id: "c", available: false }];
+    expect(seedAssignments(segments, positions, roster, ["a", "b"], [0, 0, 1, 1])).toEqual([{ GK: "a" }, { GK: "a" }, { GK: "b" }, { GK: "b" }]);
+    // A keeper who is out, or a period with none, is left empty.
+    expect(seedAssignments(segments, positions, roster, ["c", ""], [0, 0, 1, 1])).toEqual([{}, {}, {}, {}]);
+  });
+});

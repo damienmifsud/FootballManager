@@ -1020,6 +1020,19 @@ volunteered and can't take it; the family that has it can hand it back there. Wi
 asked of volunteers, a family may put its own player in goal (otherwise only a coach
 picks the keeper). The choice is kept in `team.dutyModes` through `/api/team-settings`.
 
+**One keeper a game, or one each half or third.** With Goalkeeper duty on, the coach also
+chooses on the Duties screen how long a keeper plays: The whole game (as it was), or Each
+half (the word follows the team's format: half, third or quarter). With a keeper each
+period, every game has an In goal turn for each of its periods, shown as "In goal · 1st
+half", "In goal · 2nd half": each is assigned, auto-assigned, volunteered for and handed
+on after an Out reply like a duty of its own, and nobody is auto-assigned two turns in
+one game. The planner starts each period with that period's keeper, and a keeper changed
+at the start of a period in the planner goes back to that period's turn. Both choices
+(auto-assigned or volunteers, and whole game or each period) are also asked under
+Goalkeeper duty in the team form. Kept as `team.dutyModes.keeper` (`"game"` or
+`"period"`); the first period's keeper is `fixture.gk` as ever and the later periods'
+`fixture.gk2` to `gk4` (`lib/dutyRotation.js`).
+
 **Replies needed.** The first card on a family's Home lists the replies it still owes for
 the next seven days, one row for each of its players' games and training with no In or
 Out yet, each with a Reply button. A reply the coach or manager gave for them counts, and

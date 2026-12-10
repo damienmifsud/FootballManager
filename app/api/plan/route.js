@@ -6,6 +6,7 @@ import { sanitizePlanShapes } from "@/lib/planner";
 import { THEIR_TRAITS } from "@/lib/shapes";
 import { sanitizeMatchLog, scoreOf } from "@/lib/liveGame";
 import { canCoachGame } from "@/lib/dashboardData";
+import { keeperPatch, keeperPer } from "@/lib/dutyRotation";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,8 @@ export const dynamic = "force-dynamic";
 //          game's goals and coach's notes (lib/liveGame.js); guarded here
 //        score?: { us, them }  never taken from the client: it is always the
 //          goals in matchLog, and a score sent without a log is dropped
-//        gk: "" | a player id from this team's roster
+//        gk: "" | a player id from this team's roster | with a keeper each
+//          half or third, the periods' keepers joined by commas ("a,b")
 export async function POST(req) {
   let body;
   try { body = await req.json(); } catch { return NextResponse.json({ error: "bad json" }, { status: 400 }); }
@@ -77,7 +79,13 @@ export async function POST(req) {
     if (!canCoachGame(data, data.fixtures.find((f) => f.id === fixtureId), v.email)) {
       return { reply: NextResponse.json({ error: "That is the other team's game. Its own coach plans it." }, { status: 403 }) };
     }
-    if (gk && !(data.players || []).some((p) => p.id === gk)) {
+    // The keeper sent: one id, or with a keeper each half or third the
+    // periods' ids joined by commas (lib/dutyRotation.js keeperPatch), each
+    // written to its own slot (gk, gk2, ...). A team with one keeper a game
+    // takes only the first.
+    const keepers = gk === undefined ? {} : keeperPatch(gk);
+    if (keeperPer(data.team) !== "period") for (const k of Object.keys(keepers)) if (k !== "gk") delete keepers[k];
+    if (Object.values(keepers).some((id) => id && !(data.players || []).some((p) => p.id === id))) {
       return { reply: NextResponse.json({ error: "no such player" }, { status: 400 }) };
     }
 
@@ -89,7 +97,7 @@ export async function POST(req) {
       fixtures: data.fixtures.map((f) => {
         if (f.id !== fixtureId) return f;
         const merged = { ...f, plan };
-        if (gk !== undefined && (f.gk ?? "") !== gk) merged.gk = gk;
+        for (const [k, id] of Object.entries(keepers)) if ((f[k] ?? "") !== id) merged[k] = id;
         return merged;
       })
     };

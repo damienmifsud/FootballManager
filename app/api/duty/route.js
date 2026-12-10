@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { updateData } from "@/lib/store";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { teamFeatures } from "@/lib/teamSetup";
-import { autoAssign, withDuty, dutyMode } from "@/lib/dutyRotation";
+import { autoAssign, withDuty, dutyMode, dutySlots, isDutySlot, slotDuty, keeperPer } from "@/lib/dutyRotation";
 
 export const dynamic = "force-dynamic";
 
@@ -26,14 +26,20 @@ export const dynamic = "force-dynamic";
 // slot; clearing gk leaves the plan alone (the planner's own write-back
 // through /api/plan covers the other direction).
 //
-// Body: { fixtureId, duty: "fruit" | "gk" | "jersey", playerId }  — "" clears
-// Response: { ok: true, fixture: { id, fruit, gk, jersey } }
+// A keeper each half or third (team.dutyModes.keeper): the in-goal duty then
+// has a slot per period, "gk" for the first and "gk2" / "gk3" / "gk4" for the
+// later ones, each written like a duty of its own, and each moving the plan's
+// keeper for its period. A slot the game has no period for is refused.
+//
+// Body: { fixtureId, duty: "fruit" | "gk" | "jersey" | "gk2".."gk4", playerId }  — "" clears
+// Response: { ok: true, fixture: { id, fruit, gk, jersey, gk2?, gk3?, gk4? } }
 //
 // Auto-assign (coach hat only): { duty, auto: true, fixtureIds: [...] } fills
 // the empty slots of those games by squad-order rotation (lib/dutyRotation.js),
 // keeping every slot that already holds someone. Games already played or
 // scored are left alone.
-// Response: { ok: true, assigned: [{ fixtureId, playerId }] }
+// Response: { ok: true, assigned: [{ fixtureId, playerId, slot? }] }  (slot: a
+// later period's in-goal slot)
 
 const DUTY_FEATURE = { fruit: "fruitDuty", gk: "gkDuty", jersey: "jerseyDuty" };
 
@@ -71,8 +77,9 @@ async function auto(req, body) {
       .map((f) => f.id));
     const assigned = autoAssign(data, duty, [...open]);
     if (!assigned.length) return { reply: NextResponse.json({ ok: true, assigned }) };
-    const pick = new Map(assigned.map((a) => [a.fixtureId, a.playerId]));
-    const next = { ...data, fixtures: data.fixtures.map((f) => (pick.has(f.id) ? settle(withDuty(f, duty, pick.get(f.id)), duty) : f)) };
+    const perPeriod = keeperPer(data.team) === "period";
+    const next = { ...data, fixtures: data.fixtures.map((f) => assigned.filter((a) => a.fixtureId === f.id)
+      .reduce((g, a) => settle(withDuty(g, a.slot || duty, a.playerId, perPeriod), a.slot || duty), f)) };
     return { write: next, reply: NextResponse.json({ ok: true, assigned }) };
   });
   return reply;
@@ -89,7 +96,7 @@ export async function POST(req) {
   if (!fixtureId || typeof fixtureId !== "string" || typeof playerId !== "string") {
     return NextResponse.json({ error: "bad request" }, { status: 400 });
   }
-  if (!Object.prototype.hasOwnProperty.call(DUTY_FEATURE, duty)) {
+  if (typeof duty !== "string" || !isDutySlot(duty)) {
     return NextResponse.json({ error: "bad duty" }, { status: 400 });
   }
 
@@ -105,8 +112,12 @@ export async function POST(req) {
     if (!data) return { reply: NextResponse.json({ error: "no data" }, { status: 404 }) };
     const fixture = (data.fixtures || []).find((f) => f.id === fixtureId);
     if (!fixture) return { reply: NextResponse.json({ error: "no such fixture" }, { status: 404 }) };
-    if (!teamFeatures(data.team)[DUTY_FEATURE[duty]]) {
+    if (!teamFeatures(data.team)[DUTY_FEATURE[slotDuty(duty)]]) {
       return { reply: NextResponse.json({ error: "duty turned off" }, { status: 400 }) };
+    }
+    // A later period's keeper only where the game has that period's slot.
+    if (!dutySlots(data, fixture, slotDuty(duty)).includes(duty)) {
+      return { reply: NextResponse.json({ error: "bad duty" }, { status: 400 }) };
     }
     if (playerId && !(data.players || []).some((p) => p.id === playerId)) {
       return { reply: NextResponse.json({ error: "no such player" }, { status: 400 }) };
@@ -116,7 +127,7 @@ export async function POST(req) {
     const hat = v.hat || {};
     if (hat.role === "parent") {
       // In goal is the coach's to pick, unless they've asked for volunteers.
-      if (duty === "gk" && dutyMode(data.team, "gk") !== "volunteer") return { reply: refuse(GK_COACH_ONLY) };
+      if (slotDuty(duty) === "gk" && dutyMode(data.team, "gk") !== "volunteer") return { reply: refuse(GK_COACH_ONLY) };
       const own = hat.playerIds || [];
       const current = fixture[duty] || "";
       if (playerId && !own.includes(playerId)) return { reply: refuse(OWN_CHILD_ONLY) };
@@ -134,7 +145,7 @@ export async function POST(req) {
       fixtures: data.fixtures.map((f) => {
         if (f.id !== fixtureId) return f;
         // Any new choice settles a duty that was handed on after an Out reply.
-        const merged = settle(withDuty(f, duty, playerId), duty);
+        const merged = settle(withDuty(f, duty, playerId, keeperPer(data.team) === "period"), duty);
         saved = merged;
         return merged;
       })
@@ -143,7 +154,10 @@ export async function POST(req) {
       write: next,
       reply: NextResponse.json({
         ok: true,
-        fixture: { id: saved.id, fruit: saved.fruit || "", gk: saved.gk || "", jersey: saved.jersey || "" }
+        fixture: {
+          id: saved.id, fruit: saved.fruit || "", gk: saved.gk || "", jersey: saved.jersey || "",
+          ...Object.fromEntries(dutySlots(data, saved, "gk").filter((k) => k !== "gk").map((k) => [k, saved[k] || ""]))
+        }
       })
     };
   });
