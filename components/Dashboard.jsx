@@ -2983,6 +2983,23 @@ function DutyModesCard({ team, patchLocal }) {
           </div>
         );
       })}
+      {enabledDuties(team).includes("gk") && (() => {
+        // One keeper a game, or one each half or third (team.dutyModes.keeper).
+        const unit = periodUnit((team?.matchFormat || defaultFormatForAgeGroup(team?.ageGroup)).periods);
+        const per = keeperPer(team);
+        return (<>
+          <div className="du-mode">
+            <span className="du-mode-name">Keeper plays</span>
+            <div className="du-seg" role="radiogroup" aria-label="How long a keeper plays">
+              {[["game", "The whole game"], ["period", `Each ${unit}`]].map(([m, word]) => (
+                <button key={m} role="radio" aria-checked={per === m} className={"ds-chip" + (per === m ? " on" : "")}
+                  disabled={busy === "keeper"} onClick={() => per !== m && setMode("keeper", m)}>{word}</button>
+              ))}
+            </div>
+          </div>
+          {per === "period" && <div className="note" style={{ marginTop: 6 }}>Each game has an In goal turn for every {unit}, and the planner starts each {unit} with its keeper. Nobody is given two turns in one game.</div>}
+        </>);
+      })()}
       {err && <div className="note" style={{ color: "var(--red)", marginTop: 8 }}>{err}</div>}
     </div>
   );
