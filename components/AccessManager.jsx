@@ -1,12 +1,12 @@
 "use client";
-// The /admin page. Super admins ("super" scope) get five sections: Teams
-// (the team wizard and the league link), People (everyone with a login and
+// The /admin page. Super admins ("super" scope) get six sections: Teams
+// (the team wizard), People (everyone with a login and
 // what each is attached to), Logos (the club logo library: the opposition's
 // logos found on Squadi and Dribl, components/ClubLogos.jsx), Questions
 // (every question asked on the teams' Ask tabs, with who asked it,
 // components/AskLog.jsx) and Access (view-as, club admins, per-team role
 // overrides and the role table). Club admins ("club" scope) get the team
-// wizard, the role table and the league link only, with no sections to
+// wizard, the club's session plans, the role table and the league link only, with no sections to
 // choose between. Talks to /api/access; lib/directory.js applies whatever is
 // saved here on every request.
 //
@@ -224,11 +224,14 @@ export default function AccessManager({ adminEmail, scope = "super" }) {
         </details>
       )}
 
-      {showing("teams") && <Link href="/league" className="adm-card adm-linkcard">
+      {/* The league page is the open team's: a super admin reaches it from that
+          team's settings (Fixtures and data). A club admin has no Team settings,
+          so theirs stays here. */}
+      {!superAdmin && <Link href="/league" className="adm-card adm-linkcard">
         <span className="adm-lc-ic" aria-hidden="true"><Trophy size={18} /></span>
         <span className="adm-lc-body">
           <span className="adm-lc-title">League page</span>
-          <span className="adm-lc-sub">{superAdmin ? "The Squadi draw and ladder, its filter setup and fixture sync" : "The open team's draw and ladder"}</span>
+          <span className="adm-lc-sub">The open team's draw and ladder</span>
         </span>
         <ChevronRight className="chev" size={18} aria-hidden="true" />
       </Link>}

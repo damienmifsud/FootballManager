@@ -126,9 +126,10 @@ label.adm-btn:focus-within{outline:2px solid var(--pitch);outline-offset:2px;}
 /* a section that keeps its place in the column, and its state, while another one shows */
 .adm-sect{display:contents;}
 .adm-sect.off{display:none;}
-.adm-seg{display:flex;background:var(--line);border-radius:13px;padding:3px;gap:3px;}
+.adm-seg{display:flex;background:var(--line);border-radius:13px;padding:3px;gap:3px;overflow-x:auto;scrollbar-width:none;}
+.adm-seg::-webkit-scrollbar{display:none;}
 .adm-seg button{flex:1;border:none;border-radius:11px;padding:10px;font:inherit;font-size:13px;font-weight:800;cursor:pointer;min-height:40px;
-  background:transparent;color:var(--muted);}
+  background:transparent;color:var(--muted);white-space:nowrap;}
 .adm-seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(10,30,18,.08);}
 .adm-sw{width:38px;height:22px;border-radius:999px;background:#D9D3D4;position:relative;flex-shrink:0;transition:background .18s;border:none;padding:0;cursor:pointer;}
 .adm-sw::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);

@@ -107,11 +107,11 @@ describe("AccessManager — the shell", () => {
     for (const token of ["--pitch:#C8102E", "--ink:#1A1012", "--paper:#F4F4F3", "--line:#E7E3E3", "'DM Sans'"]) expect(ADMIN_CSS).toContain(token);
   });
 
-  it("a super admin gets three sections and lands on Teams: the wizard and the league link", async () => {
+  it("a super admin gets sections and lands on Teams: the wizard, with the league page left to the team's own settings", async () => {
     render(<AccessManager adminEmail="boss@club.com" scope="super" />);
     expect(["Teams", "People", "Access"].map((n) => sectionButton(n).getAttribute("aria-pressed"))).toEqual(["true", "false", "false"]);
-    expect(column()).toEqual(["sections", "wizard", "League page"]);
-    expect(screen.getByRole("link", { name: /League page/ }).getAttribute("href")).toBe("/league");
+    expect(column()).toEqual(["sections", "wizard"]);
+    expect(screen.queryByRole("link", { name: /League page/ })).toBeNull();
     // The access cards are a section away, not further down the page.
     await waitFor(() => expect(global.fetch).toHaveBeenCalled());
     expect(screen.queryByRole("heading", { name: "Club admins" })).toBeNull();

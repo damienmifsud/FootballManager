@@ -271,6 +271,71 @@ describe("App — account-mode roles (/api/me)", () => {
     expect(headerKicker()).toBe("Test FC");
   });
 
+  const settingsGroups = () => [...document.querySelectorAll("h2.set-h")].map((h) => h.textContent);
+  const settingsMenu = () => within(screen.getByRole("navigation", { name: "Team settings sections" }));
+  const menuRows = () => settingsMenu().getAllByRole("button").map((b) => b.querySelector("b").textContent);
+
+  it("Team settings opens on a short menu of its groups, and each card sits under its group", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    const groups = ["Team", "Logo and kit", "Match day", "Parents and Ask", "Fixtures and data", "How it works"];
+    expect(menuRows()).toEqual(groups);
+    expect(settingsGroups()).toEqual(groups);
+    // The cards in page order, each after its group's heading.
+    const order = [...document.querySelectorAll("h2.set-h, .wrap .card > .label:first-child")].map((el) => el.textContent);
+    const at = (t) => { const i = order.indexOf(t); expect(i, t).toBeGreaterThan(-1); return i; };
+    expect(at("Team details")).toBeGreaterThan(at("Team"));
+    expect(at("Team staff")).toBeLessThan(at("Logo and kit"));
+    expect(at("Team knowledge (for Ask)")).toBeGreaterThan(at("Parents and Ask"));
+    expect(at("Import & data")).toBeGreaterThan(at("Fixtures and data"));
+    expect(at("How sharing works")).toBeGreaterThan(at("How it works"));
+  });
+
+  it("tapping a group in the menu goes to it", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    const seen = [];
+    Element.prototype.scrollIntoView = function () { seen.push(this.id); };
+    try {
+      fireEvent.click(settingsMenu().getByRole("button", { name: /^Fixtures and data/ }));
+      expect(seen).toEqual(["set-data"]);
+      expect(document.activeElement.id).toBe("set-data");
+    } finally { delete Element.prototype.scrollIntoView; }
+  });
+
+  it("Find a setting narrows the menu to the groups that hold what was typed", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    const find = settingsMenu().getByRole("searchbox", { name: "Find a setting" });
+    fireEvent.change(find, { target: { value: "kit" } });
+    expect(menuRows()).toEqual(["Logo and kit"]);
+    fireEvent.change(find, { target: { value: "IMPORT" } });
+    expect(menuRows()).toEqual(["Fixtures and data"]);
+    fireEvent.change(find, { target: { value: "zzz" } });
+    expect(settingsMenu().queryAllByRole("button")).toEqual([]);
+    expect(settingsMenu().getByRole("status").textContent).toBe("Nothing matches. Try another word, like kit or import.");
+    // The cards below stay as they are: the box only narrows the menu.
+    expect(settingsGroups().length).toBe(6);
+  });
+
+  it("the league page and the duties rota are reached from Team settings", async () => {
+    storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
+    render(<App />);
+    await enterCoachMode();
+    await openSettings();
+    expect(screen.getByRole("link", { name: /^League page/ }).getAttribute("href")).toBe("/league");
+    fireEvent.click(screen.getByRole("button", { name: /^Duties/ }));
+    expect(headerTitle()).toBe("Duties");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(headerTitle()).toBe("Team settings");
+  });
+
   it("one role, one team: the sheet shows the worn coach role with a check, Team settings, and nothing to switch to", async () => {
     meFetch(account({ email: "coach@a.com" }));
     storage.get.mockResolvedValue({ value: JSON.stringify(makeData()) });
@@ -348,8 +413,14 @@ describe("App — account-mode roles (/api/me)", () => {
     expect(screen.getByText("Your roles on this team. Tap one to switch.")).toBeTruthy();
     // One team of their own, so nothing to switch to: the other teams are reached through club admin.
     expect(sheetRows()).toEqual(["Assistant coach", "Parent of Sam", "Team settings", "Club admin"]);
-    expect(sheetLabels()).toEqual(["This team", "You"]);
+    expect(sheetLabels()).toEqual(["This team", "Club"]);
     expect(rowSub("Club admin")).toBe("Every team, and who can do what");
+    // Each section of club admin is one tap from here.
+    const sections = within(screen.getByRole("group", { name: "Club admin sections" })).getAllByRole("link");
+    expect(sections.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Teams", "/admin"], ["People", "/admin?section=people"], ["Logos", "/admin?section=logos"],
+      ["Session plans", "/admin?section=plans"], ["Questions", "/admin?section=questions"], ["Access", "/admin?section=access"]
+    ]);
     expect(document.querySelector(".sheet").textContent).not.toContain("Super admin");
     expect(screen.queryByText("Bees FC")).toBeNull();
   });
@@ -364,7 +435,8 @@ describe("App — account-mode roles (/api/me)", () => {
     await expectChip("Super admin");
     await openChip();
     expect(screen.getByText("You're not on this team yourself. You're here as the club's super admin.")).toBeTruthy();
-    expect(sheetRows()).toEqual(["Super admin", "Team settings", "Switch team", "Club admin"]);
+    expect(sheetRows()).toEqual(["Super admin", "Team settings", "Club admin", "Switch team"]);
+    expect(sheetLabels()).toEqual(["This team", "Club", "You"]);
     expect(rowSub("Switch team")).toBe("My teams: 1");
     expect(hatRow("Super admin").querySelector('[aria-label="Current role"]')).toBeTruthy();
   });
@@ -393,7 +465,9 @@ describe("App — account-mode roles (/api/me)", () => {
     await openChip();
     expect(screen.getByText("You're not on this team yourself. You're here as a club admin, view only.")).toBeTruthy();
     expect(sheetRows()).toEqual(["Club admin (view only)", "Club admin"]);
-    expect(sheetLabels()).toEqual(["You"]);
+    expect(sheetLabels()).toEqual(["Club"]);
+    // The sections are the super admin's: a club admin has one page.
+    expect(screen.queryByRole("group", { name: "Club admin sections" })).toBeNull();
   });
 
   it("admins get a Club admin link in the sheet (creating a team lives there), plus Sign out", async () => {
