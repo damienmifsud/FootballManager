@@ -226,19 +226,21 @@ describe("TeamWizard club — a new team's name is suggested until the admin typ
   });
 });
 
-describe("TeamWizard club — a club that is already on the site", () => {
-  it("is not asked its logo or kit colours again: the Club page says it is set up, and the team is what is left", async () => {
+describe("TeamWizard club — what choosing the club finds", () => {
+  it("says back the kit colours found for the club, with the pickers folded away until they are wanted", async () => {
     await open();
     addTeam();
-    expect(look().getByRole("group", { name: "Home kit colour" })).toBeTruthy();
+    const found = () => step("Club").getByRole("status").textContent;
+    expect(found()).toBe("Home kit: redAway kit: blueThe usual colours, until a club is chosen.");
+    const fold = step("Club").getByRole("button", { name: "Change the kit colours or logo" });
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    // A club already on the site is asked no differently: its colours are found the same way.
     pickClub("bris", "Brisbane City FC");
-    expect(step("Club").getByRole("status").textContent).toBe("Brisbane City FC is already set up, with its logo and kit colours. Go on to the team.");
-    expect(screen.queryByRole("group", { name: "Home kit colour", hidden: true })).toBeNull();
-    expect(subs()).not.toContain("Team logo");
-    // A club of its own asks them again.
+    expect(found()).toBe("Home kit: sky blueAway kit: navyFound in Football Queensland's kit register.");
     typeClub("Valley Wanderers");
-    expect(look().getByRole("group", { name: "Home kit colour" })).toBeTruthy();
-    expect(subs()).toContain("Team logo");
+    expect(found()).toBe("Home kit: redAway kit: blueNo colours are on record for this club, so these are the usual ones.");
+    fireEvent.click(fold);
+    expect(step("Club").getByRole("group", { name: "Home kit colour" })).toBeTruthy();
   });
 });
 
@@ -247,6 +249,7 @@ describe("TeamWizard club — home and away kit colours", () => {
     teams = [U8]; // no club is on the site yet, so the club's own questions are asked
     await open();
     addTeam();
+    fireEvent.click(step("Club").getByRole("button", { name: "Change the kit colours or logo" }));
     expect(colourOf("Home")).toEqual(["red"]);
     expect(colourOf("Away")).toEqual(["royal blue"]);
     expect(swatches("Home").getAllByRole("button").map((b) => b.getAttribute("aria-label")))

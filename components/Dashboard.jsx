@@ -1674,7 +1674,7 @@ export default function App({ view } = {}) {
         {screen === "ask" && <AskTab {...{ data, isCoach, account }} />}
         {screen === "duties" && <DutiesTab {...{ data, isCoach, me, setModal, patchLocal, showToast }} />}
         {screen === "stats" && <StatsTab {...{ data, stats, openMatch, openPlayer }} />}
-        {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current, squadSaves: squadSaves.current, queueFor, onOpen: push, isAdmin, teamSlug: me?.teamSlug || "", siteAdmin: !!me?.admin, clubSetsLook: !!me?.clubSetsLook, view, viewOnly: !!(me?.viewingAs || view?.viewingAs), group: settingsGroup, setGroup: setSettingsGroup }} />}
+        {screen === "settings" && <SettingsTab {...{ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves: formatSaves.current, squadSaves: squadSaves.current, queueFor, onOpen: push, isAdmin, teamSlug: me?.teamSlug || "", siteAdmin: !!me?.admin, view, viewOnly: !!(me?.viewingAs || view?.viewingAs), group: settingsGroup, setGroup: setSettingsGroup }} />}
       </div>
 
       <nav className={"nav" + (typing ? " hide" : "")} aria-label="Main">
@@ -3563,7 +3563,7 @@ const SETTINGS_GROUPS = [
   { id: "data", title: "Fixtures", coach: true }
 ];
 
-function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves, squadSaves, queueFor, onOpen, isAdmin = false, siteAdmin = false, clubSetsLook = false, view = null, viewOnly = false, teamSlug = "", group: picked = "all", setGroup = () => {} }) {
+function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal, account, formatSaves, squadSaves, queueFor, onOpen, isAdmin = false, siteAdmin = false, view = null, viewOnly = false, teamSlug = "", group: picked = "all", setGroup = () => {} }) {
   // Draft of the Team-details fields only (name, age group, division, staff,
   // WhatsApp, PIN). data.team also changes when a settings card writes
   // parentsSee/matchFormat/rules through its narrow route, so the draft only
@@ -3642,8 +3642,8 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
       </>}
 
       {isCoach && on("team") && <>
-        {!clubSetsLook && <ClubLogoCard team={data.team} patchLocal={patchLocal} sites={!!account} />}
-        <KitCard team={data.team} patchLocal={patchLocal} clubSets={clubSetsLook} isAdmin={isAdmin} />
+        <ClubLogoCard team={data.team} patchLocal={patchLocal} sites={!!account} />
+        <KitCard team={data.team} patchLocal={patchLocal} />
       </>}
 
       {isCoach && on("matchday") && <>
@@ -3750,7 +3750,7 @@ function GameKitField({ team, f, setF }) {
 // (team.kit, from the palette in lib/clubDirectory.js; red and blue until one
 // is chosen). Written through /api/team-settings like the cards below; a game
 // can still be switched to the other kit on its Edit sheet.
-function KitCard({ team, patchLocal, clubSets = false, isAdmin = false }) {
+function KitCard({ team, patchLocal }) {
   const named = useContext(PageNamed);
   const cur = sanitizeStrip(team?.strip);
   const kits = teamKits(team);
@@ -3823,8 +3823,7 @@ function KitCard({ team, patchLocal, clubSets = false, isAdmin = false }) {
       <div className="note" style={{ marginTop: 10 }}>{k
         ? `Games are in the ${k.colour} ${k.name} unless you switch one on its Edit sheet, for a colour clash.`
         : "Pick the kit this team wears. You can still switch any one game to the other kit on its Edit sheet."}</div>
-      {clubSets && <div className="note" style={{ marginTop: 10 }}>The club sets the logo and the kit colours for all its teams.{isAdmin && <> <a className="ghostlink" href="/admin#club-look">Change them in Club</a></>}</div>}
-      {!clubSets && kits.map((x) => {
+      {kits.map((x) => {
         const side = x.side.toLowerCase();
         return (
           <div key={x.strip} style={{ marginTop: 14 }}>

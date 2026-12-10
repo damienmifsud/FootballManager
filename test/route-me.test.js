@@ -10,7 +10,7 @@ const { auth, teamBySlug, membershipsForEmail, isAdminEmail, viewingAs } = vi.ho
 }));
 vi.mock("@/auth", () => ({ auth }));
 vi.mock("@/lib/teams", () => ({ teamBySlug }));
-vi.mock("@/lib/directory", () => ({ membershipsForEmail, isAdminEmail, viewingAs, clubHasAdmin: async () => false }));
+vi.mock("@/lib/directory", () => ({ membershipsForEmail, isAdminEmail, viewingAs, coachClubTeams: async () => [] }));
 
 const NAMES = { a: "Team A", b: "Team B" };
 

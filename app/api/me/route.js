@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { isAdminEmail, viewingAs, clubHasAdmin, coachClubTeams } from "@/lib/directory";
-import { getData } from "@/lib/store";
+import { isAdminEmail, viewingAs, coachClubTeams } from "@/lib/directory";
 import { resolveViewer, viewerError } from "@/lib/viewer";
 import { hatsFor, teamsFor, hasChoice } from "@/lib/hats";
 
@@ -25,10 +24,6 @@ export const dynamic = "force-dynamic";
 // own teams. `canSwitch` says whether there is any choice at all (more than
 // one team, or more than one hat on some team). `memberships` stays as the raw
 // rows for older callers.
-const clubSetsLook = async (team) => {
-  try { const doc = await getData(team.slug); return await clubHasAdmin(doc?.team?.club ?? team.club); } catch { return false; }
-};
-
 const standsIn = async (email, slug) => { try { return (await coachClubTeams(email)).includes(slug); } catch { return false; } };
 
 export async function GET(req) {
@@ -62,9 +57,7 @@ export async function GET(req) {
     email,
     admin: !impersonating && isAdminEmail(realEmail),
     clubAdmin: memberships.some((m) => !!m.clubAdmin),
-    // The team's club has signed up, so the club sets the logo and kit colours.
-    ...(await clubSetsLook(team) ? { clubSetsLook: true } : {}),
-    // A coach whose club has no club admin stands in for one, for their own team.
+    // A coach is their own team's club admin: the Club page, for their own team.
     ...(await standsIn(email, team.slug) ? { clubFallback: true } : {}),
     ...(impersonating ? { viewingAs: impersonating, realAdmin: true } : {}),
     teamSlug: team.slug,

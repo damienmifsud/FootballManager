@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
-import { lookOf } from "@/lib/clubLook";
 import crypto from "crypto";
 import { updateStoredTeams, getData, updateData, deleteData, StoreBusyError } from "@/lib/store";
 import { getTeams, mergeTeams, clearTeamsCache } from "@/lib/teams";
 import { auth } from "@/auth";
-import { isAdminEmail, clubAdminClub, sameClub, inAdminClub, membershipsForEmail, viewingAs, coachClubTeams } from "@/lib/directory";
+import { isAdminEmail, clubAdminClub, sameClub, inAdminClub, membershipsForEmail, viewingAs } from "@/lib/directory";
 import { defaultFormatForAgeGroup } from "@/lib/planner";
 import { sanitizePlayers } from "@/lib/majestri";
-import { sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo, DEFAULT_FEATURES, sanitizeParentsSee, DEFAULT_PARENTS_SEE, sanitizeSeason, sanitizeStrip, sanitizeKit, kitOver, sanitizeClub, sanitizeSuggestCoaches, teamFeatures, teamParentsSee, getStaff, staffError } from "@/lib/teamSetup";
+import { sanitizeMatchFormat, sanitizeFeatures, sanitizeTrainingSessions, sanitizeStaff, sanitizeLogo, DEFAULT_FEATURES, sanitizeParentsSee, DEFAULT_PARENTS_SEE, sanitizeSeason, sanitizeStrip, sanitizeKit, kitOver, sanitizeClub, sanitizeSuggestCoaches, teamFeatures, teamParentsSee, getStaff, staffError } from "@/lib/teamSetup";
 import { sanitizeCompetitions, competitionsError, squadiFeeds, websiteLinksError, sanitizeSeasonName } from "@/lib/competitions";
 import { cleanFill, ourLogoFill } from "@/lib/clubs";
 import { siteUrl } from "@/lib/clubSite";
@@ -43,23 +42,12 @@ async function requireTeamManager() {
   // and of those only where the fixtures come from (COACH_KEYS). Like a club
   // admin they are never shown a calendar key and can't touch Suggest.
   const coached = [...new Set((await membershipsForEmail(email)).memberships.filter((m) => m.role === "coach").map((m) => m.teamSlug))];
-  // `full`: those whose club has no club admin, where the coach stands in for one.
-  if (coached.length) return { email, clubAdmin: true, coach: true, slugs: coached, full: await coachClubTeams(email) };
+  // A coach is their own team's club admin: the whole of its form, for their own teams.
+  if (coached.length) return { email, clubAdmin: true, coach: true, slugs: coached, full: coached };
   return { error: "forbidden", status: 403 };
 }
-// The look of a club's teams, from the first other team in it: null with none.
-async function clubLookOf(club, exceptSlug) {
-  try {
-    for (const t of await getTeams()) {
-      if (t.slug === exceptSlug) continue;
-      const doc = await getData(t.slug).catch(() => null);
-      if (doc?.team && sameClub(club, doc.team.club ?? t.club)) return lookOf(doc.team);
-    }
-  } catch {}
-  return null;
-}
 // What a coach's save may hold: the team it is for, and its fixtures step.
-const COACH_KEYS = ["slug", "changedOnly", "squadi", "sides", "seasonName", "competitions"];
+const COACH_KEYS = ["slug", "changedOnly", "squadi", "sides", "seasonName", "competitions", "matchFormat"];
 const COACH_ONLY_FIXTURES = "Only the club's admins can change that. A coach can change where the team's fixtures come from.";
 const VIEW_AS_READ_ONLY = "Read only while viewing as someone else.";
 // Is this team one the person may list and change? Everyone's for the super
@@ -401,9 +389,6 @@ export async function POST(req) {
   const sessions = sanitizeTrainingSessions(body.training);
   // Suggest is the super admin's to switch on: a club admin's new team starts without it.
   const features = gate.clubAdmin ? { ...sanitizeFeatures(body.features), suggest: false } : sanitizeFeatures(body.features);
-  // The logo and kit colours are the club's (lib/clubLook.js): a new team in a
-  // club that already has teams takes theirs, whatever was sent.
-  const clubs = sanitizeClub(body.club) ? await clubLookOf(sanitizeClub(body.club), slug) : null;
   // Made over the team's document as stored when written (lib/store.js
   // updateData): one brought back keeps a reply that lands meanwhile.
   const { fresh } = await updateData(slug, (kept) => {
@@ -435,17 +420,18 @@ export async function POST(req) {
           division: String(body.division || "").trim().slice(0, 80),
           whatsapp: String(body.whatsapp || "").trim().slice(0, 200),
           season: sanitizeSeason(body.season),
-          logo: clubs ? clubs.logo : sanitizeLogo(body.logo),
-          ...(clubs ? (clubs.logo ? { logoFill: clubs.logoFill, logoSite: clubs.logoSite } : {})
-            : sanitizeLogo(body.logo) ? { logoFill: cleanFill(body.logoFill), logoSite: siteUrl(body.logoSite)?.href || "" } : {}),
+          logo: sanitizeLogo(body.logo),
+          ...(sanitizeLogo(body.logo) ? { logoFill: cleanFill(body.logoFill), logoSite: siteUrl(body.logoSite)?.href || "" } : {}),
           staff: sanitizeStaff(body.staff),
-          matchFormat: defaultFormatForAgeGroup(team.ageGroup),
+          // As the Fixtures page confirmed it, else the age group's.
+          matchFormat: body.matchFormat && typeof body.matchFormat === "object" && !Array.isArray(body.matchFormat)
+            ? sanitizeMatchFormat({ ...defaultFormatForAgeGroup(team.ageGroup), ...body.matchFormat }, team.ageGroup) : defaultFormatForAgeGroup(team.ageGroup),
           features,
           suggestCoaches: gate.clubAdmin ? [] : sanitizeSuggestCoaches(body.suggestCoaches),
           parentsSee: sanitizeParentsSee(body.parentsSee),
           ...(sanitizeStrip(body.strip) ? { strip: sanitizeStrip(body.strip) } : {}),
           // The colours of its two kits, when any were chosen.
-          ...(Object.keys(sanitizeKit(clubs ? clubs.kit : body.kit)).length ? { kit: sanitizeKit(clubs ? clubs.kit : body.kit) } : {}),
+          ...(Object.keys(sanitizeKit(body.kit)).length ? { kit: sanitizeKit(body.kit) } : {}),
           ...(sidesOf(team) ? { sides: sidesOf(team) } : {})
         },
         players, fixtures: [], sessions
@@ -533,7 +519,7 @@ export async function PATCH(req) {
   let docUpdated = false;
   if (body.division != null || body.whatsapp != null || body.features != null || body.suggestCoaches != null || body.parentsSee != null || body.strip != null || body.club != null || body.kitChanges != null ||
       body.name != null || body.ageGroup != null || body.logo != null || body.logoFill != null || body.logoSite != null || body.staff != null || body.season !== undefined ||
-      body.squadi != null || body.sides != null) {
+      body.squadi != null || body.sides != null || body.matchFormat != null) {
     // Made over the document as stored when written (lib/store.js updateData).
     ({ docUpdated } = await updateData(slug, (doc) => {
       if (!doc) return { docUpdated: false };
@@ -565,6 +551,11 @@ export async function PATCH(req) {
       if (body.suggestCoaches != null && !gate.clubAdmin) teamDoc.suggestCoaches = sanitizeSuggestCoaches(body.suggestCoaches);
       if (body.parentsSee != null) teamDoc.parentsSee = sanitizeParentsSee(overSwitches(teamParentsSee(teamDoc), body.parentsSee));
       // The kit the team wears: "Red" or "Blue"; sent empty, the team has none set.
+      // How the main league's games are played, as the Fixtures page confirmed it: the
+      // fields sent, over the team's format as stored.
+      if (body.matchFormat && typeof body.matchFormat === "object" && !Array.isArray(body.matchFormat)) {
+        teamDoc.matchFormat = sanitizeMatchFormat({ ...(teamDoc.matchFormat || {}), ...body.matchFormat }, teamDoc.ageGroup);
+      }
       if (body.strip != null) { const strip = sanitizeStrip(body.strip); if (strip) teamDoc.strip = strip; else delete teamDoc.strip; }
       // The team's club; sent empty, the team has none again. The colours of
       // its two kits go kit by kit: each sent over the team's as stored ("" takes

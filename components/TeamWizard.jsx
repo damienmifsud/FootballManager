@@ -86,9 +86,6 @@ const PAGES = [
   { key: "players", title: "Players", steps: ["players", "training"] },
   { key: "check", title: "Check and create", steps: ["check"] }
 ];
-export const CLUB_SETS_COLOURS = "The club sets the kit colours and the logo for all its teams, in Club logo and kit.";
-// A club as two teams' club fields are compared: its directory key, or its name as typed.
-const clubIdOf = (v) => (clubEntry(String(v || "").trim())?.key || String(v || "").trim()).toLowerCase();
 const pageOf = (key) => PAGES.find((pg) => pg.steps.includes(key)) || PAGES[1];
 const TEAM_FEATURES = Object.keys(DEFAULT_FEATURES).filter((k) => k !== "suggest");
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -129,6 +126,9 @@ const BLANK = {
   // form: "register" (filled in from the club's entry in the directory),
   // "hand" (a colour was picked here) or "" (as the form opened).
   kit: {}, kitFrom: "",
+  // How the main league's games are played, once the Fixtures page has changed
+  // it from the team's own (the coach's in Team settings, else the age group's).
+  leagueFormat: null,
   division: "", whatsapp: "", season: newSeason(),
   squadi: [squadiRow()], // the season: one row, or two for a two-team squad
   seasonName: "", // what the club calls the season ("FQ Season"); blank is "Season"
@@ -403,6 +403,7 @@ function teamPayload(form, { editSlug = null, imported = null, superAdmin = fals
     ...(superAdmin ? { suggestCoaches: form.suggestCoaches.filter((e) => suggestCandidates(form).some((c) => c.email === e)) } : {}),
     strip: form.strip, // always sent: "" leaves a team that has none without one
     kit: sanitizeKit(form.kit), // the two kits' colours; always sent: {} is none chosen
+    ...(form.leagueFormat ? { matchFormat: { playersOnField: form.leagueFormat.playersOnField, hasGK: !!form.leagueFormat.hasGK, periods: form.leagueFormat.periods, gameLength: form.leagueFormat.gameLength } } : {}),
     staff: form.staff.filter((s) => s.name.trim()).map(({ role, name, mobile, email }) => ({ role, name, mobile, email })),
     // The logo only when a new one was chosen (or it was removed); its size
     // and website whenever the form knows the logo they go with.
@@ -761,6 +762,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
   // said at the top of the card, by the team rows.
   const [formErr, setFormErr] = useState("");
   const [errStep, setErrStep] = useState(null);
+  const [leagueFormatOpen, setLeagueFormatOpen] = useState(false);
   const fail = (text, at = null) => { setFormErr(text); setErrStep(at); };
   const [logoBusy, setLogoBusy] = useState(false); // a new logo is still being fitted or fetched
   const [form, setForm] = useState(null);      // BLANK-shaped draft (null = closed)
@@ -1256,10 +1258,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
 
   // The club's own part of the form: which club, and its logo and kit colours.
   // On the Club page of a new team; in an edit (which has no Club page) the
-  // club is asked with the team and the rest sits with its other options. A
-  // club that already has a team on the site has its logo and colours, set
-  // for all its teams in Club logo and kit, so a new team is not asked them.
-  const clubInPlace = !!form && !editSlug && !!clubIdOf(form.club) && (teams || []).some((t) => t.slug !== editSlug && clubIdOf(t.club) === clubIdOf(form.club));
+  // club is asked with the team and the rest sits with its other options.
   const clubAsk = !form ? null : (<>
             <label className="adm-fl" htmlFor={`${uid}-clubname`}>Club</label>
             {ownClub
@@ -1430,14 +1429,17 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
           </nav>
 
           {has("club") && (
-            <Step {...stepProps("club")} lead="Start with the club. One that is already on the site has its logo and kit, so only the team is left to set up.">
+            <Step {...stepProps("club")} lead="Start with the club. Its logo and kit colours are found for you, so there is nothing else to fill in here.">
               {clubAsk}
-              {clubInPlace
-                ? <div className="adm-msg ok" role="status" style={{ marginTop: 12 }}>{clubName(club) || form.club.trim()} is already set up, with its logo and kit colours. Go on to the team.</div>
-                : <>
-                  <Sub title="Kit colours">{kitColours}</Sub>
-                  {logoPick}
-                </>}
+              {/* What choosing the club found, said back; changing any of it is folded away. */}
+              <div className="adm-found" role="status">
+                {kits.map((k) => <span key={k.strip} className="adm-found-kit"><span className="adm-dot" style={{ background: k.hex }} aria-hidden="true" />{k.side} kit: {k.colour}</span>)}
+                <span className="adm-note" style={{ marginTop: 0 }}>{form.kitFrom === "register" ? "Found in Football Queensland's kit register." : club ? "No colours are on record for this club, so these are the usual ones." : "The usual colours, until a club is chosen."}</span>
+              </div>
+              <Disclosure label="Change the kit colours or logo">
+                <Sub title="Kit colours">{kitColours}</Sub>
+                {logoPick}
+              </Disclosure>
             </Step>
           )}
 
@@ -1566,6 +1568,19 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
               );
             })}
             <div className="adm-note">{LEAGUE_SCORES}</div>
+            {/* The rules these games are played to, confirmed here with the draw they belong to. */}
+            <div className="adm-fl adm-gap">How these games are played</div>
+            {leagueFormatOpen && form.leagueFormat ? (
+              <FormatPicker id="league" who="the main league" value={form.leagueFormat} onChange={(leagueFormat) => setForm((f) => ({ ...f, leagueFormat }))}
+                onConfirm={() => setLeagueFormatOpen(false)} onClear={() => { setForm((f) => ({ ...f, leagueFormat: null })); setLeagueFormatOpen(false); }} />
+            ) : (
+              <div className="adm-swrow">
+                <span>{capital(formatWords(form.leagueFormat || seasonFormat(form)))}</span>
+                <button type="button" className="adm-btn soft sm" aria-label="Change how the main league is played"
+                  onClick={() => { setForm((f) => ({ ...f, leagueFormat: f.leagueFormat || seasonFormat(f) })); setLeagueFormatOpen(true); }}>Change</button>
+              </div>
+            )}
+            <div className="adm-note">{form.leagueFormat ? "Confirmed here for this draw." : `From the ${form.matchFormat ? "team's settings" : "age group"}. Check it against the competition's rules.`} The coach can change it later in Team settings.</div>
             <Disclosure label="More options" name="More options for the main league" initiallyOpen={!!form.seasonName.trim() || form.squadi.length === 2}>
               <label className="adm-fl" htmlFor={`${uid}-season-name`}>Its name on games</label>
               <input id={`${uid}-season-name`} className="adm-inp" placeholder="e.g. FQ Season" maxLength={SEASON_NAME_MAX}
@@ -1820,7 +1835,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
 
           <Step {...stepProps("extras")} lead="Each of these starts with a sensible default. Change anything now, or leave it for later.">
             <Sub title="Playing kit">
-              {!has("club") && (clubInPlace ? <div className="adm-note" style={{ marginTop: 0 }}>{CLUB_SETS_COLOURS}</div> : kitColours)}
+              {!has("club") && kitColours}
               <div className="adm-fl adm-gap">The team usually wears</div>
               <div className="adm-chips" role="group" aria-label="Playing kit">
                 {kits.map((k) => (
@@ -1856,7 +1871,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
               })}
               <div className="adm-note">What families see of match day{form.features.unityTrophy ? " and the Unity Cup" : ""}. The coach can change these any time in Team settings.</div>
             </Sub>
-            {!has("club") && !clubInPlace && logoPick}
+            {!has("club") && logoPick}
             <Sub title="On the team's home screen">
               <div className="adm-line" style={{ marginTop: 0 }}>
                 <input className="adm-inp" style={{ flex: "1 1 180px" }} aria-label="WhatsApp group link" placeholder="WhatsApp group link" value={form.whatsapp}

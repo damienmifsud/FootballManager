@@ -52,12 +52,11 @@ describe("gates", () => {
   });
 });
 
-// A coach reaches this from their team's Settings (Fixtures): their own team
-// alone, and of it only where its fixtures come from.
-describe("a coach sets up their own team's fixtures and nothing else", () => {
-  // `signedUp`: the club has a club admin, so the coach has the fixtures alone.
-  const asCoach = async ({ signedUp = true } = {}) => {
-    if (signedUp) process.env.CLUB_ADMIN_EMAILS = "club@club.com"; else delete process.env.CLUB_ADMIN_EMAILS;
+// A coach reaches this from their team's Settings (Fixtures) and from the
+// Club page: their own team alone, whether or not a club admin runs its club.
+describe("a coach sets up their own team and no other", () => {
+  const asCoach = async () => {
+    process.env.CLUB_ADMIN_EMAILS = "club@club.com";
     process.env.TEAMS = JSON.stringify([
       { slug: "env-a", name: "Env A", calendarKey: "key-a", coachEmails: ["coach@a.com"] },
       { slug: "env-b", name: "Env B", calendarKey: "key-b", coachEmails: ["other@b.com"] }
@@ -80,24 +79,11 @@ describe("a coach sets up their own team's fixtures and nothing else", () => {
     expect(res.status).toBe(200);
     expect(setStoredTeams.mock.calls.at(-1)[0].find((t) => t.slug === "env-a").seasonName).toBe("FQ Season");
   });
-
-  it("can't change anything else of their team, change another team, or create one", async () => {
-    const { PATCH, POST, DELETE } = await asCoach();
-    for (const body of [{ name: "Renamed" }, { features: { fruit: false } }, { coachEmails: ["me@x.com"] }, { club: "Other FC" }, { rotateCalendarKey: true }, { calendarKey: "mine" }]) {
-      const res = await PATCH(fakeRequest({ body: { changedOnly: true, slug: "env-a", ...body } }));
-      expect(res.status, JSON.stringify(body)).toBe(403);
-    }
-    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "env-b", seasonName: "Mine now" } }))).status).toBe(404);
-    expect((await POST(fakeRequest({ body: { name: "My own team" } }))).status).toBe(403);
-    expect((await DELETE(fakeRequest({ body: { slug: "env-a" } }))).status).toBe(403);
-    expect(setStoredTeams).not.toHaveBeenCalled();
-    expect(setData).not.toHaveBeenCalled();
-  });
 });
 
-// Before a club comes on board there is no club admin: the coach of a team
-// stands in for one, for their own team and no other.
-describe("a coach whose club has no club admin has the club admin's part for their own team", () => {
+// Every coach is their own team's club admin: most teams join on their own,
+// and none waits on a club to be set up.
+describe("a coach has the club admin's part for their own team", () => {
   it("can change the team's details and features, never its calendar key, another team, or the list of teams", async () => {
     process.env.CLUB_ADMIN_EMAILS = "";
     process.env.TEAMS = JSON.stringify([]);
@@ -111,6 +97,10 @@ describe("a coach whose club has no club admin has the club admin's part for the
     const kept = setStoredTeams.mock.calls.at(-1)[0].find((t) => t.slug === "new-a");
     expect(kept.name).toBe("Renamed");
     expect(kept.calendarKey).toBe("key-a");
+    // How the main league is played, confirmed on the Fixtures page, goes to the team's document.
+    getData.mockResolvedValue({ team: { name: "Renamed", ageGroup: "U9" }, players: [], fixtures: [], sessions: [] });
+    expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "new-a", matchFormat: { playersOnField: 9, hasGK: true, periods: 3, gameLength: 45 } } }))).status).toBe(200);
+    expect(setData.mock.calls.at(-1)[1].team.matchFormat).toMatchObject({ playersOnField: 9, hasGK: true, periods: 3, gameLength: 45 });
     expect((await PATCH(fakeRequest({ body: { changedOnly: true, slug: "new-b", name: "Mine now" } }))).status).toBe(404);
     expect((await POST(fakeRequest({ body: { name: "My own team" } }))).status).toBe(403);
     expect((await DELETE(fakeRequest({ body: { slug: "new-a" } }))).status).toBe(403);
@@ -210,8 +200,6 @@ describe("a club admin runs their own club's teams only", () => {
     expect(res.status).toBe(200);
     const doc = setData.mock.calls.find(([slug]) => slug === "riverside-u10")?.[1];
     expect(doc.team.club).toBe("Riverside FC");
-    // It starts with the club's logo, as its other team has it.
-    expect(doc.team.logo).toBe("data:image/png;base64,AAAA");
   });
 
   it("can edit their own club's team but not another club's, and can't move a team to another club", async () => {

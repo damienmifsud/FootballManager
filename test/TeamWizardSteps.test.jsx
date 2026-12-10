@@ -1100,6 +1100,19 @@ describe("TeamWizard — one team's fixtures on their own (a team's Settings)", 
     expect(screen.getByRole("link", { name: "League page" }).getAttribute("href")).toBe("/league");
   });
 
+  it("confirms how the main league's games are played, with the draw they belong to, and sends only that", async () => {
+    await openOnly();
+    fireEvent.click(await screen.findByRole("button", { name: "Change how the main league is played" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "the main league: players a side" })).getByRole("button", { name: "9v9" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "the main league: the game is played" })).getByRole("button", { name: "Thirds" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm how the main league is played" }));
+    expect(screen.getByText("Confirmed here for this draw. The coach can change it later in Team settings.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(calls.length).toBe(1));
+    expect(Object.keys(calls[0].body).sort()).toEqual(["changedOnly", "matchFormat", "slug"]);
+    expect(calls[0].body.matchFormat).toMatchObject({ playersOnField: 9, hasGK: true, periods: 3 });
+  });
+
   it("a save sends only what changed, says so, and leaves the form open on what is saved", async () => {
     await openOnly();
     fireEvent.change(await screen.findByLabelText("Its name on games"), { target: { value: "FQ Season" } });

@@ -15,7 +15,7 @@ vi.mock("next-auth/providers/resend", () => ({ default: vi.fn() }));
 vi.mock("@auth/upstash-redis-adapter", () => ({ UpstashRedisAdapter: vi.fn() }));
 vi.mock("@/lib/store", async () => ({ getData, setData, updateData: (await import("./storeStandIn.js")).updateVia(getData, setData) }));
 vi.mock("@/lib/teams", () => ({ teamBySlug }));
-vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs, clubHasAdmin: async () => false }));
+vi.mock("@/lib/directory", () => ({ membershipsForEmail, viewingAs }));
 vi.mock("@/app/api/me/route", () => ({
   GET: async (req) => Response.json({
     url: req.url,
