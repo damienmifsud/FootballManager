@@ -3633,14 +3633,21 @@ function SettingsTab({ data, isCoach, persist, patchLocal, setIsCoach, setModal,
         {teamSlug && !viewOnly && (
           <div className="adm adm-embed">
             <AdminStyle />
-            <TeamWizard scope={siteAdmin ? "super" : "coach"} only={teamSlug} onlySteps={["fixtures"]} heading="Where fixtures come from" />
+            <TeamWizard scope={siteAdmin ? "super" : "coach"} only={teamSlug} onlySteps={["fixtures"]} heading="League and fixtures"
+              footer={<a className="adm-foot" href="/league">
+                <Trophy size={18} aria-hidden="true" />
+                <span style={{ flex: 1, minWidth: 0 }}><b>League page</b><span>This team's draw and ladder</span></span>
+                <ChevronRight size={16} aria-hidden="true" />
+              </a>} />
           </div>
         )}
-        <a className="card set-link" href="/league">
-          <span className="ico"><Trophy size={16} aria-hidden="true" /></span>
-          <span className="txt"><b>League page</b><span>This team's draw and ladder</span></span>
-          {chevron}
-        </a>
+        {(!teamSlug || viewOnly) && (
+          <a className="card set-link" href="/league">
+            <span className="ico"><Trophy size={16} aria-hidden="true" /></span>
+            <span className="txt"><b>League page</b><span>This team's draw and ladder</span></span>
+            {chevron}
+          </a>
+        )}
         <div className="card">
           <div className="label" style={{ marginBottom: 8 }}>Import & data</div>
           <button className="btn ghost" style={{ marginBottom: 8 }} onClick={() => setModal({ type: "scheduleImport", payload: { mode: "training" } })}>Import training or games (CSV)</button>

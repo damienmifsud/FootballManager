@@ -304,7 +304,7 @@ describe("App — account-mode roles (/api/me)", () => {
     expect(cards()).toEqual(["Import & data"]);
     expect(screen.getByRole("link", { name: /^League page/ }).getAttribute("href")).toBe("/league");
     // Where the games come from is here too: the team's own part of club admin's team form.
-    expect(screen.getByRole("heading", { name: "Where fixtures come from" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "League and fixtures" })).toBeTruthy();
 
     // The help is a link at the foot of each group, opened in place.
     fireEvent.click(screen.getByRole("button", { name: "How sharing, match videos and calendar sync work" }));

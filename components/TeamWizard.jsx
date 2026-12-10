@@ -32,6 +32,7 @@ import { parsePlayerImport, mergeImportedStaff, PLAYER_FILE_ACCEPT } from "@/lib
 import { DEFAULT_FEATURES, FEATURE_LABELS, DEFAULT_PARENTS_SEE, PARENTS_SEE_LABELS, parentsSeeGroups, STAFF_ROLES, STAFF_MAX, seasonLabel, teamKits, sanitizeKit, SEASON_YEAR } from "@/lib/teamSetup";
 import { KIT_COLOURS, searchClubs, clubEntry, clubName, clubCrest } from "@/lib/clubDirectory";
 import { clubCrestOrOurs } from "@/lib/clubs";
+import { squadiFinders, SQUADI_FIXTURES_PAGE } from "@/lib/squadiFinder";
 import { MAX_COMPETITIONS, websiteLink, websiteLinkProblem, SEASON_NAME_MAX, GROUND_MAX, formatWords, squadiReady } from "@/lib/competitions";
 import { defaultFormatForAgeGroup } from "@/lib/planner";
 import { parseFeedLink, feedProvider } from "@/lib/feedLinks";
@@ -720,7 +721,7 @@ function coachList(t) {
 // shows it (components/Dashboard.jsx, Fixtures): no list of teams and nothing
 // to add, the form of the team `only` (a slug) open at the steps named, and
 // opened again as saved after each save. scope "coach" there: a coach's own team.
-export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", onlySteps = null, heading = "" }) {
+export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", onlySteps = null, heading = "", footer = null }) {
   const superAdmin = scope === "super";
   const uid = useId();
   const [teams, setTeams] = useState(null);
@@ -1455,6 +1456,18 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
 
           <Step {...stepProps("fixtures")}
             lead={<>Paste the link to this team's fixtures page on Squadi, Dribl or Majestri, and what it finds shows underneath. Draw not out yet? Skip this{editSlug ? "" : " and add it later with Edit"}.</>}>
+            <Disclosure label="Find your team on Squadi" initiallyOpen={!form.squadi.some(rowFilled)}>
+              <div className="adm-note" style={{ marginTop: 0 }}>Open Squadi with the competition already chosen, pick your age group and team, then copy the page's address and paste it under Main league.</div>
+              {squadiFinders(form.division).map((f) => (
+                <a key={f.id} className="adm-link adm-find" href={f.link} target="_blank" rel="noopener noreferrer">
+                  {f.name}, {f.year}<ExternalLink size={13} aria-hidden="true" />
+                </a>
+              ))}
+              <a className="adm-link adm-find" href={SQUADI_FIXTURES_PAGE} target="_blank" rel="noopener noreferrer">
+                Kangaroos or another competition<ExternalLink size={13} aria-hidden="true" />
+              </a>
+              <div className="adm-note">For another competition, choose the year, the organisation and the competition on Squadi first. Kangaroos is under Metro Region, and its 2027 competition is not on Squadi yet.</div>
+            </Disclosure>
             <div className="adm-fl">Main league</div>
             {form.squadi.map((row, i) => {
               const two = form.squadi.length === 2;
@@ -1917,6 +1930,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
           </fieldset>
         </div>
       )}
+      {only && footer}
     </section>
   );
 }

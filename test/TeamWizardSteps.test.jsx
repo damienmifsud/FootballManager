@@ -1075,6 +1075,19 @@ describe("TeamWizard — one team's fixtures on their own (a team's Settings)", 
     expect(screen.getByRole("button", { name: "Undo changes" })).toBeTruthy();
   });
 
+  it("offers Squadi with the academy competition already chosen, and shows what it is handed underneath", async () => {
+    render(<TeamWizard scope="coach" only={U8.slug} onlySteps={["fixtures"]} heading="League and fixtures" footer={<a href="/league">League page</a>} />);
+    const opener = await screen.findByRole("button", { name: "Find your team on Squadi" });
+    if (opener.getAttribute("aria-expanded") !== "true") fireEvent.click(opener);
+    const find = await screen.findByRole("link", { name: /FQ Academy Leagues U9 - U12, 2027/ });
+    const u = new URL(find.getAttribute("href"));
+    expect(u.hostname).toBe("registration.squadi.com");
+    expect(u.searchParams.get("competitionUniqueKey")).toBe("51b128e2-c6ac-4416-8ae6-dc59504cdaf2");
+    expect(find.getAttribute("target")).toBe("_blank");
+    expect(screen.getByRole("link", { name: /Kangaroos or another competition/ }).getAttribute("href")).toBe("https://registration.squadi.com/liveScoreSeasonFixture");
+    expect(screen.getByRole("link", { name: "League page" }).getAttribute("href")).toBe("/league");
+  });
+
   it("a save sends only what changed, says so, and leaves the form open on what is saved", async () => {
     await openOnly();
     fireEvent.change(await screen.findByLabelText("Its name on games"), { target: { value: "FQ Season" } });

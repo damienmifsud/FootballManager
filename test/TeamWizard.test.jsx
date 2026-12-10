@@ -946,7 +946,8 @@ describe("TeamWizard — editing a team", () => {
     await open();
     editTeam("Env Team");
     expect(step("Team").getByText("Season: follows the calendar year")).toBeTruthy();
-    expect(document.querySelector(".adm-wizard").textContent).not.toContain(String(SEASON_YEAR));
+    // No season dates anywhere the season is set (the Fixtures step names the year of a Squadi competition).
+    expect(screen.getByRole("heading", { level: 4, name: "Team" }).closest(".adm-step").textContent).not.toContain(String(SEASON_YEAR));
     saveChanges();
     const body = await sent();
     expect(body.slug).toBe("env-team");
