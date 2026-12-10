@@ -311,7 +311,7 @@ export default function ClubsPage({ priced = false, home = "/" }) {
                     </td>
                   </tr>
                   <tr>
-                    <th scope="row">Squad list, positions and goals</th>
+                    <th scope="row">Squad list and goals</th>
                     <td>
                       <span className="fm-mk y">Yes</span>
                     </td>

@@ -4036,7 +4036,7 @@ function ParentsSeeCard({ team, patchLocal, queueFor }) {
         </div>
       ))}
       {err && <div className="note" style={{ color: "var(--red)", marginTop: 8 }}>{err}</div>}
-      <div className="note" style={{ marginTop: 12 }}>Ratings, lineup rules, your notes and the match record stay coach-only whatever you choose here. Goals and assists show as they do today.</div>
+      <div className="note" style={{ marginTop: 12 }}>Ratings, each player's position, lineup rules, your notes and the match record stay coach-only whatever you choose here. Goals and assists show as they do today.</div>
     </div>
   );
 }

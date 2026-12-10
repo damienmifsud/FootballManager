@@ -939,7 +939,7 @@ Roles are resolved from the signed-in email in
   Head coach, Assistant coach and Manager are titles shown in the app; the rights are
   the same coach-level access.
 - **Parent** — the emails on their child's player record (Majestri import, the wizard
-  roster, or the Squad tab). Parents read the team with redactions — no ratings, lineup
+  roster, or the Squad tab). Parents read the team with redactions — no ratings, no player positions, lineup
   rules, coach notes or other families' contacts, and game plans / match records only
   as far as the coach's **Parents can see** switches allow — and write only their own
   children's RSVPs.
@@ -965,9 +965,10 @@ parent's children and, for a player, themselves.
 |---|---|---|---|---|
 | **See** | | | | |
 | Fixtures, results, calendar, training, duties | Yes | Yes | Yes | Yes |
-| Squad list, positions, photos, goals and assists | Yes | Yes | Yes | Yes |
+| Squad list, photos, goals and assists | Yes | Yes | Yes | Yes |
 | Parents' contact details | Yes | No | Yes | Own family |
 | Player ratings and coach notes | Yes | No | Yes | No |
+| Player positions (GK, DEF, MID, FWD) | Yes | No | Yes | No |
 | Lineup rules | Yes | No | Yes | No |
 | Game plan before kick-off | Yes | If the coach allows | Yes | If the coach allows |
 | Live lineup and clock on game day | Yes | If the coach allows | Yes | If the coach allows |

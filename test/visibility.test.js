@@ -683,3 +683,36 @@ describe("redactForViewer — the Unity Cup", () => {
     }
   });
 });
+
+describe("a player's position is the coach's alone", () => {
+  const doc = () => ({
+    team: { name: "U9" },
+    players: [
+      { id: "p1", name: "Jack", number: 1, position: "GK", coach: { ratings: { GK: 5 } }, guardians: [{ name: "Mum" }] },
+      { id: "p2", name: "Sam", number: 7, position: "FWD" },
+      { id: "p3", name: "Kit", number: 9 }
+    ]
+  });
+
+  it("sends a parent or viewer nobody's position, their own child's included, whatever the switches", () => {
+    for (const role of NON_COACH) {
+      for (const parentsSee of ALL_COMBOS) {
+        const d = { ...doc(), team: { name: "U9", parentsSee } };
+        const before = JSON.stringify(d);
+        const out = redactForViewer(d, { role, playerIds: ["p1"], todayISO: TODAY });
+        for (const p of out.players) expect("position" in p).toBe(false);
+        // The rest of the player is as it was: their own child's contacts stay.
+        expect(out.players[0]).toEqual({ id: "p1", name: "Jack", number: 1, guardians: [{ name: "Mum" }] });
+        expect(out.players[1]).toEqual({ id: "p2", name: "Sam", number: 7 });
+        expect(JSON.stringify(d)).toBe(before);
+      }
+    }
+  });
+
+  it("coaches and admins get every position", () => {
+    for (const role of ["coach", "admin"]) {
+      const out = redactForViewer(doc(), { role, todayISO: TODAY });
+      expect(out.players.map((p) => p.position)).toEqual(["GK", "FWD", undefined]);
+    }
+  });
+});
