@@ -412,3 +412,63 @@ describe("POST /api/duty — in goal asked of volunteers", () => {
     expect((await res.json()).error).toBe("That duty is already taken.");
   });
 });
+
+// A keeper each half or third (team.dutyModes.keeper): the in-goal duty has
+// a slot per period, written as "gk", "gk2", ... (lib/dutyRotation.js).
+describe("POST /api/duty — a keeper each half or third", () => {
+  const HALVES = { gameLength: 40, periods: 2, playersOnField: 7, hasGK: true, formation: "2-3-1", subInterval: 10 };
+  const split = (dutyModes = { keeper: "period" }) => { const d = DATA(); d.team = { name: "A", matchFormat: HALVES, dutyModes }; getData.mockResolvedValue(d); };
+
+  it("a coach sets the second half's keeper, and it is told back", async () => {
+    split();
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await post(POST, { fixtureId: "f2", duty: "gk2", playerId: "p3" });
+    expect(res.status).toBe(200);
+    expect((await res.json()).fixture).toEqual({ id: "f2", fruit: "", gk: "", jersey: "", gk2: "p3" });
+    expect(savedFixture("f2")).toMatchObject({ gk2: "p3" });
+    expect(savedFixture("f2").gk).toBeUndefined();
+  });
+
+  it("refuses a period the game doesn't have, and any later period for a team with one keeper a game", async () => {
+    split();
+    coachSession();
+    let { POST } = await loadRoute({ authOn: true });
+    expect((await post(POST, { fixtureId: "f2", duty: "gk3", playerId: "p3" })).status).toBe(400);
+    getData.mockResolvedValue(DATA());
+    ({ POST } = await loadRoute({ authOn: true }));
+    expect((await post(POST, { fixtureId: "f2", duty: "gk2", playerId: "p3" })).status).toBe(400);
+    expect((await post(POST, { fixtureId: "f2", duty: "gk9", playerId: "p3" })).status).toBe(400);
+    expect(setData).not.toHaveBeenCalled();
+  });
+
+  it("a parent may take a half only when the coach asks for volunteers", async () => {
+    split();
+    parentSession();
+    let { POST } = await loadRoute({ authOn: true });
+    let res = await post(POST, { fixtureId: "f2", duty: "gk2", playerId: "p1" });
+    expect(res.status).toBe(403);
+    split({ keeper: "period", gk: "volunteer" });
+    ({ POST } = await loadRoute({ authOn: true }));
+    res = await post(POST, { fixtureId: "f2", duty: "gk2", playerId: "p1" });
+    expect(res.status).toBe(200);
+    expect(savedFixture("f2")).toMatchObject({ gk2: "p1" });
+  });
+
+  it("auto-assign fills both halves of each game, a different player each", async () => {
+    const d = DATA();
+    d.team = { name: "A", matchFormat: HALVES, dutyModes: { keeper: "period" } };
+    d.fixtures[1].dateISO = "2099-05-01"; d.fixtures[2].dateISO = "2099-05-08";
+    getData.mockResolvedValue(d);
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await post(POST, { duty: "gk", auto: true, fixtureIds: ["f2", "f3"] });
+    expect(res.status).toBe(200);
+    const { assigned } = await res.json();
+    expect(assigned.filter((a) => a.fixtureId === "f2").map((a) => a.slot || "gk")).toEqual(["gk", "gk2"]);
+    const f2 = savedFixture("f2");
+    expect(f2.gk).toBeTruthy();
+    expect(f2.gk2).toBeTruthy();
+    expect(f2.gk2).not.toBe(f2.gk);
+  });
+});

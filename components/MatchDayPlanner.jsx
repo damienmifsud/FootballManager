@@ -21,12 +21,34 @@ import { fmtDate, initials, sideOf, roundLabel } from "@/lib/dashboardData";
 import { oppCrestFor, crestFill } from "@/lib/clubs";
 import { gameKit, teamKits, teamRules, teamParentsSee } from "@/lib/teamSetup";
 import { sanitizeMatchLog, scoreOf, addGoal, addNote, removeEntry, matchMinute, newLogId, boardNames } from "@/lib/liveGame";
+import { GK_SLOTS, keeperPer, keepersKey } from "@/lib/dutyRotation";
 import { useAlarmPref, useSubAlarm, useWakeLock } from "@/components/matchday/liveHooks";
 import MatchLogCard from "@/components/matchday/MatchLogCard";
 import BoardView from "@/components/matchday/BoardView";
 import {
   P, DISPLAY, BODY, kitFg, Card, Eyebrow, Chip, NumBox, ArmedButton, ToggleRow, NoReplyTag, PitchSVG, Disc
 } from "@/components/matchday/atoms";
+
+// A keeper each half or third (team.dutyModes.keeper, lib/dutyRotation.js):
+// the in-goal duty then has a slot per period (fixture.gk, gk2, ...), and the
+// planner seeds each period from its own and writes each one back.
+const keeperEachPeriod = (data, fmt) => keeperPer(data?.team) === "period" && !!fmt?.hasGK && fmt.periods > 1;
+const periodSlots = (fmt) => GK_SLOTS.slice(0, Math.min(GK_SLOTS.length, fmt.periods));
+// seedAssignments' last two arguments for a fresh plan.
+function seedKeepers(data, fixture, fmt, segs) {
+  if (!keeperEachPeriod(data, fmt)) return [fixture.gk];
+  return [periodSlots(fmt).map((k) => fixture[k] || ""), periodOfSegments(segs, fmt.gameLength, fmt.periods)];
+}
+// The plan's keeper at the start of each period, as /api/plan takes them
+// (keepersKey): the block-1 keeper alone when one keeper plays the game.
+function planKeepers(data, fmt, segs, plan) {
+  if (!keeperEachPeriod(data, fmt)) return plan[0]?.GK || "";
+  const periodOf = periodOfSegments(segs, fmt.gameLength, fmt.periods);
+  return keepersKey(periodSlots(fmt).map((_, pd) => plan[periodOf.indexOf(pd)]?.GK || ""));
+}
+// The same of the in-goal duty as the fixture holds it.
+const dutyKeepers = (data, fixture, fmt) => (keeperEachPeriod(data, fmt)
+  ? keepersKey(periodSlots(fmt).map((k) => fixture[k] || "")) : fixture.gk || "");
 
 /* ---------------------------------------------------------------------------
    MATCH DAY — per-fixture lineup + substitution planner.
@@ -107,7 +129,7 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, pl
     const pr = parseFormation(fmt.formation);
     const rowsArr = pr.length > 0 && pr.reduce((a, b) => a + b, 0) === of ? pr : parseFormation(fallbackFormation(of));
     const pos = makePositions(rowsArr, fmt.hasGK);
-    return seedAssignments(segs, pos, rosterForFixture(data, fixture, plan0?.overrides || {}), fixture.gk);
+    return seedAssignments(segs, pos, rosterForFixture(data, fixture, plan0?.overrides || {}), ...seedKeepers(data, fixture, fmt, segs));
   });
   const [segIdx, setSegIdx] = useState(0);
   const [sheet, setSheet] = useState(null); // { posKey }
@@ -279,7 +301,9 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, pl
        planner schedules on opening, which no edit caused. */
   useEffect(() => {
     if (!isCoach) return;
-    const gkFirst = plan[0]?.GK || "";
+    // With a keeper each half or third, each period's first keeper, as one
+    // key ("a,b"): a change to any of them writes back to that period's duty.
+    const gkFirst = planKeepers(data, format, segments, plan);
     if (gkBaseRef.current === null) { gkBaseRef.current = gkFirst; keptGkRef.current = gkFirst; }
     const payload = { format, subTimes, assignments: plan, overrides, timer, hintSeen, opposition, shapes, theirShapes, matchLog, score };
     const json = JSON.stringify(payload);
@@ -324,7 +348,7 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, pl
       const changed = gkFirst !== gkBaseRef.current;
       gkBaseRef.current = gkFirst;
       const writeBack = !!gkFirst && !!format.hasGK && (
-        (changed && gkFirst !== (fixture.gk || "")) || pendingGkRef.current === gkFirst
+        (changed && gkFirst !== dutyKeepers(data, fixture, format)) || pendingGkRef.current === gkFirst
       );
       const sent = onSavePlan(fixture.id, { ...payload, updatedAt: Date.now() }, writeBack ? gkFirst : undefined, { opening });
       Promise.resolve(sent).then((kept) => {
@@ -367,7 +391,7 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, pl
     pendingSaveRef.current = json === openJsonRef.current ? null : send;
     const t = setTimeout(send, 700);
     return () => clearTimeout(t);
-  }, [format, subTimes, plan, overrides, timer, hintSeen, opposition, shapes, theirShapes, matchLog, score, isCoach, fixture.id, fixture.gk, onSavePlan]);
+  }, [format, subTimes, plan, overrides, timer, hintSeen, opposition, shapes, theirShapes, matchLog, score, isCoach, fixture.id, fixture.gk, fixture.gk2, fixture.gk3, fixture.gk4, onSavePlan]);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
@@ -488,7 +512,7 @@ export default function MatchDayPlanner({ data, fixture, isCoach, onSavePlan, pl
     setOverrides({});
     setShapes({});
     setTheirShapes({});
-    setAssignments(seedAssignments(segs, pos, rosterForFixture(data, fixture, {}), fixture.gk));
+    setAssignments(seedAssignments(segs, pos, rosterForFixture(data, fixture, {}), ...seedKeepers(data, fixture, fmt, segs)));
     setSegIdx(0);
     setTimer({ running: false, elapsed: 0, anchorTs: null });
     setMatchLog([]);

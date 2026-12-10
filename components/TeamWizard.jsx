@@ -35,6 +35,7 @@ import { clubCrestOrOurs } from "@/lib/clubs";
 import { squadiFinders, SQUADI_FIXTURES_PAGE } from "@/lib/squadiFinder";
 import { MAX_COMPETITIONS, websiteLink, websiteLinkProblem, SEASON_NAME_MAX, GROUND_MAX, formatWords, squadiReady } from "@/lib/competitions";
 import { defaultFormatForAgeGroup } from "@/lib/planner";
+import { dutyMode, keeperPer, periodUnit } from "@/lib/dutyRotation";
 import { parseFeedLink, feedProvider } from "@/lib/feedLinks";
 import { parseMajestriLink, majestriCompUrl, majestriReady } from "@/lib/majestriDraw";
 import { readDriblLink } from "@/lib/driblLink";
@@ -136,6 +137,10 @@ const BLANK = {
   importText: "",
   training: [], // { weekday, time, endTime, location }
   features: { ...DEFAULT_FEATURES },
+  // The goalkeeper duty (lib/dutyRotation.js): filled by the coach in squad
+  // order ("auto") or by volunteers, and one keeper a game ("game") or a
+  // different one each half or third ("period").
+  dutyModes: { gk: "auto", keeper: "game" },
   suggestCoaches: [], // emails of the coaches who may use Suggest
   parentsSee: { ...DEFAULT_PARENTS_SEE },
   // The team's logo (LogoPicker): `logo` is the one shown in the form, and
@@ -399,6 +404,8 @@ function teamPayload(form, { editSlug = null, imported = null, superAdmin = fals
     // On an edit the list is always sent, so removing a row removes it.
     ...(editSlug || competitions.length ? { competitions } : {}),
     division: form.division, whatsapp: form.whatsapp, season, features: form.features, parentsSee: form.parentsSee,
+    // How the goalkeeper duty runs (an edit sends only what was changed).
+    dutyModes: { gk: form.dutyModes?.gk || "auto", keeper: form.dutyModes?.keeper || "game" },
     // Only coaches still on the team keep Suggest, and only the super admin says who has it.
     ...(superAdmin ? { suggestCoaches: form.suggestCoaches.filter((e) => suggestCandidates(form).some((c) => c.email === e)) } : {}),
     strip: form.strip, // always sent: "" leaves a team that has none without one
@@ -444,7 +451,7 @@ function editPayload(form, opened, editSlug, { superAdmin = false } = {}) {
   }
   // What parents see and the features go switch by switch: only those
   // switched here, so one a coach has switched since stays as they left it.
-  for (const key of ["parentsSee", "features"]) {
+  for (const key of ["parentsSee", "features", "dutyModes"]) {
     if (key in sent) sent[key] = Object.fromEntries(Object.entries(now[key]).filter(([k, v]) => was[key]?.[k] !== v));
   }
   return sent;
@@ -826,7 +833,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
   const openCreate = () => {
     setEditSlug(null); foundLogo.current = "none";
     showForm({
-      ...BLANK, club: ownClub ? clubName(ownClub) || ownClub : "", squadi: [squadiRow()], season: newSeason(), features: { ...DEFAULT_FEATURES }, suggestCoaches: [], parentsSee: { ...DEFAULT_PARENTS_SEE },
+      ...BLANK, club: ownClub ? clubName(ownClub) || ownClub : "", squadi: [squadiRow()], season: newSeason(), features: { ...DEFAULT_FEATURES }, dutyModes: { ...BLANK.dutyModes }, suggestCoaches: [], parentsSee: { ...DEFAULT_PARENTS_SEE },
       training: [], competitions: [], staff: BLANK.staff.map((s) => ({ ...s }))
     }, undefined, ownClub ? "team" : "club");
   };
@@ -850,6 +857,7 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
       competitions: (t.competitions || []).map((c) => competitionRow(c)),
       importText: "", training: [],
       features: { ...DEFAULT_FEATURES, ...(t.features || {}) },
+      dutyModes: { gk: dutyMode(t, "gk"), keeper: keeperPer(t) },
       suggestCoaches: Array.isArray(t.suggestCoaches) ? t.suggestCoaches : [],
       parentsSee: { ...DEFAULT_PARENTS_SEE, ...(t.parentsSee || {}) },
       logo: "", logoFill: t.logoFill || 1, logoSite: t.logoSite || "", logoState: t.hasLogo ? "loading" : "none",
@@ -1851,9 +1859,35 @@ export default function TeamWizard({ onTeamsChanged, scope = "club", only = "", 
               {TEAM_FEATURES.map((k) => {
                 const on = !!form.features[k];
                 return (
-                  <div key={k} className="adm-swrow">
-                    <span>{FEATURE_LABELS[k]}</span>
-                    <AdminSwitch on={on} label={FEATURE_LABELS[k]} onClick={() => setForm((f) => ({ ...f, features: { ...f.features, [k]: !on } }))} />
+                  <div key={k}>
+                    <div className="adm-swrow">
+                      <span>{FEATURE_LABELS[k]}</span>
+                      <AdminSwitch on={on} label={FEATURE_LABELS[k]} onClick={() => setForm((f) => ({ ...f, features: { ...f.features, [k]: !on } }))} />
+                    </div>
+                    {k === "gkDuty" && on && (() => {
+                      const unit = periodUnit((form.matchFormat || defaultFormatForAgeGroup(form.ageGroup)).periods);
+                      const modes = form.dutyModes || BLANK.dutyModes;
+                      const set = (patch) => setForm((f) => ({ ...f, dutyModes: { ...(f.dutyModes || BLANK.dutyModes), ...patch } }));
+                      return (
+                        <div style={{ margin: "2px 0 10px" }}>
+                          <div className="adm-seg" role="group" aria-label="Who picks the goalkeeper">
+                            {[["auto", "Auto-assigned"], ["volunteer", "Volunteers"]].map(([m, label]) => (
+                              <button type="button" key={m} className={modes.gk === m ? "on" : ""} aria-pressed={modes.gk === m} onClick={() => set({ gk: m })}>{label}</button>
+                            ))}
+                          </div>
+                          <div className="adm-seg" role="group" aria-label="How long a keeper plays" style={{ marginTop: 8 }}>
+                            {[["game", "Same keeper all game"], ["period", `New keeper each ${unit}`]].map(([m, label]) => (
+                              <button type="button" key={m} className={modes.keeper === m ? "on" : ""} aria-pressed={modes.keeper === m} onClick={() => set({ keeper: m })}>{label}</button>
+                            ))}
+                          </div>
+                          <div className="adm-note">
+                            {modes.gk === "auto" ? "The coach fills the turns in goal down the squad in shirt-number order." : "Families put their player forward when they reply In for a game."}
+                            {modes.keeper === "period" ? ` Each ${unit} has its own keeper, and nobody gets two turns in one game.` : " One keeper plays the whole game."}
+                            {" "}The coach can change both on the Duties screen.
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })}

@@ -34,7 +34,7 @@ import { teamFeatures, teamParentsSee, PARENTS_SEE_LABELS, parentsSeeGroups, par
 // above is not a meeting point for every change to this file.
 import { competitionOf, countsForSeason, inSeason, roundLabel, hasSeveralDraws, byKickOff, competitionSquad, inSquad, playersFor, nextFixtureFor, squadSaveNote, SQUAD_NEEDS_SOMEONE, SQUAD_STILL_SAVING } from "@/lib/dashboardData";
 import { fieldOf, sharedGround, roundShort } from "@/lib/dashboardData";
-import { autoAssign, withDuty, dutyMode } from "@/lib/dutyRotation";
+import { autoAssign, withDuty, dutyMode, dutySlots, slotDuty, slotPeriodName, periodUnit, keeperPer, keeperPatch, GK_SLOTS } from "@/lib/dutyRotation";
 import { outstandingReplies } from "@/lib/outstanding";
 import { gameDutyText, rosterText, loginLine, weekReminderText, reminderWeek } from "@/lib/dutyShare";
 import { roundNameText, roundTag } from "@/lib/rounds";
@@ -1357,7 +1357,8 @@ export default function App({ view } = {}) {
   // through the narrow /api/plan endpoint (never the whole team document, so a
   // mid-game save can't clobber an RSVP that landed moments earlier).
   // The plan's first-block keeper writes back to the fixture's in-goal duty
-  // (gk) when the planner passes one.
+  // (gk) when the planner passes one; with a keeper each half or third, each
+  // period's keeper to its own slot (lib/dutyRotation.js keeperPatch).
   // Suggest (the AI lineup fill): the server checks the coach may use it,
   // calls the model and returns the filled plan; the planner applies it.
   const suggestLineup = useCallback(async (fixtureId, plan) => {
@@ -1418,6 +1419,8 @@ export default function App({ view } = {}) {
   // sent again). Otherwise only that game's plan, and its keeper if the save
   // carried one, go back to what the server last kept, and the page says so.
   const savePlan = useCallback(async (fixtureId, plan, gk, { opening = false } = {}) => {
+    // The in-goal slots a game holds (gk, and gk2-gk4 with a keeper each period).
+    const keeperFields = (f) => Object.fromEntries(GK_SLOTS.filter((k) => f && k in f).map((k) => [k, f[k]]));
     if (me?.viewingAs || view?.viewingAs) { setNotice(`Read only while viewing as ${me?.viewingAs || "someone else"}.`); return null; }
     const setGame = (fn) => patchLocal((d) => ({ ...d, fixtures: (d.fixtures || []).map((f) => (f.id === fixtureId ? fn(f) : f)) }));
     const q = queueFor("plan:" + fixtureId, async (body, signal, named) => {
@@ -1430,17 +1433,17 @@ export default function App({ view } = {}) {
     // plan the server has not kept, while the planner sends it again.)
     if (q.kept === undefined) {
       const f = (dataRef.current?.fixtures || []).find((x) => x.id === fixtureId);
-      q.kept = { plan: f?.plan, gk: f?.gk, hasGk: !!f && "gk" in f };
+      q.kept = { plan: f?.plan, keepers: keeperFields(f) };
     }
     // Whether a save out or waiting for this game carries an edit, not only the
     // plan as a planner opened it (a phone that only looks). Once a run holds an
     // edit it keeps the mark: no planner today sends an opening save while an
     // edit is out (planSaving stops it), but one must never clear the mark.
     q.edited = (q.pending() && q.edited) || !opening;
-    setGame((f) => ({ ...f, plan, ...(gk !== undefined ? { gk } : {}) }));
+    setGame((f) => ({ ...f, plan, ...(gk !== undefined ? keeperPatch(gk) : {}) }));
     const r = await q.save({ fixtureId, plan, ...(gk !== undefined ? { gk } : {}) });
     if (r.ok) {
-      q.kept = r.value.gk !== undefined ? { plan: r.value.plan, gk: r.value.gk, hasGk: true } : { ...q.kept, plan: r.value.plan };
+      q.kept = r.value.gk !== undefined ? { plan: r.value.plan, keepers: { ...q.kept?.keepers, ...keeperPatch(r.value.gk) } } : { ...q.kept, plan: r.value.plan };
       return true;
     }
     if (r.newer) return false;
@@ -1451,8 +1454,10 @@ export default function App({ view } = {}) {
     setGame((f) => {
       const back = { ...f, plan: q.kept?.plan };
       if (r.value.gk === undefined) return back;
-      if (q.kept?.hasGk) return { ...back, gk: q.kept.gk };
-      delete back.gk;
+      // The keepers the save carried (one, or one each period) go back too.
+      for (const k of Object.keys(keeperPatch(r.value.gk))) {
+        if (k in (q.kept?.keepers || {})) back[k] = q.kept.keepers[k]; else delete back[k];
+      }
       return back;
     });
     // Only the plan as opened, never edited: put back without a word.
@@ -1647,14 +1652,14 @@ export default function App({ view } = {}) {
           // Duties handed on after an Out reply, in games still to come: the
           // coach is told here until they set that duty themselves.
           const flagged = (data.fixtures || []).filter((f) => !fixtureState(f).past && f.status !== "cancelled")
-            .flatMap((f) => enabledDuties(data.team).filter((k) => f.dutyMoved?.[k]).map((k) => ({ f, k, m: f.dutyMoved[k] })));
+            .flatMap((f) => gameDuties(data, f).filter((k) => f.dutyMoved?.[k]).map((k) => ({ f, k, m: f.dutyMoved[k] })));
           if (!flagged.length) return null;
           const empty = flagged.filter((x) => !x.m.to).length;
           return (
             <div className="banner" role="status">
               <Info size={15} style={{ flexShrink: 0, marginTop: 1 }} />
               <span>{flagged.length === 1
-                ? `${movedNote(data, flagged[0].k, flagged[0].m)} (${DUTY_DEFS[flagged[0].k].label.toLowerCase()}, ${fmtDate(flagged[0].f.dateISO)}).`
+                ? `${movedNote(data, flagged[0].k, flagged[0].m)} (${dutyLabel(data, flagged[0].f, flagged[0].k).toLowerCase()}, ${fmtDate(flagged[0].f.dateISO)}).`
                 : `${flagged.length} duties moved after Out replies${empty ? `, ${empty} with nobody on ${empty === 1 ? "it" : "them"} yet` : ""}.`}</span>
               <button className="bbtn" onClick={() => push("duties")}>Review</button>
             </div>
@@ -2088,14 +2093,22 @@ const DUTY_DEFS = {
 const DUTY_ORDER = ["fruit", "gk", "jersey"];
 // A family may put its hand up for a duty: fruit and jerseys always, in goal
 // only when the coach asks for volunteers for it (team.dutyModes).
-const familyCanTake = (team, key) => DUTY_DEFS[key].family || dutyMode(team, key) === "volunteer";
+const familyCanTake = (team, key) => dutyDef(key).family || dutyMode(team, key) === "volunteer";
+// A duty key may be a later period's in-goal slot ("gk2", lib/dutyRotation.js):
+// its words are the in-goal duty's, and its label names the period.
+const dutyDef = (key) => DUTY_DEFS[slotDuty(key)];
+// The duty slots of a game, in order: one per duty, and for in goal with a
+// keeper each half or third, one per period.
+const gameDuties = (data, f) => enabledDuties(data.team).flatMap((k) => dutySlots(data, f, k));
+// "In goal" / "In goal · 2nd half".
+const dutyLabel = (data, f, key) => { const pd = f ? slotPeriodName(data, f, key) : ""; return dutyDef(key).label + (pd ? ` · ${pd}` : ""); };
 const enabledDuties = (team) => { const feats = teamFeatures(team); return DUTY_ORDER.filter((k) => feats[DUTY_DEFS[k].feat]); };
 // "Sam S.'s family" (fruit, jerseys) / "Sam S." (in goal) / null when nobody.
 const dutyWho = (data, key, id) => {
   const p = id ? (data.players || []).find((x) => x.id === id) : null;
   if (!p) return null;
   const s = shortName(p.name);
-  return DUTY_DEFS[key].family ? `${s}'s family` : s;
+  return dutyDef(key).family ? `${s}'s family` : s;
 };
 const roundText = (f) => roundLabel(f) || "this game";
 // Optimistic duty write through /api/duty. D4 on the client too: a newly set
@@ -2115,15 +2128,15 @@ async function saveDuty({ fixture, duty, playerId, self = false, data, patchLoca
       return out;
     })
   }));
-  const first = Array.isArray(fixture.plan?.assignments) ? fixture.plan.assignments[0] : null;
-  const planNext = duty === "gk" && playerId && first && typeof first === "object" && "GK" in first
-    ? { ...fixture.plan, assignments: fixture.plan.assignments.map((b, i) => (i === 0 ? { ...b, GK: playerId } : b)) }
-    : undefined;
+  const withIt = withDuty(fixture, duty, playerId, keeperPer(data.team) === "period");
+  const planNext = withIt.plan !== fixture.plan ? withIt.plan : undefined;
   apply(playerId, planNext);
   const who = dutyWho(data, duty, playerId);
   // `self`: a player signed in as themselves took it in their own name.
-  showToast(playerId && self ? `You're ${DUTY_DEFS[duty].on} for ${roundText(fixture)}`
-    : playerId && who ? `${who} ${DUTY_DEFS[duty].on} for ${roundText(fixture)}` : `${DUTY_DEFS[duty].cleared} for ${roundText(fixture)}`);
+  const pd = slotPeriodName(data, fixture, duty);
+  const when = `${pd ? `the ${pd} of ` : ""}${roundText(fixture)}`;
+  showToast(playerId && self ? `You're ${dutyDef(duty).on} for ${when}`
+    : playerId && who ? `${who} ${dutyDef(duty).on} for ${when}` : `${dutyDef(duty).cleared} for ${when}`);
   try {
     await fetchJson("/api/duty", { fixtureId: fixture.id, duty, playerId }, { named });
   } catch (e) {
@@ -2145,7 +2158,7 @@ function movedNote(data, key, m) {
 function handedOnToast(moves, players) {
   const data = { players: players || [] };
   return moves.map((m) => {
-    const def = DUTY_DEFS[m.duty];
+    const def = dutyDef(m.duty);
     if (!def) return "";
     const who = dutyWho(data, m.duty, m.to);
     return who ? `${def.label} moved to ${who}` : m.ask ? `${def.label} is open for another volunteer` : `${def.label} is empty now: the coach will pick someone`;
@@ -2234,7 +2247,13 @@ function OutstandingCard({ data, me, isCoach, setModal }) {
 // `tagged` (Home, where a paired round shows one card per side) names the side.
 function DutyCard({ data, f, onOpen, tagged = false }) {
   const sideTag = tagged && f ? sideOf(data, f) : "";
-  const duties = f ? enabledDuties(data.team).map((key) => ({ cls: key, Icon: DUTY_DEFS[key].Icon, label: DUTY_DEFS[key].label, who: dutyWho(data, key, f[key]) })) : [];
+  // With a keeper each half or third, the one In goal slot names them in order.
+  const whoAll = (key) => {
+    const slots = dutySlots(data, f, key);
+    if (slots.length === 1) return dutyWho(data, key, f[key]);
+    return slots.some((k) => dutyWho(data, k, f[k])) ? slots.map((k) => dutyWho(data, k, f[k]) || "–").join(", ") : null;
+  };
+  const duties = f ? enabledDuties(data.team).map((key) => ({ cls: key, Icon: DUTY_DEFS[key].Icon, label: DUTY_DEFS[key].label, who: whoAll(key) })) : [];
   if (!duties.length) return null;
   return (
     <div className={"card dutycard" + (sideTag ? " sided" : "")} role="button" tabIndex={0} aria-label={sideTag ? `Duties, ${sideTag}` : "Duties"}
@@ -2502,7 +2521,7 @@ function VolunteerDuties({ data, fixture, player, cur, self, isCoach, patchLocal
   const games = [fixture, twin].filter(Boolean).filter((g) => activeOn(player, g.dateISO) && inSquad(data, g, player.id));
   if (!games.length) return null;
   const first = firstName(player.name);
-  const ours = (key) => (DUTY_DEFS[key].family ? (self ? "you" : `${first}'s family`) : (self ? "you" : first));
+  const ours = (key) => (dutyDef(key).family ? (self ? "you" : `${first}'s family`) : (self ? "you" : first));
   const take = (g, key, playerId) => {
     saveDuty({ fixture: g, duty: key, playerId, self: self && !!playerId, data, patchLocal, showToast, named });
     if (playerId && cur !== "in") sayIn();
@@ -2510,8 +2529,8 @@ function VolunteerDuties({ data, fixture, player, cur, self, isCoach, patchLocal
   return (
     <div className="rs-vol">
       <div className="rs-vol-h">Volunteers needed</div>
-      {games.flatMap((g) => keys.map((key) => {
-        const def = DUTY_DEFS[key];
+      {games.flatMap((g) => keys.flatMap((k) => dutySlots(data, g, k)).map((key) => {
+        const def = dutyDef(key);
         const holder = g[key] || "";
         const side = twin ? ` · ${sideOf(data, g) || g.time || ""}` : "";
         let line, btn = null;
@@ -2528,8 +2547,8 @@ function VolunteerDuties({ data, fixture, player, cur, self, isCoach, patchLocal
         }
         return (
           <div key={g.id + key} className="rs-vol-row">
-            <span className={"dc-ic " + key}><def.Icon size={15} /></span>
-            <div className="du-body"><div className="dc-label">{def.label}{side}</div><div className="du-hint">{line}</div></div>
+            <span className={"dc-ic " + slotDuty(key)}><def.Icon size={15} /></span>
+            <div className="du-body"><div className="dc-label">{dutyLabel(data, g, key)}{side}</div><div className="du-hint">{line}</div></div>
             {btn}
           </div>
         );
@@ -2964,6 +2983,23 @@ function DutyModesCard({ team, patchLocal }) {
           </div>
         );
       })}
+      {enabledDuties(team).includes("gk") && (() => {
+        // One keeper a game, or one each half or third (team.dutyModes.keeper).
+        const unit = periodUnit((team?.matchFormat || defaultFormatForAgeGroup(team?.ageGroup)).periods);
+        const per = keeperPer(team);
+        return (<>
+          <div className="du-mode">
+            <span className="du-mode-name">Keeper plays</span>
+            <div className="du-seg" role="radiogroup" aria-label="How long a keeper plays">
+              {[["game", "The whole game"], ["period", `Each ${unit}`]].map(([m, word]) => (
+                <button key={m} role="radio" aria-checked={per === m} className={"ds-chip" + (per === m ? " on" : "")}
+                  disabled={busy === "keeper"} onClick={() => per !== m && setMode("keeper", m)}>{word}</button>
+              ))}
+            </div>
+          </div>
+          {per === "period" && <div className="note" style={{ marginTop: 6 }}>Each game has an In goal turn for every {unit}, and the planner starts each {unit} with its keeper. Nobody is given two turns in one game.</div>}
+        </>);
+      })()}
       {err && <div className="note" style={{ color: "var(--red)", marginTop: 8 }}>{err}</div>}
     </div>
   );
@@ -2993,16 +3029,17 @@ function DutiesTab({ data, isCoach, me, setModal, patchLocal, showToast }) {
     try {
       const j = await fetchJson("/api/duty", { duty: key, auto: true, fixtureIds: upcoming.map((f) => f.id) }, { named });
       const got = Array.isArray(j?.assigned) ? j.assigned : [];
-      const pick = new Map(got.map((a) => [a.fixtureId, a.playerId]));
+      const games = new Set(got.map((a) => a.fixtureId)).size;
       if (got.length) {
-        patchLocal((d) => ({ ...d, fixtures: (d.fixtures || []).map((x) => {
-          if (!pick.has(x.id)) return x;
-          const out = withDuty(x, key, pick.get(x.id));
-          if (out.dutyMoved?.[key]) { const { [key]: _done, ...rest } = out.dutyMoved; out.dutyMoved = rest; }
+        const perPeriod = keeperPer(data.team) === "period";
+        patchLocal((d) => ({ ...d, fixtures: (d.fixtures || []).map((x) => got.filter((a) => a.fixtureId === x.id).reduce((g, a) => {
+          const slot = a.slot || key;
+          const out = withDuty(g, slot, a.playerId, perPeriod);
+          if (out.dutyMoved?.[slot]) { const { [slot]: _done, ...rest } = out.dutyMoved; out.dutyMoved = rest; }
           return out;
-        }) }));
+        }, x)) }));
       }
-      showToast(got.length ? `${def.label} assigned for ${got.length} game${got.length === 1 ? "" : "s"}, in squad order` : `${def.label}: every game to come already has someone`);
+      showToast(got.length ? `${def.label} assigned for ${games} game${games === 1 ? "" : "s"}, in squad order` : `${def.label}: every game to come already has someone`);
     } catch (e) {
       console.error("Could not auto-assign:", e);
       showToast(e?.status === 403 && e.message ? e.message : "Couldn't auto-assign. Try again.");
@@ -3030,8 +3067,28 @@ function DutiesTab({ data, isCoach, me, setModal, patchLocal, showToast }) {
     }
   };
 
+  // One keeper a game, or one each half or third (team.dutyModes.keeper).
+  const periodWord = periodUnit((data.team?.matchFormat || defaultFormatForAgeGroup(data.team?.ageGroup)).periods);
+  const setKeeper = async (per) => {
+    const before = data.team?.dutyModes;
+    const apply = (modes) => patchLocal((d) => ({ ...d, team: { ...(d.team || {}), dutyModes: modes } }));
+    apply({ ...(before || {}), keeper: per });
+    setBusy("keeper");
+    try {
+      const j = await fetchJson("/api/team-settings", { dutyModes: { keeper: per } }, { named });
+      if (j?.team?.dutyModes) apply(j.team.dutyModes);
+      showToast(per === "period" ? `In goal: a different keeper each ${periodWord}` : "In goal: one keeper for the whole game");
+    } catch (e) {
+      console.error("Could not save how long a keeper plays:", e);
+      apply(before);
+      showToast("Couldn't save that. Try again.");
+    } finally {
+      setBusy("");
+    }
+  };
+
   const slot = (f, key, past) => {
-    const def = DUTY_DEFS[key];
+    const def = dutyDef(key);
     const cur = f[key] || "";
     const who = dutyWho(data, key, cur);
     const kids = own.filter((p) => activeOn(p, f.dateISO) && inSquad(data, f, p.id));
@@ -3057,9 +3114,9 @@ function DutiesTab({ data, isCoach, me, setModal, patchLocal, showToast }) {
     return (
       <div key={key} className={"du-slot" + (act ? " tap" : "")} role={act ? "button" : undefined} tabIndex={act ? 0 : undefined}
         onClick={act || undefined} onKeyDown={act ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); act(); } } : undefined}>
-        <span className={"dc-ic " + key}><def.Icon size={15} /></span>
+        <span className={"dc-ic " + slotDuty(key)}><def.Icon size={15} /></span>
         <div className="du-body">
-          <div className="dc-label">{def.label}</div>
+          <div className="dc-label">{dutyLabel(data, f, key)}</div>
           <div className={"du-val" + (who ? "" : " none")}>{who || "Not assigned yet"}</div>
           {!past && f.dutyMoved?.[key] && <div className="du-moved">{movedNote(data, key, f.dutyMoved[key])}</div>}
           {hint && <div className="du-hint">{hint}</div>}
@@ -3095,6 +3152,20 @@ function DutiesTab({ data, isCoach, me, setModal, patchLocal, showToast }) {
               </div>
             );
           })}
+          {keys.includes("gk") && (
+            <div className="du-mode">
+              <span className="du-mode-name">Keeper plays</span>
+              <div className="du-seg" role="radiogroup" aria-label="How long a keeper plays">
+                {[["game", "The whole game"], ["period", `Each ${periodWord}`]].map(([m, word]) => (
+                  <button key={m} role="radio" aria-checked={keeperPer(data.team) === m} className={"ds-chip" + (keeperPer(data.team) === m ? " on" : "")}
+                    disabled={busy === "keeper"} onClick={() => keeperPer(data.team) !== m && setKeeper(m)}>{word}</button>
+                ))}
+              </div>
+            </div>
+          )}
+          {keys.includes("gk") && keeperPer(data.team) === "period" && (
+            <div className="du-auto-note">Each game has an In goal turn for every {periodWord}, filled the same way, and the planner starts each {periodWord} with its keeper. Nobody is given two turns in one game.</div>
+          )}
           {upcoming.length > 0 && (<>
             <button className="washare du-share" onClick={() => shareToWhatsApp(rosterText(data, [...upcoming].sort(byKickOff), { link: appLink() }), showToast)}>
               <Send size={13} />Share the roster to WhatsApp
@@ -3115,7 +3186,7 @@ function DutiesTab({ data, isCoach, me, setModal, patchLocal, showToast }) {
               {sideOf(data, f) && <span className="sidetag">{sideOf(data, f)}</span>}
               <span className="du-date">{fmtDate(f.dateISO)}</span>
             </div>
-            {keys.map((key) => slot(f, key, past))}
+            {keys.flatMap((k) => dutySlots(data, f, k)).map((key) => slot(f, key, past))}
             {isCoach && !past && (
               <button className="washare du-share" aria-label={`Share ${roundShort(f) || "this game"}'s duties to WhatsApp`} onClick={() => shareToWhatsApp(gameDutyText(data, f, { link: appLink() }), showToast)}>
                 <Send size={13} />Share to WhatsApp
@@ -3136,7 +3207,7 @@ function DutySheet({ data, payload, isCoach, me, patchLocal, showToast, close })
   const named = useContext(PageNamed);
   const f = (data.fixtures || []).find((x) => x.id === payload?.fixtureId);
   const key = payload?.duty;
-  const def = DUTY_DEFS[key];
+  const def = key ? dutyDef(key) : null;
   const own = ownPlayers(data, { isCoach, me });
   const kids = f ? own.filter((p) => activeOn(p, f.dateISO) && inSquad(data, f, p.id)) : [];
   const [pick, setPick] = useState(kids[0]?.id || "");
@@ -3149,7 +3220,7 @@ function DutySheet({ data, payload, isCoach, me, patchLocal, showToast, close })
   const head = staff.find((s) => /head coach/i.test(s.role || "")) || staff[0];
   const coachFirst = head?.name ? firstName(head.name) : null;
   const write = (playerId) => { saveDuty({ fixture: f, duty: key, playerId, self: !isCoach && !!kids.find((p) => p.id === playerId)?.isSelf, data, patchLocal, showToast, named }); close(); };
-  const title = `${def.label} · ${roundLabel(f) || "this game"}`;
+  const title = `${dutyLabel(data, f, key)} · ${roundLabel(f) || "this game"}`;
   const brief = <GameBrief data={data} f={f} />;
   const sorted = coachFirst ? `We'll let Coach ${coachFirst} know it's sorted.` : "We'll let the coach know it's sorted.";
 
@@ -3197,7 +3268,7 @@ function DutySheet({ data, payload, isCoach, me, patchLocal, showToast, close })
   const n = players.length;
   const body = key === "fruit"
     ? `Half-time fruit for ${n} ${n === 1 ? "kid" : "kids"} — oranges or watermelon go down well. ${sorted}`
-    : key === "gk" ? `A turn in goal for this game. ${sorted}`
+    : slotDuty(key) === "gk" ? `A turn in goal for ${slotPeriodName(data, f, key) ? `the ${slotPeriodName(data, f, key)} of ` : ""}this game. ${sorted}`
     : `Take the jerseys home after the game and bring them back washed for the next one. ${sorted}`;
   return (<>
     <div className="rs-title">{title}</div>
@@ -5860,7 +5931,7 @@ function PlayerScreen({ data, p, next, persist, patchLocal, isCoach, me, setModa
     return acc;
   }, { games: 0, min: 0 });
   const minutes = Math.round(season.min);
-  const inGoal = data.fixtures.filter(f => f.gk === p.id).length;
+  const inGoal = data.fixtures.filter(f => dutySlots(data, f, "gk").some((k) => f[k] === p.id)).length;
   const bday = birthdayText(p.dob, todayISO);
   const ended = p.guest && p.untilISO && todayISO > p.untilISO;
 

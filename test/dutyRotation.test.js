@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { autoAssign, squadOrder, standIn, handOnForOut, withDuty } from "@/lib/dutyRotation";
+import { autoAssign, squadOrder, standIn, handOnForOut, withDuty, keeperPer, sanitizeDutyModes, dutySlots, slotPeriodName, keepersKey, keeperPatch } from "@/lib/dutyRotation";
 import { dutyMessages, familyEmails, coachEmails } from "@/lib/dutyNotify";
 
 // Made-up squad: shirt numbers out of list order, one with no number.
@@ -215,5 +215,82 @@ describe("the weekly availability reminder", () => {
     expect(t).not.toContain("City");
     expect(t.endsWith("https://example.test/t")).toBe(true);
     expect(weekReminderText({ ...d, fixtures: [] }, "2027-04-04", {})).toBeNull();
+  });
+});
+
+// A keeper each half or third (team.dutyModes.keeper = "period"): the in-goal
+// duty has a slot per period (gk, gk2, gk3), each filled and handed on like a
+// duty of its own.
+describe("a keeper each half or third", () => {
+  const halves = { gameLength: 40, periods: 2, playersOnField: 7, hasGK: true, formation: "2-3-1", subInterval: 10 };
+  const split = (fixtures, extra = {}) => doc(fixtures, {
+    team: { name: "Test FC", features: { fruitDuty: true, gkDuty: true, jerseyDuty: true }, matchFormat: halves, dutyModes: { keeper: "period" }, ...extra }
+  });
+
+  it("the setting is kept with the duty modes, and one keeper a game unless set", () => {
+    expect(keeperPer({})).toBe("game");
+    expect(keeperPer({ dutyModes: { keeper: "period" } })).toBe("period");
+    expect(sanitizeDutyModes({ keeper: "period", gk: "volunteer" }, { fruit: "volunteer" })).toEqual({ fruit: "volunteer", gk: "volunteer", keeper: "period" });
+    expect(sanitizeDutyModes({ keeper: "sometimes" }, { keeper: "period" })).toEqual({ keeper: "period" });
+    expect(sanitizeDutyModes({ keeper: "game" }, { keeper: "period" })).toEqual({ keeper: "game" });
+  });
+
+  it("a game has a slot per period, by its own format once planned", () => {
+    const f = game("g1", "2027-04-01");
+    expect(dutySlots(split([f]), f, "gk")).toEqual(["gk", "gk2"]);
+    expect(dutySlots(split([f]), f, "fruit")).toEqual(["fruit"]);
+    expect(dutySlots(doc([f]), f, "gk")).toEqual(["gk"]);
+    const thirds = { ...f, plan: { format: { ...halves, periods: 3 } } };
+    expect(dutySlots(split([thirds]), thirds, "gk")).toEqual(["gk", "gk2", "gk3"]);
+    expect(slotPeriodName(split([thirds]), thirds, "gk3")).toBe("3rd third");
+    expect(slotPeriodName(split([f]), f, "gk")).toBe("1st half");
+    expect(slotPeriodName(doc([f]), f, "gk")).toBe("");
+  });
+
+  it("auto-assign fills each period in turn, and nobody twice in one game", () => {
+    const fs = [1, 2, 3].map((n) => game(`g${n}`, `2027-04-0${n}`));
+    expect(autoAssign(split(fs), "gk", ids(fs))).toEqual([
+      { fixtureId: "g1", playerId: "a" }, { fixtureId: "g1", playerId: "b", slot: "gk2" },
+      { fixtureId: "g2", playerId: "c" }, { fixtureId: "g2", playerId: "z", slot: "gk2" },
+      { fixtureId: "g3", playerId: "a" }, { fixtureId: "g3", playerId: "b", slot: "gk2" }
+    ]);
+    // A slot already filled is kept and moves the rotation on; its holder isn't given the other half.
+    const held = [game("g1", "2027-04-01", { gk2: "a" })];
+    expect(autoAssign(split(held), "gk", ["g1"])).toEqual([{ fixtureId: "g1", playerId: "b" }]);
+    // Two players for two halves: one each, never the same one twice.
+    const two = { ...split([game("g1", "2027-04-01")]), players: P.slice(0, 2) };
+    expect(autoAssign(two, "gk", ["g1"]).map((x) => x.playerId).sort()).toEqual(["a", "c"]);
+    const one = { ...split([game("g1", "2027-04-01")]), players: P.slice(0, 1) };
+    expect(autoAssign(one, "gk", ["g1"])).toEqual([{ fixtureId: "g1", playerId: "c" }]);
+  });
+
+  it("a period's keeper moves the plan's keeper for that period only", () => {
+    const plan = { format: halves, subTimes: [10, 30], assignments: [{ GK: "a" }, { GK: "a" }, { GK: "a" }, { GK: "c" }] };
+    const f = game("g1", "2027-04-01", { gk: "a", plan });
+    // The 2nd half started with a: its blocks still on a follow, one changed by hand stays.
+    expect(withDuty(f, "gk2", "b", true).plan.assignments).toEqual([{ GK: "a" }, { GK: "a" }, { GK: "b" }, { GK: "c" }]);
+    expect(withDuty(f, "gk", "z", true).plan.assignments).toEqual([{ GK: "z" }, { GK: "z" }, { GK: "a" }, { GK: "c" }]);
+    // One keeper a game: the first block alone, as ever.
+    expect(withDuty(f, "gk", "z").plan.assignments).toEqual([{ GK: "z" }, { GK: "a" }, { GK: "a" }, { GK: "c" }]);
+    // Clearing leaves the plan alone.
+    expect(withDuty(f, "gk2", "", true).plan).toBe(plan);
+  });
+
+  it("an Out reply hands on the period that player held, not to the other half's keeper", () => {
+    const fs = [game("g1", "2027-04-10", { gk: "a", gk2: "b" }), game("g2", "2027-04-17", { gk: "c", gk2: "z" })];
+    const { data, moves } = handOnForOut(split(fs), ["g1"], "b", { todayISO: "2027-04-01", at: 5 });
+    expect(moves).toEqual([{ fixtureId: "g1", duty: "gk2", from: "b", to: "c" }]);
+    expect(data.fixtures[0]).toMatchObject({ gk: "a", gk2: "c", dutyMoved: { gk2: { from: "b", to: "c", at: 5 } } });
+    // The email says which half.
+    const msgs = dutyMessages({ teamName: "Test FC", data, moves, coaches: ["coach@example.test"], link: "https://x.test" });
+    expect(msgs[0].subject).toBe("Test FC: you're on in goal for the 2nd half for Sat 10 Apr");
+  });
+
+  it("the planner's keepers travel as one key", () => {
+    expect(keepersKey(["a", "", "c"])).toBe("a,,c");
+    expect(keepersKey(["", ""])).toBe("");
+    expect(keeperPatch("a,,c")).toEqual({ gk: "a", gk3: "c" });
+    expect(keeperPatch("a")).toEqual({ gk: "a" });
+    expect(keeperPatch("")).toEqual({ gk: "" });
   });
 });

@@ -6949,6 +6949,34 @@ describe("App — duties asked of volunteers, on the In / Out sheet", () => {
     expect(screen.queryByRole("button", { name: "Auto-assign Fruit duty" })).toBeNull();
     expect(screen.getAllByText("Waiting for a volunteer · tap to assign").length).toBe(1);
   });
+
+  // A keeper each half or third (team.dutyModes.keeper).
+  it("a coach switches to a keeper each half, and each game then has a turn in goal per half", async () => {
+    meFetch(null);
+    const d = makeData({
+      team: { name: "Test FC", division: "Div 1", ageGroup: "U8", headCoach: "Byron", dutyModes: {} },
+      players: [{ id: "p1", name: "Sam Smith", number: 7 }, { id: "p2", name: "Ava Jones", number: 3 }],
+      fixtures: [{ id: "f1", round: 7, status: "upcoming", dateISO: daysFromNow(7), time: "09:00", opponent: "Wests", homeAway: "H", venue: "Perry Park", gk: "p1", gk2: "p2", availability: {} }]
+    });
+    storage.get.mockResolvedValue({ value: JSON.stringify(d) });
+    render(<App />);
+    await waitForLoaded();
+    await enterCoachMode();
+    fireEvent.click(screen.getByRole("button", { name: "Duties" }));
+    const group = await screen.findByRole("radiogroup", { name: "How long a keeper plays" });
+    expect(within(group).getByRole("radio", { name: "The whole game" }).getAttribute("aria-checked")).toBe("true");
+    // One keeper a game: one In goal slot, and a second half's keeper left on the game is not shown.
+    expect(screen.queryByText("In goal · 2nd half")).toBeNull();
+    fireEvent.click(within(group).getByRole("radio", { name: "Each half" }));
+    await waitFor(() => expect(posted.find(([u]) => u.includes("/api/team-settings"))?.[1]).toEqual({ dutyModes: { keeper: "period" } }));
+    expect(await screen.findByText("In goal · 1st half")).toBeTruthy();
+    const second = screen.getByText("In goal · 2nd half").closest(".du-slot");
+    expect(within(second).getByText("Ava J.")).toBeTruthy();
+    // Changing the second half's keeper writes that half's slot.
+    fireEvent.click(second);
+    fireEvent.click(await screen.findByRole("button", { name: /Sam Smith/ }));
+    await waitFor(() => expect(posted.find(([u]) => u.includes("/api/duty"))?.[1]).toEqual({ fixtureId: "f1", duty: "gk2", playerId: "p1" }));
+  });
 });
 
 describe("App — duties shared to the WhatsApp group", () => {

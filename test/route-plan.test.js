@@ -291,3 +291,33 @@ describe("POST /api/plan — gk write-back to the in-goal duty", () => {
     expect(setData).not.toHaveBeenCalled();
   });
 });
+
+// A keeper each half or third: the planner sends each period's keeper in
+// one key ("p1,p2"), and each goes to its own in-goal slot.
+describe("POST /api/plan — a keeper each half or third", () => {
+  it("writes each period's keeper to its slot, leaving an empty period as it was", async () => {
+    const d = DATA();
+    d.team = { name: "A", dutyModes: { keeper: "period" } };
+    d.fixtures[0].gk2 = "p1";
+    getData.mockResolvedValue(d);
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    let res = await POST(fakeRequest({ body: { fixtureId: "f1", plan: PLAN, gk: "p2," } }));
+    expect(res.status).toBe(200);
+    expect(setData.mock.calls[0][1].fixtures[0]).toMatchObject({ gk: "p2", gk2: "p1" });
+    res = await POST(fakeRequest({ body: { fixtureId: "f2", plan: PLAN, gk: "p1,p2" } }));
+    expect(setData.mock.calls[1][1].fixtures[1]).toMatchObject({ gk: "p1", gk2: "p2" });
+    res = await POST(fakeRequest({ body: { fixtureId: "f2", plan: PLAN, gk: "p1,ghost" } }));
+    expect(res.status).toBe(400);
+  });
+
+  it("a team with one keeper a game takes only the first", async () => {
+    coachSession();
+    const { POST } = await loadRoute({ authOn: true });
+    const res = await POST(fakeRequest({ body: { fixtureId: "f2", plan: PLAN, gk: "p1,p2" } }));
+    expect(res.status).toBe(200);
+    const f2 = setData.mock.calls[0][1].fixtures[1];
+    expect(f2.gk).toBe("p1");
+    expect(f2.gk2).toBeUndefined();
+  });
+});
